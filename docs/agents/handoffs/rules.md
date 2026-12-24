@@ -2,29 +2,31 @@
 
 - Issue: [#4](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/4)
 - Branch: `work/rules/4-spells`
-- PR: ainda não aberto
-- Estado: DISPONÍVEL
-- Sessão: LIBERADO — nenhuma sessão iniciou esta tarefa
+- PR: abrir junto ao primeiro checkpoint
+- Estado: EM ANDAMENTO
+- Sessão: RULES-20261224-B (retomada autorizada)
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Base funcional: `d38eff8d2b94d164a85a5e9be809c33160f06e74`
-- Checkpoint: nenhum código desta issue implementado
-- Arquivos reservados: consulte [CONTRACTS](../CONTRACTS.md).
+- Base main: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
+- Checkpoint: domínio, adaptador, fixtures e testes neste commit.
+- Arquivos reservados: `packages/rules/src/`, `packages/rules/test/`, `apps/web/src/features/rules/`, docs RULES.
 
 ## Feito e decisões
-- Frente criada; escopo, limites e primeira issue definidos.
-- Base 0.1 no GitHub: mapa demo, clique para mover, servidores/salas, pausa e reconexão. Sem contar como implementados recursos novos desta frente.
+- DTO v1 de magia, edição, escola/classe, componentes, resolução manual/ataque/teste, visual separado, proveniência e homebrew.
+- Pesquisa por texto sem distinguir acentos, nomes PT/EN das amostras e filtros combináveis.
+- Adaptador Open5e V2 restringe a origem a `srd-2014` (SRD 5.1; CC BY 4.0) e edição 2014, com paginação reconstruída de URL fixa, limite de registros, validação, cache e fallback local.
+- Offline: seis resumos curtos identificados do SRD 5.1 + quatro exemplos próprios. Não é o catálogo completo; efeitos narrativos continuam decididos pelo mestre.
+- Ver licença e limites em `packages/rules/src/SOURCES.md`.
 
-## Testes executados
-- Testes da base anterior: 10 Node e 1 Playwright aprovados; typecheck e build aprovados.
-- Nenhum teste de feature nova ainda. Reexecute ao assumir a tarefa.
-
-## Pendências / riscos
-- Ler comentários e rever PR/branch remota antes de começar. O contrato de features futuras é proposto, não implementado; integrar com CORE.
+## Testes
+- `node --test packages/rules/test/*.test.ts`: 5/5 aprovados.
+- `pnpm typecheck`: aprovado.
+- API real não acessível pelo ambiente; esquema conferido na documentação Open5e V2 e testes públicos upstream. Testes da API usam respostas sintéticas. Sem alegação de integração live.
+- Próximo checkpoint: editor/consulta React isolado, testes completos do protótipo.
 
 ## Próximo passo exato
-- Crie modelo e validador de magia, fixtures originais e testes em packages/rules; verifique docs e licença da API antes de consumir dados; peça CORE para configuração de workspace.
-- Use os critérios de aceite da issue; comece com entrega pequena e publique checkpoint, teste e handoff.
+- Criar preview React isolado em `apps/web/src/features/rules/` que usa o catálogo e homebrew, sem modificar entrypoints/manifestos comuns. Verificar build separado e teste visual.
+- CORE deve adicionar export do pacote/runner glob na integração, registrar créditos globais e definir vínculo ficha, permissão/aprovação mestre, catálogo fixado por campanha e resolução autoritativa em outra issue.
+- Não fazer merge da main: pedir revisão independente de limite de payload, validação e atribuição de fontes.
 
 ## Transferência
-- Comece na branch inicial acima; após a main avançar, confira atualização com CORE. Se houver PR/commits novos, retome a partir deles, não deste texto inicial.
-- Consulte o [workflow de transferência](../WORKFLOW.md). Atualize este arquivo na branch de trabalho a cada checkpoint.
+- Retomar branch exata acima e confirmar o head remoto. Não usar outro branch nem force push.
