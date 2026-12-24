@@ -2,29 +2,23 @@
 
 - Issue: [#1](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/1)
 - Branch: `work/core/1-integration`
-- PR: ainda não aberto
-- Estado: DISPONÍVEL
-- Sessão: LIBERADO — nenhuma sessão iniciou esta tarefa
+- PR: abrir após este checkpoint
+- Estado: EM ANDAMENTO
+- Sessão: CORE-20261224-A
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Base funcional: `d38eff8d2b94d164a85a5e9be809c33160f06e74`
-- Checkpoint: nenhum código desta issue implementado
-- Arquivos reservados: consulte [CONTRACTS](../CONTRACTS.md).
+- Base da main: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
+- Checkpoint: este commit — protocolo, autorização e projeção exclusiva
+- Arquivos reservados: apps/web/src/core, main.tsx, board.tsx, apps/server/src, testes CORE, packages/protocol e documentação CORE.
 
-## Feito e decisões
-- Frente criada; escopo, limites e primeira issue definidos.
-- Base 0.1 no GitHub: mapa demo, clique para mover, servidores/salas, pausa e reconexão. Sem contar como implementados recursos novos desta frente.
+## Feito
+- DTOs de integração v1: cena pública, referências de aparência/regras, POI público e contexto exclusivo de preparação; validação de cena e comandos.
+- Servidor usa identidade da sessão e autorização central; contexto de preparação exclusivo por unicast ao mestre, nunca no estado compartilhado.
+- Teste real de transporte com mestre, jogador e outra mesa; solicitações forjadas não recebem dados privados.
 
-## Testes executados
-- Testes da base anterior: 10 Node e 1 Playwright aprovados; typecheck e build aprovados.
-- Nenhum teste de feature nova ainda. Reexecute ao assumir a tarefa.
+## Testes
+- pnpm typecheck: aprovado.
+- pnpm test: 13/13 aprovados (10 originais + 3 CORE).
 
-## Pendências / riscos
-- Ler comentários e rever PR/branch remota antes de começar. O contrato de features futuras é proposto, não implementado; integrar com CORE.
-
-## Próximo passo exato
-- Examine main.tsx, board.tsx, table.ts e protocol/index.ts; proponha interfaces de extensão mínimas e escreva testes que preservem o fluxo 0.1. Não conflite com features isoladas.
-- Use os critérios de aceite da issue; comece com entrega pequena e publique checkpoint, teste e handoff.
-
-## Transferência
-- Comece na branch inicial acima; após a main avançar, confira atualização com CORE. Se houver PR/commits novos, retome a partir deles, não deste texto inicial.
-- Consulte o [workflow de transferência](../WORKFLOW.md). Atualize este arquivo na branch de trabalho a cada checkpoint.
+## Pendências e próximo passo
+- Separar hook de conexão/movimento da UI; parametrizar Board com cena pública local e pontos de extensão de render/paineis. Manter mapa demo, clique, controles e layout atuais.
+- Documentar contratos e exemplos; rodar typecheck, test, build e e2e. Não integrar feature de outra frente nem fazer merge na main.

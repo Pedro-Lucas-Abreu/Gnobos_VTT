@@ -1,0 +1,37 @@
+// Public integration projections. Domain documents remain owned by each feature.
+// Version changes must be additive or explicitly migrated.
+export const INTEGRATION_VERSION = 1 as const;
+export const GM_CONTEXT_REQUEST = "gm:context:get" as const;
+export const GM_CONTEXT_RESPONSE = "gm:context" as const;
+
+export type SceneViewV1 = Readonly<{
+  schemaVersion: 1;
+  id: string;
+  title: string;
+  grid: Readonly<{ width: number; height: number; cells: readonly (0 | 1 | 2 | 3)[] }>;
+}>;
+
+export type AppearanceRefV1 = Readonly<{ schemaVersion: 1; appearanceId: string }>;
+export type RulesRefV1 = Readonly<{ schemaVersion: 1; rulesetId: string; sheetId: string }>;
+export type PublicPoiViewV1 = Readonly<{
+  schemaVersion: 1; id: string; x: number; y: number; label: string;
+}>;
+export type GmContextV1 = Readonly<{
+  schemaVersion: 1;
+  preparationId: string;
+}>;
+
+export function isSceneView(value: unknown): value is SceneViewV1 {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const scene = value as Record<string, unknown>;
+  if (scene.schemaVersion !== 1 || typeof scene.id !== "string" || !scene.id ||
+      typeof scene.title !== "string" || !scene.title || !scene.grid ||
+      typeof scene.grid !== "object" || Array.isArray(scene.grid)) return false;
+  const grid = scene.grid as Record<string, unknown>;
+  const { width, height, cells } = grid;
+  return typeof width === "number" && typeof height === "number" &&
+    Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0 &&
+    width <= 65536 && height <= 65536 && width * height <= 1_000_000 &&
+    Array.isArray(cells) && cells.length === width * height &&
+    Array.from(cells).every(c => c === 0 || c === 1 || c === 2 || c === 3);
+}
