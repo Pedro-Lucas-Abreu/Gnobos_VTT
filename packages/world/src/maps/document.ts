@@ -1,5 +1,6 @@
 import { canWalk, makeGrid, type Cell, type Grid, type Terrain } from "../terrain.ts";
 import { demoTerrain } from "../demo.ts";
+import { GENERATOR_TILE, validateGenerationSpec, type GenerationSpec } from "./generator.ts";
 
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const MAX_IMAGE_SIDE = 4096;
@@ -13,6 +14,7 @@ export type GridAlignment = Readonly<{cellSize:number;originX:number;originY:num
 export type MapDocumentV1 = Readonly<{
   schemaVersion:1; id:string; title:string; image:MapImage;
   alignment:GridAlignment; grid:Grid; spawn:Cell|null;
+  generation?:GenerationSpec;
 }>;
 
 function object(value:unknown):Record<string,unknown> {
@@ -110,7 +112,9 @@ export function validateDocument(value:unknown):MapDocumentV1 {
     spawn={x:int(point.x,0,width-1),y:int(point.y,0,height-1)};
     if(!canWalk(safeGrid,spawn))throw new Error("Ponto de entrada bloqueado.");
   }
-  return {schemaVersion:1,id:text(doc.id,128),title:text(doc.title,120),image,alignment,grid:safeGrid,spawn};
+  const generation=doc.generation===undefined?undefined:validateGenerationSpec(doc.generation);
+  if(generation&&(image.kind!=="raster"||generation.width*GENERATOR_TILE!==image.width||generation.height*GENERATOR_TILE!==image.height))throw new Error("As dimensões da geração não correspondem à imagem.");
+  return {schemaVersion:1,id:text(doc.id,128),title:text(doc.title,120),image,alignment,grid:safeGrid,spawn,...(generation?{generation}:{})};
 }
 export function serializeMap(doc:MapDocumentV1):string {return JSON.stringify(validateDocument(doc));}
 export function restoreMap(json:string):MapDocumentV1 {
