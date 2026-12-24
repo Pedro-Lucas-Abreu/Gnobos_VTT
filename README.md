@@ -2,7 +2,7 @@
 
 Ambiente web multiplayer de RPG de mesa com exploração 2D em pixel art, voltado inicialmente à quinta edição. O mestre prepara e improvisa o mundo sem programar; os jogadores exploram, interagem e combatem com personagens personalizados.
 
-**Estado:** fundação técnica e planejamento. Ainda não há cliente gráfico, servidor multiplayer, integração com magias nem deploy.
+**Estado:** protótipo 0.1 de exploração multiplayer (em desenvolvimento). Mapa demonstrativo, salas efêmeras, interfaces de mestre e jogador e movimentação por clique. Sem persistência, contas, importação de mapas, magias ou deploy.
 
 ## Princípios
 
@@ -20,15 +20,27 @@ Ambiente web multiplayer de RPG de mesa com exploração 2D em pixel art, voltad
 - [Instruções de contribuição](AGENTS.md)
 - [Changelog](CHANGELOG.md)
 
-## Desenvolvimento (fundação)
+## Desenvolvimento local
 
-Requer Node.js 24+ e pnpm 11. A lógica inicial de terreno é independente do motor gráfico e não possui dependências de execução.
+Requer Node.js 24+ e pnpm 11. A lógica de terreno e rotas é independente do motor gráfico.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm test
+pnpm typecheck
+pnpm build
+pnpm dev
 ```
 
-Não há `dev` ou `build` nesta etapa: serão adicionados junto ao cliente e ao servidor no primeiro protótipo. A CI inicial executa os testes da lógica pura.
+Abra http://127.0.0.1:5173 em dois navegadores/abas. Crie uma mesa, copie o código e entre na segunda aba como jogador. Clique em células livres para movimentar seu personagem; a rota contorna paredes. O mestre controla a pausa. O servidor local usa a porta 2567.
+
+Para executar os testes de navegador:
+
+```sh
+pnpm exec playwright install chromium
+pnpm test:e2e
+```
+
+O servidor atribui o papel de mestre ao criador e valida cada passo; a sala é efêmera e não é indicada para sessões reais ainda. A desconexão possui janela de 30 segundos para reconexão automática, sem recuperação após reiniciar o servidor. O desenvolvimento local não fica exposto à internet. Configure `VITE_SERVER_URL` antes de um futuro build para hospedagem.
 
 O template da Infinite Lousa está preservado no histórico e na branch `archive/infinite-lousa-template`. A licença MIT original permanece; assets de terceiros terão seus próprios termos.

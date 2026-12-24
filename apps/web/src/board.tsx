@@ -1,0 +1,109 @@
+import { useEffect, useRef } from "react";
+import * as Phaser from "phaser";
+import { demoTerrain, TILE } from "@gnobos/world/demo";
+import { canWalk, type Cell } from "@gnobos/world/terrain";
+import type { TableView } from "@gnobos/protocol";
+
+const grid = demoTerrain();
+const W = grid.width*TILE, H = grid.height*TILE;
+
+export function Board({ view, ownId, target, onDestination }: { view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+  const node = useRef<HTMLDivElement>(null);
+  const current = useRef({ view, ownId, target, onDestination });
+  current.current = { view, ownId, target, onDestination };
+  useEffect(() => {
+    if (!node.current) return;
+    const host = node.current;
+    class Dungeon extends Phaser.Scene {
+      terrain!: Phaser.GameObjects.Graphics;
+      actors!: Phaser.GameObjects.Graphics;
+      labels = new Map<string, Phaser.GameObjects.Text>();
+      positions = new Map<string, {x:number;y:number}>();
+      create() {
+        this.terrain = this.add.graphics();
+        this.actors = this.add.graphics();
+        const g = this.terrain;
+        const rect = (x:number,y:number,w:number,h:number,c:number) => g.fillStyle(c).fillRect(x,y,w,h);
+        for (let y=0;y<grid.height;y++) for(let x=0;x<grid.width;x++){
+          const X=x*TILE,Y=y*TILE, n=(x*19+y*37)%7;
+          const open=canWalk(grid,{x,y});
+          rect(X,Y,TILE,TILE,open?[0x414942,0x39413c,0x3c443e][n%3]!:0x26302f);
+          if(open){
+            rect(X+2,Y+2,28,1,0x4a5249);
+            rect(X+1,Y+1,1,30,0x454c44);
+            rect(X+1,Y+30,30,1,0x2c3531);
+            if(n===0){rect(X+18,Y+12,6,1,0x2b3633);rect(X+23,Y+12,1,5,0x2b3633);}
+            if(n===3)rect(X+7,Y+23,3,2,0x515a4a);
+          } else {
+            rect(X+1,Y+1,30,22,0x555b50);rect(X+1,Y+1,30,2,0x687062);
+            rect(X+1,Y+12,30,2,0x343e38);rect(X+16,Y+3,2,9,0x3c4540);
+            rect(X+8,Y+14,2,8,0x3c4540);rect(X+1,Y+23,30,7,0x353e39);
+            rect(X+1,Y+29,30,2,0x192522);
+          }
+        }
+        // Floor markings and light sconces are original pixel-art decoration.
+        for (const [x,y] of [[5,6],[20,6],[3,9],[20,9],[8,13],[15,13]]) {
+          const X=x!*TILE+16,Y=y!*TILE+15;
+          rect(X-5,Y+6,10,4,0x292921);rect(X-3,Y,6,9,0xa8733d);
+          rect(X-3,Y-4,6,8,0xe7a950);rect(X-1,Y-6,3,7,0xffda7b);
+        }
+        const fit = () => {
+          const cam=this.cameras.main;
+          cam.setZoom(Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36)));
+          cam.centerOn(W/2,H/2);
+        };
+        this.scale.on("resize", fit);
+        fit();
+        this.input.on("pointerdown", (p:Phaser.Input.Pointer) => {
+          if(!p.leftButtonDown()) return;
+          const world=this.cameras.main.getWorldPoint(p.x,p.y);
+          current.current.onDestination({x:Math.floor(world.x/TILE),y:Math.floor(world.y/TILE)});
+        });
+        this.input.on("wheel", (_p:unknown,_objects:unknown,_dx:number,dy:number) => {
+          const cam=this.cameras.main;
+          const min=Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36));
+          cam.setZoom(Phaser.Math.Clamp(cam.zoom*(dy>0?0.9:1.1),min,Math.max(min,1.8)));
+        });
+      }
+      update(time:number, delta:number) {
+        const {view, ownId, target}=current.current;
+        const g=this.actors;
+        g.clear();
+        if(target){
+          g.lineStyle(2,0xd5b66f,0.9).strokeRect(target.x*TILE+4,target.y*TILE+4,24,24);
+          g.fillStyle(0xe0bd78,0.22).fillRect(target.x*TILE+4,target.y*TILE+4,24,24);
+        }
+        for(const [id,a] of Object.entries(view.players)){
+          const X=a.x*TILE+16,Y=a.y*TILE+16;
+          let pos=this.positions.get(id);
+          if(!pos){pos={x:X,y:Y};this.positions.set(id,pos);}
+          const moving=Math.abs(pos.x-X)+Math.abs(pos.y-Y)>1;
+          const f=Math.min(1,delta/75);
+          pos.x+=(X-pos.x)*f;pos.y+=(Y-pos.y)*f;
+          const x=Math.round(pos.x),y=Math.round(pos.y);
+          const bob=moving?Math.floor(time/90)%2:0;
+          const tint=Number.parseInt(a.color.slice(1),16);
+          const r=(dx:number,dy:number,w:number,h:number,c:number,alpha=1)=>g.fillStyle(c,alpha).fillRect(x+dx,y+dy-bob,w,h);
+          g.fillStyle(0x18221f,0.65).fillEllipse(x,y+10,22,9);
+          if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
+          r(-8,-12,16,22,0x202525);
+          r(-6,-11,12,10,0x483629);
+          r(-5,-8,10,7,0xe1b48a);
+          r(-7,-2,14,11,tint);
+          r(-3,0,6,8,0x655442);
+          r(-4,8,3,5,0x252f31);r(2,8,3,5,0x252f31);
+          r(-7,1,3,7,0xc59673);r(4,1,3,7,0xc59673);
+          if(a.direction!=="up"){r(-3,-6,2,2,0x313737);r(2,-6,2,2,0x313737);}
+          if(!a.connected)r(-10,-14,20,28,0x141918,0.65);
+          let label=this.labels.get(id);
+          if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#222b27",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
+          label.setPosition(x,y-15);label.setAlpha(a.connected?1:.5);
+        }
+        for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);}
+      }
+    }
+    const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#171e1d",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
+    return ()=>game.destroy(true);
+  },[]);
+  return <div className="board" ref={node} data-testid="board" aria-label="Mapa da masmorra, clique numa célula para andar"/>;
+}

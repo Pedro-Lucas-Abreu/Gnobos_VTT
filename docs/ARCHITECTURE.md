@@ -1,15 +1,19 @@
 # Arquitetura técnica proposta
 
-## Organização futura
+## Organização atual e futura
 
 - `apps/web`: React + TypeScript, menus e HUD; Phaser renderiza mapas/tokens/efeitos em canvas. Uma aplicação, rotas e controles por papel.
 - `apps/server`: Colyseus + Node.js; salas, autenticação, comandos validados, sincronização seletiva.
 - `packages/world`: dados e regras puras compartilhadas; lógica inicial de grade já existe.
 - `packages/rules`: adaptadores de regras (5e primeiro), fichas, dados e economia de ações.
 - `packages/protocol`: comandos, eventos e projeções tipadas com validação de esquema.
-- PostgreSQL: campanhas, usuários, sessões, personagens, objetos e estados; arquivos/imagens em armazenamento de objetos (produção). Docker e ambiente local reproduzível. Sem infraestrutura contratada nesta etapa.
+- Sem banco de dados durante o protótipo: salas em memória. SQLite + Drizzle é a proposta inicial para a persistência na etapa 3; PostgreSQL poderá ser adotado se necessário. Arquivos/imagens em armazenamento separado (produção). Sem infraestrutura contratada nesta etapa.
 
 O frontend pode ser distribuído estaticamente; o servidor de jogo não. GitHub Pages não é deploy suficiente para multiplayer. O deploy só será ligado depois da implementação e dos testes.
+
+## Protótipo 0.1
+
+Monorepo pnpm com Node 24+, TypeScript, React, Phaser e Colyseus, versões fixadas no lockfile. Mapa demonstrativo original de 26×17 células; atores provisórios desenhados em pixel art. O usuário clica no destino, o cliente calcula uma rota em quatro direções e envia o próximo passo após a confirmação do anterior. O servidor verifica a própria sessão, tipo do comando, intervalo mínimo, pausa e colisões. Não aceita coordenadas ou ID do personagem. A pausa só pode ser comandada pelo mestre. Não há segredos, névoa de guerra ou mapas privados no protótipo.
 
 ## Mundo
 
@@ -19,7 +23,7 @@ Movimento e oclusão são independentes. A grade inicial usa máscara de 2 bits;
 
 ## Multiplayer e segurança
 
-Servidor autoritativo: o cliente pede ações; o servidor valida papel, ownership, sessão, distância e estado. Nenhuma informação privada é enviada por padrão. Estado mestre não é estado jogador: use projeções explícitas e filtragem por cliente em Colyseus; não confiar apenas em fog visual. Convites expiram e papéis vêm da sessão autenticada. Operações concorrentes (baú, inventário, puzzle, turno) são atômicas; comandos críticos idempotentes. Reconnect recupera estado autorizado, sem confiar no cache local. Persistência com snapshots/eventos, versionamento e backup.
+Servidor autoritativo: o cliente pede ações; o servidor valida papel, ownership, sessão, distância e estado. Nenhuma informação privada é enviada por padrão. Estado mestre não é estado jogador: use projeções explícitas e filtragem por cliente em Colyseus; não confiar apenas em fog visual. No protótipo, o código de sala privada permite entrar enquanto ela existe; o primeiro participante recebe do servidor o papel de mestre. Convites com expiração, contas e autorização persistente virão depois. Operações concorrentes (baú, inventário, puzzle, turno) são atômicas; comandos críticos idempotentes. Reconnect recupera estado autorizado, sem confiar no cache local. Persistência com snapshots/eventos, versionamento e backup.
 
 ## Pontos de interesse e eventos
 

@@ -1,0 +1,25 @@
+export const ROOM = "gnobos_table";
+export const DIRECTIONS = ["up", "down", "left", "right"] as const;
+export type Direction = typeof DIRECTIONS[number];
+export type Role = "gm" | "player";
+export const DELTA: Record<Direction, readonly [number, number]> = {
+  up: [0,-1], down: [0,1], left: [-1,0], right: [1,0],
+};
+
+export type Avatar = {
+  name: string; role: Role; x: number; y: number; direction: Direction;
+  color: string; connected: boolean; moves: number;
+};
+export type TableView = { players: Record<string, Avatar>; paused: boolean };
+
+export function moveDirection(payload: unknown): Direction | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+  const data = payload as Record<string, unknown>;
+  if (Object.keys(data).length !== 1 || !Object.hasOwn(data, "direction")) return;
+  return DIRECTIONS.find(direction => data.direction === direction);
+}
+export function playerName(value: unknown): string {
+  return typeof value === "string"
+    ? value.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 24) || "Aventureiro"
+    : "Aventureiro";
+}

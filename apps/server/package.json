@@ -1,0 +1,1 @@
+{"name":"@gnobos/server","version":"0.1.0","private":true,"type":"module","scripts":{"dev":"node --watch src/main.ts","start":"node src/main.ts"},"dependencies":{"@gnobos/world":"workspace:*","@gnobos/protocol":"workspace:*","@colyseus/core":"0.18.30","@colyseus/ws-transport":"0.18.5","@colyseus/schema":"5.0.53","@colyseus/sdk":"0.18.10"}}

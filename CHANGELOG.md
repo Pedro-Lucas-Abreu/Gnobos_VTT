@@ -6,4 +6,14 @@
 - Remoção da aplicação de lousa, funções acadêmicas, PWA, scripts e workflow de GitHub Pages obsoletos; referência preservada em branch e no histórico original.
 - Registro das decisões de arquitetura, sequência de entregas e fontes de assets para validação.
 - Fundação da grade de terreno, com bloqueios independentes de movimentação e visão, edição retangular e preenchimento conectado; testes automatizados com Node.
-- CI inicial de testes. Cliente, servidor, assets, integração externa e deploy ainda não implementados.
+- CI inicial de testes.
+
+## Protótipo 0.1 — 2026-12-24
+
+- Monorepo com React, Phaser, Colyseus, TypeScript e dependências com versões fixadas.
+- Tela para criar mesa ou entrar por código; HUD distinto para mestre e jogadores.
+- Mapa demonstrativo em pixel art e avatares provisórios com movimento interpolado.
+- Movimentação por clique com rota de quatro direções que contorna paredes; servidor valida cada passo, propriedade, pausa e colisões.
+- Salas privadas e efêmeras de até oito participantes; reconexão automática durante 30 segundos.
+- Testes de integração com clientes reais, unidade de rotas e teste Playwright adicionado.
+- Ainda sem editor de mapas, persistência, sprites importados, puzzles e magias; sem deploy.

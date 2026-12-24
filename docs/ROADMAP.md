@@ -2,21 +2,24 @@
 
 ## Objetivo e experiência
 
-VTT para RPG de mesa, visual top-down em pixel art, jogável no navegador. Mestre e jogadores têm interfaces distintas. Mestre prepara e altera mundos durante a sessão; jogadores controlam o próprio personagem por teclado/mouse, descobrem pontos de interesse e interagem. Exploração em tempo real, combate tático por turnos quando o mestre iniciar iniciativa. Sempre oferecer resolução manual.
+VTT para RPG de mesa, visual top-down em pixel art, jogável no navegador. Mestre e jogadores têm interfaces distintas. Mestre prepara e altera mundos durante a sessão; jogadores controlam o próprio personagem por clique do mouse, descobrem pontos de interesse e interagem. Exploração em tempo real, combate tático por turnos quando o mestre iniciar iniciativa. Sempre oferecer resolução manual.
 
-## Etapas (pendentes, salvo a fundação de terreno)
+## Etapas (implementação incremental)
 
 ### 0. Fundação
 - [x] Isolar o template da Infinite Lousa e retirar funcionalidades de aula.
 - [x] Documentar requisitos, arquitetura e inventário de referências.
 - [x] Iniciar lógica pura de terreno e testes.
-- [ ] Validar releases de Phaser e Colyseus e montar monorepo com cliente e servidor.
+- [x] Validar releases de Phaser e Colyseus e montar monorepo com cliente e servidor.
 - [ ] Testar LPC, ROT.js e efeitos visuais em uma cena com pixel art coerente.
 
 ### 1. Protótipo multiplayer
-- Campanha/sala, convite, mestre autenticado e jogadores autorizados.
-- Duas interfaces, câmera/zoom, teclado/mouse, sprites estáticos e animados, sincronização real, reconexão.
-- Importação de imagem PNG/JPG/WebP, ajuste de escala/grade, pausar e mover manualmente.
+- [x] Sala efêmera, código de convite, papéis atribuídos pelo servidor. Autenticação persistente fica para etapa 3.
+- [x] Duas interfaces iniciais, câmera/zoom, clique do mouse, sprites provisórios e sincronização real.
+- [x] Validar reconexão e teste de duas sessões reais no navegador.
+- [ ] Refinar animações e UX.
+- [x] Pausa de exploração pelo mestre.
+- [ ] Importação de imagem PNG/JPG/WebP, ajuste de escala/grade e movimentação manual pelo mestre.
 - Aceite: dois navegadores independentes veem movimentos sincronizados; jogador não controla personagem alheio nem envia comandos de mestre.
 
 ### 2. Mapas fáceis
