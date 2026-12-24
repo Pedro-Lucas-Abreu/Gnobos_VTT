@@ -13,3 +13,9 @@ Verificadas em 24/12/2026. Não incorporamos código do Open5e, apenas interoper
 > This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
 Amostra offline: seis resumos escolhidos, não substitui o SRD; traduções dos nomes e descrições simplificadas. Quatro exemplos Gnobos são originais. Sem artes/efeitos externos distribuídos. A consulta à API live não foi testada no executor devido à rede restrita; o adaptador foi testado com registros sintéticos representativos do formato documentado.
+
+## Benchmarks de experiência (não código/arte)
+
+- [Roll20 — Compendiums](https://help.roll20.net/hc/en-us/articles/360049691313-Compendiums-and-Compendium-Expansions): catálogo separado de compêndios comerciais; no Gnobos, usar origem e edição explícitas e fontes livres, não copiar suas interfaces.
+- [Alchemy — Creating Spells](https://help.alchemyrpg.com/en/articles/9821693-creating-spells): criação de magia com descrição de níveis superiores e busca, seleção posterior da ficha; no Gnobos, guardar o homebrew primeiro e só integrar conjuração depois de autorização do mestre.
+- [Foundry dnd5e — Compendium Browser](https://github.com/foundryvtt/dnd5e/wiki/Compendium-Browser): segregação de fontes por versão e filtros; aplicar separação lógica de edição sem reproduzir interface.
