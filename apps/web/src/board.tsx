@@ -1,28 +1,17 @@
 import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
-import { demoTerrain, TILE } from "@gnobos/world/demo";
+import { TILE } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
-import type { TableView } from "@gnobos/protocol";
+import type { Avatar, SceneViewV1, TableView } from "@gnobos/protocol";
 
-const grid = demoTerrain();
-const W = grid.width*TILE, H = grid.height*TILE;
-
-export function Board({ view, ownId, target, onDestination }: { view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
-  const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination });
-  current.current = { view, ownId, target, onDestination };
-  useEffect(() => {
-    if (!node.current) return;
-    const host = node.current;
-    class Dungeon extends Phaser.Scene {
-      terrain!: Phaser.GameObjects.Graphics;
-      actors!: Phaser.GameObjects.Graphics;
-      labels = new Map<string, Phaser.GameObjects.Text>();
-      positions = new Map<string, {x:number;y:number}>();
-      create() {
-        this.terrain = this.add.graphics();
-        this.actors = this.add.graphics();
-        const g = this.terrain;
+// Adapters replace visual drawing only; input, routing and labels remain in CORE.
+export type BoardRenderers = {
+  terrain?: (graphics:Phaser.GameObjects.Graphics,scene:SceneViewV1)=>void;
+  avatar?: (graphics:Phaser.GameObjects.Graphics,avatar:Avatar,x:number,y:number,bob:number)=>void;
+  overlay?: (graphics:Phaser.GameObjects.Graphics,view:TableView,scene:SceneViewV1)=>void;
+};
+function drawDefaultTerrain(g:Phaser.GameObjects.Graphics,scene:SceneViewV1){
+        const grid = scene.grid;
         const rect = (x:number,y:number,w:number,h:number,c:number) => g.fillStyle(c).fillRect(x,y,w,h);
         for (let y=0;y<grid.height;y++) for(let x=0;x<grid.width;x++){
           const X=x*TILE,Y=y*TILE, n=(x*19+y*37)%7;
@@ -42,11 +31,47 @@ export function Board({ view, ownId, target, onDestination }: { view: TableView;
           }
         }
         // Floor markings and light sconces are original pixel-art decoration.
-        for (const [x,y] of [[5,6],[20,6],[3,9],[20,9],[8,13],[15,13]]) {
+        for (const [x,y] of scene.id==="demo-crypt" ? [[5,6],[20,6],[3,9],[20,9],[8,13],[15,13]] : []) {
           const X=x!*TILE+16,Y=y!*TILE+15;
           rect(X-5,Y+6,10,4,0x292921);rect(X-3,Y,6,9,0xa8733d);
           rect(X-3,Y-4,6,8,0xe7a950);rect(X-1,Y-6,3,7,0xffda7b);
         }
+}
+function drawDefaultAvatar(g:Phaser.GameObjects.Graphics,a:Avatar,x:number,y:number,bob:number){
+          const tint=Number.parseInt(a.color.slice(1),16);
+          const r=(dx:number,dy:number,w:number,h:number,c:number,alpha=1)=>g.fillStyle(c,alpha).fillRect(x+dx,y+dy-bob,w,h);
+
+          r(-8,-12,16,22,0x202525);
+          r(-6,-11,12,10,0x483629);
+          r(-5,-8,10,7,0xe1b48a);
+          r(-7,-2,14,11,tint);
+          r(-3,0,6,8,0x655442);
+          r(-4,8,3,5,0x252f31);r(2,8,3,5,0x252f31);
+          r(-7,1,3,7,0xc59673);r(4,1,3,7,0xc59673);
+          if(a.direction!=="up"){r(-3,-6,2,2,0x313737);r(2,-6,2,2,0x313737);}
+          if(!a.connected)r(-10,-14,20,28,0x141918,0.65);
+}
+
+
+export function Board({ scene, renderers, view, ownId, target, onDestination }: { scene:SceneViewV1;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+  const W=scene.grid.width*TILE,H=scene.grid.height*TILE;
+  const node = useRef<HTMLDivElement>(null);
+  const current = useRef({ view, ownId, target, onDestination, renderers });
+  current.current = { view, ownId, target, onDestination, renderers };
+  useEffect(() => {
+    if (!node.current) return;
+    const host = node.current;
+    class Dungeon extends Phaser.Scene {
+      terrain!: Phaser.GameObjects.Graphics;
+      actors!: Phaser.GameObjects.Graphics;
+      overlay!: Phaser.GameObjects.Graphics;
+      labels = new Map<string, Phaser.GameObjects.Text>();
+      positions = new Map<string, {x:number;y:number}>();
+      create() {
+        this.terrain = this.add.graphics();
+        this.actors = this.add.graphics();
+        this.overlay = this.add.graphics().setDepth(1);
+        (current.current.renderers?.terrain??drawDefaultTerrain)(this.terrain,scene);
         const fit = () => {
           const cam=this.cameras.main;
           cam.setZoom(Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36)));
@@ -82,28 +107,20 @@ export function Board({ view, ownId, target, onDestination }: { view: TableView;
           pos.x+=(X-pos.x)*f;pos.y+=(Y-pos.y)*f;
           const x=Math.round(pos.x),y=Math.round(pos.y);
           const bob=moving?Math.floor(time/90)%2:0;
-          const tint=Number.parseInt(a.color.slice(1),16);
-          const r=(dx:number,dy:number,w:number,h:number,c:number,alpha=1)=>g.fillStyle(c,alpha).fillRect(x+dx,y+dy-bob,w,h);
           g.fillStyle(0x18221f,0.65).fillEllipse(x,y+10,22,9);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
-          r(-8,-12,16,22,0x202525);
-          r(-6,-11,12,10,0x483629);
-          r(-5,-8,10,7,0xe1b48a);
-          r(-7,-2,14,11,tint);
-          r(-3,0,6,8,0x655442);
-          r(-4,8,3,5,0x252f31);r(2,8,3,5,0x252f31);
-          r(-7,1,3,7,0xc59673);r(4,1,3,7,0xc59673);
-          if(a.direction!=="up"){r(-3,-6,2,2,0x313737);r(2,-6,2,2,0x313737);}
-          if(!a.connected)r(-10,-14,20,28,0x141918,0.65);
+          (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
           let label=this.labels.get(id);
           if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#222b27",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
           label.setPosition(x,y-15);label.setAlpha(a.connected?1:.5);
         }
+        this.overlay.clear();
+        current.current.renderers?.overlay?.(this.overlay,view,scene);
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);}
       }
     }
     const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#171e1d",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
     return ()=>game.destroy(true);
-  },[]);
+  },[scene,renderers?.terrain,W,H]);
   return <div className="board" ref={node} data-testid="board" aria-label="Mapa da masmorra, clique numa célula para andar"/>;
 }

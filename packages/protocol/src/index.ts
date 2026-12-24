@@ -23,3 +23,20 @@ export function playerName(value: unknown): string {
     ? value.replace(/[\u0000-\u001F\u007F]/g, "").trim().slice(0, 24) || "Aventureiro"
     : "Aventureiro";
 }
+
+export * from "./integration.ts";
+
+export type TableCommand =
+  | { type: "move"; direction: Direction }
+  | { type: "pause"; paused: boolean }
+  | { type: "gm:context:get" };
+
+/** A command carries intent only: identity and permissions come from the server session. */
+export function parseTableCommand(type: unknown, payload: unknown): TableCommand | undefined {
+  if (type === "move") {
+    const direction = moveDirection(payload);
+    return direction ? { type, direction } : undefined;
+  }
+  if (type === "pause" && typeof payload === "boolean") return { type, paused: payload };
+  if (type === "gm:context:get" && (payload === undefined || payload === null)) return { type };
+}

@@ -1,5 +1,7 @@
 import { Room, type Client } from "@colyseus/core";
-import { DELTA, moveDirection, playerName } from "@gnobos/protocol";
+import { randomUUID } from "node:crypto";
+import { DELTA, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, parseTableCommand, playerName, type GmContextV1 } from "@gnobos/protocol";
+import { mayExecute } from "./access.ts";
 import { demoTerrain, spawnCells } from "@gnobos/world/demo";
 import { canWalk } from "@gnobos/world/terrain";
 import { AvatarState, TableState } from "./state.ts";
@@ -12,14 +14,17 @@ export class TableRoom extends Room {
   private terrain = demoTerrain();
   private hostId: string | undefined;
   private lastMove = new Map<string, number>();
+  // Internal preparation reference; never attach private data to the broadcast schema.
+  private readonly gmContext: GmContextV1 = { schemaVersion: 1, preparationId: randomUUID() };
 
   async onCreate() {
     await this.setPrivate(true);
     this.state.paused = false;
     this.onMessage("move", (client, message: unknown) => {
-      const direction = moveDirection(message);
+      const command = parseTableCommand("move", message);
       const actor = this.state.players.get(client.sessionId);
-      if (!direction || !actor?.connected || this.state.paused) return;
+      if (!command || command.type !== "move" || !actor || !mayExecute(command, client.sessionId, this.hostId, actor.connected) || this.state.paused) return;
+      const { direction } = command;
       const now = Date.now();
       if (now - (this.lastMove.get(client.sessionId) ?? 0) < 100) return;
       this.lastMove.set(client.sessionId, now);
@@ -32,8 +37,16 @@ export class TableRoom extends Room {
       actor.moves++;
     });
     this.onMessage("pause", (client, message: unknown) => {
-      if (client.sessionId === this.hostId && typeof message === "boolean") {
-        this.state.paused = message;
+      const command = parseTableCommand("pause", message);
+      if (command?.type === "pause" && mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) {
+        this.state.paused = command.paused;
+      }
+    });
+    this.onMessage(GM_CONTEXT_REQUEST, (client, message: unknown) => {
+      const command = parseTableCommand(GM_CONTEXT_REQUEST, message);
+      if (command && mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) {
+        // Unicast only, never broadcast and never place this on TableState.
+        client.send(GM_CONTEXT_RESPONSE, { schemaVersion: 1, preparationId: this.gmContext.preparationId });
       }
     });
   }
