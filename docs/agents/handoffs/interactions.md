@@ -2,29 +2,23 @@
 
 - Issue: [#5](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/5)
 - Branch: `work/interactions/5-poi`
-- PR: ainda não aberto
-- Estado: DISPONÍVEL
-- Sessão: LIBERADO — nenhuma sessão iniciou esta tarefa
+- PR: abrir após este checkpoint
+- Estado: EM ANDAMENTO
+- Sessão: POI-20261224-B (retomada autorizada)
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Base funcional: `d38eff8d2b94d164a85a5e9be809c33160f06e74`
-- Checkpoint: nenhum código desta issue implementado
-- Arquivos reservados: consulte [CONTRACTS](../CONTRACTS.md).
+- Base main confirmada: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
+- Checkpoint: este commit — regras puras e testes.
+- Arquivos reservados: `packages/world/src/interactions/**`, `packages/world/test/interactions-*.test.ts`, `apps/web/src/features/interactions/**`, handoff/changelog POI.
 
-## Feito e decisões
-- Frente criada; escopo, limites e primeira issue definidos.
-- Base 0.1 no GitHub: mapa demo, clique para mover, servidores/salas, pausa e reconexão. Sem contar como implementados recursos novos desta frente.
+## Feito
+- Modelo serializável V1, validação por allowlist e condições AND/OR, item, flag, senha. Gatilho por clique; ações limitadas e sem encadeamento implícito.
+- Projeção explícita esconde pontos não revelados, notas, respostas, condições, ações e inventários de outros atores. Ainda não é projeção de transporte.
+- Transação pura com revisão esperada, alcance Manhattan, uso único, consumo atômico e override GM separado. Identidade/posição/papel vêm do futuro adaptador autorizado.
+- Fixture original: pedestal revela baú, chave abre porta.
 
-## Testes executados
-- Testes da base anterior: 10 Node e 1 Playwright aprovados; typecheck e build aprovados.
-- Nenhum teste de feature nova ainda. Reexecute ao assumir a tarefa.
+## Testes
+- `node --test packages/world/test/interactions-engine.test.ts`: 5/5 aprovados.
 
-## Pendências / riscos
-- Ler comentários e rever PR/branch remota antes de começar. O contrato de features futuras é proposto, não implementado; integrar com CORE.
-
-## Próximo passo exato
-- Escreva tipos de POI, motor puro de condições/ações e projeções, fixture de chave/porta e testes interactions-*.test.ts; editor depois.
-- Use os critérios de aceite da issue; comece com entrega pequena e publique checkpoint, teste e handoff.
-
-## Transferência
-- Comece na branch inicial acima; após a main avançar, confira atualização com CORE. Se houver PR/commits novos, retome a partir deles, não deste texto inicial.
-- Consulte o [workflow de transferência](../WORKFLOW.md). Atualize este arquivo na branch de trabalho a cada checkpoint.
+## Pendências
+- Preview/editor local; typecheck e build gerais; revisão independente. Sem transporte, integração de colisão de portas, visão individual, persistência nem multiplayer POI.
+- Próximo: preview React isolado com fluxo GM/jogador em fixture; repetir testes e registrar limitações. CORE integra por PR posterior.
