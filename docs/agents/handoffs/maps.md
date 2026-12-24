@@ -2,29 +2,22 @@
 
 - Issue: [#2](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/2)
 - Branch: `work/maps/2-editor`
-- PR: ainda não aberto
-- Estado: DISPONÍVEL
-- Sessão: LIBERADO — nenhuma sessão iniciou esta tarefa
+- PR: abrir após checkpoint
+- Estado: EM ANDAMENTO
+- Sessão: MAP-20261224-A
+- Base: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Base funcional: `d38eff8d2b94d164a85a5e9be809c33160f06e74`
-- Checkpoint: nenhum código desta issue implementado
-- Arquivos reservados: consulte [CONTRACTS](../CONTRACTS.md).
+- Checkpoint: este commit (domínio de mapa, validação e histórico)
+- Arquivos reservados: packages/world/src/maps, packages/world/test/maps-*, apps/web/src/features/maps, handoff/fragmento MAP.
 
-## Feito e decisões
-- Frente criada; escopo, limites e primeira issue definidos.
-- Base 0.1 no GitHub: mapa demo, clique para mover, servidores/salas, pausa e reconexão. Sem contar como implementados recursos novos desta frente.
+## Feito
+- Documento versionado com imagem demo/importada, alinhamento, grade de colisão/visão e spawn. Limites de formato, dimensões, tamanho, versão e terreno.
+- Coordenadas de pixel ↔ célula; importação/exportação JSON; pintura interpolada, retângulo, preenchimento, borracha, histórico imutável e rota por clique.
+- Alteração de alinhamento reinicia máscara e é reversível via undo. Imagem não é editada.
 
-## Testes executados
-- Testes da base anterior: 10 Node e 1 Playwright aprovados; typecheck e build aprovados.
-- Nenhum teste de feature nova ainda. Reexecute ao assumir a tarefa.
+## Testes
+- pnpm typecheck aprovado.
+- pnpm test: 16/16 aprovados na base MAP (10 existentes + 6 novos).
 
-## Pendências / riscos
-- Ler comentários e rever PR/branch remota antes de começar. O contrato de features futuras é proposto, não implementado; integrar com CORE.
-
-## Próximo passo exato
-- Leia terrain.ts e navigation.ts, escreva modelo versionado do documento/validador e testes maps-*.test.ts, depois implemente editor independente em features/maps.
-- Use os critérios de aceite da issue; comece com entrega pequena e publique checkpoint, teste e handoff.
-
-## Transferência
-- Comece na branch inicial acima; após a main avançar, confira atualização com CORE. Se houver PR/commits novos, retome a partir deles, não deste texto inicial.
-- Consulte o [workflow de transferência](../WORKFLOW.md). Atualize este arquivo na branch de trabalho a cada checkpoint.
+## Próximo passo
+- Criar editor React isolado, preview HTML sob features/maps, canvas, importação raster com decode, download/abrir JSON, zoom e modo testar. Testar navegador real sem modificar main.tsx/board.tsx nem manifestos. Documentar integração com CORE.
