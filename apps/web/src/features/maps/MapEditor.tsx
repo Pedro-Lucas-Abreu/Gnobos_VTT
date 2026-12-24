@@ -2,6 +2,8 @@ import {useEffect,useRef,useState,type PointerEvent} from "react";
 import {canWalk,type Cell} from "@gnobos/world/terrain";
 import {createDemoMap,createRasterMap,firstWalkable,MAX_DOCUMENT_CHARS,pixelToCell,realign,restoreMap,serializeMap,type MapDocumentV1,type GridAlignment} from "../../../../../packages/world/src/maps/document.ts";
 import {commit,editCells,history,redo,testPath,undo,type History,type Layer,type Tool} from "../../../../../packages/world/src/maps/editor.ts";
+import {importUvtt} from "../../../../../packages/world/src/maps/uvtt.ts";
+import {alignmentFromAnchors} from "../../../../../packages/world/src/maps/alignment.ts";
 import {decodeMapImage,importRaster} from "./image.ts";
 import {drawMap} from "./draw.ts";
 import {GeneratorDialog} from "./GeneratorDialog.tsx";
@@ -23,26 +25,40 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
  const [tool,setTool]=useState<Tool>("brush"),[layer,setLayer]=useState<Layer>(3),[clear,setClear]=useState(false);
  const [showGrid,setShowGrid]=useState(true),[showMovement,setShowMovement]=useState(true),[showSight,setShowSight]=useState(true);
  const [zoom,setZoom]=useState(1),[hover,setHover]=useState<Cell|null>(null),[status,setStatus]=useState("Selecione uma ferramenta e edite a grade.");
+ const [calibrating,setCalibrating]=useState(false),[anchor,setAnchor]=useState<{x:number;y:number}|null>(null);
  const [alignment,setAlignment]=useState<GridAlignment>(doc.alignment),[avatar,setAvatar]=useState<Cell|null>(doc.spawn),[path,setPath]=useState<Cell[]>([]);
  const [bitmap,setBitmap]=useState<HTMLImageElement|null>(null),[busy,setBusy]=useState(false),[showGenerator,setShowGenerator]=useState(false);
- const canvas=useRef<HTMLCanvasElement>(null),viewport=useRef<HTMLDivElement>(null),imageInput=useRef<HTMLInputElement>(null),jsonInput=useRef<HTMLInputElement>(null);
+ const canvas=useRef<HTMLCanvasElement>(null),viewport=useRef<HTMLDivElement>(null),imageInput=useRef<HTMLInputElement>(null),jsonInput=useRef<HTMLInputElement>(null),uvttInput=useRef<HTMLInputElement>(null);
  const stroke=useRef<Stroke|null>(null),actual=useRef(state),position=useRef(avatar),route=useRef<Cell[]>([]),saved=useRef(state.present);
  actual.current=state;position.current=avatar;
  const stopRoute=()=>{route.current=[];setPath([]);};
  function apply(next:MapDocumentV1){setState(old=>commit(old,next));}
- function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return false;stroke.current=null;setDraft(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");return true;}
- function chooseTool(next:Tool){if(stroke.current)return;setTool(next);stopRoute();setStatus(TOOLS.find(t=>t.id===next)!.hint);if(next==="test"){setAvatar(doc.spawn??firstWalkable(doc.grid));position.current=doc.spawn??firstWalkable(doc.grid);}}
+ function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return false;stroke.current=null;setDraft(null);setCalibrating(false);setAnchor(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");return true;}
+ function chooseTool(next:Tool){if(stroke.current)return;setCalibrating(false);setAnchor(null);setTool(next);stopRoute();setStatus(TOOLS.find(t=>t.id===next)!.hint);if(next==="test"){setAvatar(doc.spawn??firstWalkable(doc.grid));position.current=doc.spawn??firstWalkable(doc.grid);}}
  function fit(){if(viewport.current)setZoom(Math.max(.1,Math.min(1,(viewport.current.clientWidth-40)/doc.image.width,(viewport.current.clientHeight-40)/doc.image.height)));}
  useEffect(()=>{setAlignment(state.present.alignment);stopRoute();setAvatar(state.present.spawn??firstWalkable(state.present.grid));onDocumentChange?.(state.present);},[state.present]);
  useEffect(()=>{let cancelled=false;setBitmap(null);if(doc.image.kind==="raster")decodeMapImage(doc.image.dataUrl).then(img=>{if(!cancelled){if(img.naturalWidth!==doc.image.width||img.naturalHeight!==doc.image.height)setStatus("Dimensões da imagem incompatíveis.");else setBitmap(img);}}).catch(()=>{if(!cancelled)setStatus("Imagem inválida.");});return()=>{cancelled=true;};},[doc.image]);
  useEffect(()=>{fit();},[doc.image.width,doc.image.height]);
- useEffect(()=>{if(canvas.current)drawMap(canvas.current,doc,bitmap,showGrid,showMovement,showSight,avatar,path,hover,tool==="test");},[doc,bitmap,showGrid,showMovement,showSight,avatar,path,hover,tool]);
+ useEffect(()=>{if(canvas.current){
+   drawMap(canvas.current,doc,bitmap,showGrid&&!calibrating,showMovement&&!calibrating,showSight&&!calibrating,calibrating?null:avatar,path,calibrating?null:hover,tool==="test"||calibrating);
+   if(calibrating&&anchor){const ctx=canvas.current.getContext("2d")!;ctx.strokeStyle="#ffce76";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(anchor.x-10,anchor.y);ctx.lineTo(anchor.x+10,anchor.y);ctx.moveTo(anchor.x,anchor.y-10);ctx.lineTo(anchor.x,anchor.y+10);ctx.stroke();}
+ }},[doc,bitmap,showGrid,showMovement,showSight,avatar,path,hover,tool,calibrating,anchor]);
  useEffect(()=>{if(tool!=="test")return;const timer=window.setInterval(()=>{
    const next=route.current.shift();if(!next)return;position.current=next;setAvatar(next);setPath([...route.current]);if(!route.current.length)setStatus("Destino alcançado.");
  },105);return()=>clearInterval(timer);},[tool]);
- function point(e:PointerEvent<HTMLCanvasElement>){const rect=e.currentTarget.getBoundingClientRect();return pixelToCell(doc,(e.clientX-rect.left)*doc.image.width/rect.width,(e.clientY-rect.top)*doc.image.height/rect.height);}
+ function pixel(e:PointerEvent<HTMLCanvasElement>){const rect=e.currentTarget.getBoundingClientRect();return {x:(e.clientX-rect.left)*doc.image.width/rect.width,y:(e.clientY-rect.top)*doc.image.height/rect.height};}
+ function point(e:PointerEvent<HTMLCanvasElement>){const p=pixel(e);return pixelToCell(doc,p.x,p.y);}
+ function calibrate(e:PointerEvent<HTMLCanvasElement>){
+  const p=pixel(e);
+  if(!anchor){setAnchor(p);setStatus("Agora clique no cruzamento imediatamente vizinho, na mesma linha ou coluna.");return;}
+  try{
+    const next=realign(state.present,alignmentFromAnchors(doc.image,anchor,p));
+    if(next!==state.present&&state.present.grid.cells.some(c=>c!==0)&&!window.confirm("Realinhar a grade reinicia as colisões. Continuar?")){setCalibrating(false);setAnchor(null);setStatus("Alinhamento cancelado.");return;}
+    apply(next);setCalibrating(false);setAnchor(null);setStatus("Grade alinhada visualmente. Use Desfazer para recuperar as colisões anteriores.");
+  }catch(e){setStatus((e as Error).message);}
+ }
  function down(e:PointerEvent<HTMLCanvasElement>){
-  if(e.button!==0||busy)return;const cell=point(e);if(!cell)return;
+  if(e.button!==0||busy)return;if(calibrating){calibrate(e);return;}const cell=point(e);if(!cell)return;
   if(tool==="test"){
    const from=position.current;if(!from){setStatus("Defina uma entrada em uma célula livre.");return;}
    const next=testPath(doc,from,cell);if(!next){stopRoute();setStatus("Destino bloqueado ou inacessível.");return;}
@@ -79,15 +95,27 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
   try{if(file.size>MAX_DOCUMENT_CHARS)throw new Error("Arquivo de mapa maior que 12 MiB.");const next=restoreMap(await file.text());if(next.image.kind==="raster"){const img=await decodeMapImage(next.image.dataUrl);if(img.naturalWidth!==next.image.width||img.naturalHeight!==next.image.height)throw new Error("Dimensões declaradas não correspondem à imagem.");}replace(next);}
   catch(e){setStatus((e as Error).message||"Não foi possível abrir o mapa.");}finally{setBusy(false);}
  }
- function loadDropped(file:File|undefined){if(!file)return;if(file.name.toLowerCase().endsWith(".json")||file.type==="application/json")void loadJson(file);else void loadImage(file);}
+ async function loadUvtt(file:File|undefined){
+  if(!file||busy)return;setBusy(true);
+  try{
+   if(file.size>MAX_DOCUMENT_CHARS)throw new Error("Arquivo Universal VTT maior que 12 MiB.");
+   const {document:next,report}=importUvtt(await file.text(),crypto.randomUUID(),file.name.replace(/\.[^.]+$/,"").slice(0,120)||"Mapa UVTT");
+   if(next.image.kind!=="raster")throw new Error("Imagem Universal VTT inválida.");
+   const bitmap=await decodeMapImage(next.image.dataUrl);
+   if(bitmap.naturalWidth!==next.image.width||bitmap.naturalHeight!==next.image.height)throw new Error("Dimensões declaradas não correspondem à imagem Universal VTT.");
+   if(replace(next)){setShowGrid(true);setShowMovement(true);setShowSight(true);setTool("brush");setStatus(`UVTT importado: ${report.segments} segmentos, ${report.closedPortals} portas fechadas. Revise as células (paredes aproximadas); portas abertas não pintadas.${report.ignoredLights?" Luzes não importadas.":""}`);}
+  }catch(e){setStatus((e as Error).message||"Não foi possível importar Universal VTT.");}finally{setBusy(false);}
+ }
+ function loadDropped(file:File|undefined){if(!file)return;if(/\.(uvtt|dd2vtt|df2vtt)$/i.test(file.name))void loadUvtt(file);else if(file.name.toLowerCase().endsWith(".json")||file.type==="application/json")void loadJson(file);else void loadImage(file);}
  function save(){
   try{const blob=new Blob([serializeMap(state.present)],{type:"application/json"}),url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=`${state.present.id.replace(/[^a-zA-Z0-9_-]/g,"-")}.gnobos-map.json`;a.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);saved.current=state.present;setStatus("Projeto exportado.");}
   catch(e){setStatus((e as Error).message);}
  }
  const moveCount=doc.grid.cells.filter(n=>n&1).length,sightCount=doc.grid.cells.filter(n=>n&2).length;
  return <div className="map-editor" onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}} onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();loadDropped(e.dataTransfer.files[0]);}}} onPaste={e=>{const file=Array.from(e.clipboardData.files).find(f=>f.type.startsWith("image/"));if(file){e.preventDefault();void loadImage(file);}}}>
-  <header className="map-top"><div className="map-brand"><span>✦</span> GNOBOS <small>VTT</small></div><div className="map-heading"><small>Preparação de cena</small><strong>Editor de mapas</strong></div><div className="map-top-actions"><button className="map-generate-button" onClick={()=>setShowGenerator(true)} disabled={busy||!!draft}>Gerar mapa</button><button onClick={()=>replace(createDemoMap())} disabled={busy||!!draft}>Mapa de exemplo</button><button onClick={()=>imageInput.current?.click()} disabled={busy||!!draft}>Importar imagem</button><button onClick={()=>jsonInput.current?.click()} disabled={busy||!!draft}>Abrir projeto</button><button className="map-primary" onClick={save} disabled={busy||!!draft}>Salvar projeto</button></div>
+  <header className="map-top"><div className="map-brand"><span>✦</span> GNOBOS <small>VTT</small></div><div className="map-heading"><small>Preparação de cena</small><strong>Editor de mapas</strong></div><div className="map-top-actions"><button className="map-generate-button" onClick={()=>setShowGenerator(true)} disabled={busy||!!draft}>Gerar mapa</button><button onClick={()=>replace(createDemoMap())} disabled={busy||!!draft}>Mapa de exemplo</button><button onClick={()=>imageInput.current?.click()} disabled={busy||!!draft}>Importar imagem</button><button onClick={()=>uvttInput.current?.click()} disabled={busy||!!draft}>Importar UVTT</button><button onClick={()=>jsonInput.current?.click()} disabled={busy||!!draft}>Abrir projeto</button><button className="map-primary" onClick={save} disabled={busy||!!draft}>Salvar projeto</button></div>
    <input ref={imageInput} data-testid="map-image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e=>{void loadImage(e.target.files?.[0]);e.target.value="";}}/>
+   <input ref={uvttInput} data-testid="map-uvtt-input" type="file" accept=".uvtt,.dd2vtt,.df2vtt" hidden onChange={e=>{void loadUvtt(e.target.files?.[0]);e.target.value="";}}/>
    <input ref={jsonInput} data-testid="map-json-input" type="file" accept=".json,application/json" hidden onChange={e=>{void loadJson(e.target.files?.[0]);e.target.value="";}}/>
   </header>
   <div className="map-layout">
@@ -110,7 +138,8 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
     <div className="map-rule"/><h3>Alinhamento da grade</h3>
     <label>Tamanho da célula (px)<input type="number" min={4} max={512} value={alignment.cellSize} onChange={e=>setAlignment({...alignment,cellSize:Number(e.target.value)})}/></label>
     <div className="map-origin"><label>Origem X<input type="number" min={0} value={alignment.originX} onChange={e=>setAlignment({...alignment,originX:Number(e.target.value)})}/></label><label>Origem Y<input type="number" min={0} value={alignment.originY} onChange={e=>setAlignment({...alignment,originY:Number(e.target.value)})}/></label></div>
-    <button onClick={applyAlignment} disabled={!!draft}>Aplicar grade</button><p className="map-help">O realinhamento reinicia as colisões. É possível desfazer.</p>
+    <button onClick={applyAlignment} disabled={!!draft||calibrating}>Aplicar grade</button>
+    <button aria-pressed={calibrating} disabled={!!draft||busy} onClick={()=>{setCalibrating(!calibrating);setAnchor(null);stopRoute();setStatus(calibrating?"Alinhamento cancelado.":"Clique em um cruzamento da grade desenhada na imagem.");}}>{calibrating?"Cancelar alinhamento":"Alinhar com o mouse"}</button><p className="map-help">O realinhamento reinicia as colisões. É possível desfazer.</p>
     <div className="map-rule"/><h3>Visualização</h3>
     <label className="map-check"><input type="checkbox" checked={showGrid} onChange={e=>setShowGrid(e.target.checked)}/> Mostrar grade</label>
     <label className="map-check"><input type="checkbox" checked={showMovement} onChange={e=>setShowMovement(e.target.checked)}/> Bloqueio de movimento</label>

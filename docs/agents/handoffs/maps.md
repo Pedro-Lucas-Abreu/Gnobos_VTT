@@ -39,3 +39,9 @@
 
 ## Transferência
 Código publicado nesta branch e PR #11. Leia head, diff, CI e comentários recentes; não repetir a parte já concluída. Ver [workflow](../WORKFLOW.md).
+
+## MAP-04 — Universal VTT (#14)
+- Branch: `work/maps/14-uvtt` sobre MAP-02 (#11); sessão MAP-20261224-D, EM ANDAMENTO.
+- Domínio importa .uvtt/.dd2vtt/.df2vtt, raster PNG/WebP, resolução/offset, paredes/objetos/portais fechados; converte segmentos para máscara editável. Paredes em bordas de células interiores aproximadas para o lado positivo, bordas externas já são bloqueadas. Portais abertos não pintados; luzes ignoradas. Sem contrato de arestas/portas dinâmicas.
+- Editor importação via botão/arrastar e soltar, valida que imagem real tem dimensões declaradas; alinhamento por dois cruzamentos vizinhos, reset com confirmação e undo.
+- Typecheck e quatro testes de domínio novos passaram. Próximo checkpoint: build preview, teste browser (Chromium precisando ser restaurado), handoff final e revisão.
