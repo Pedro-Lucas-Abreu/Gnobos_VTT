@@ -18,3 +18,6 @@ Preparar mapas mais facilmente que um editor de paredes segmento a segmento. Pre
 
 ### Aceite
 Imagem importada e grade alinhada; edição em áreas rápida; mover personagem por clique e observar bloqueios; undo/redo sem corromper máscara independente. Testes de validação, coordenadas e histórico. Exportar documento versionado. Finalizar protótipo local antes de declarar sincronização.
+
+### Entrega MAP-01
+Implementação isolada e testada na branch da issue #2. [Guia do editor, execução e contrato](../../apps/web/src/features/maps/README.md). Não integrado ao servidor ou à main. Após revisão, coordene CORE e MAP para registro/publicação do documento autorizado.
