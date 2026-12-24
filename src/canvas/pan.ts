@@ -1,1 +1,0 @@
-export { shouldStartPan } from '../shortcuts'
