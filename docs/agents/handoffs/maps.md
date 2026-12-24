@@ -2,18 +2,40 @@
 
 - Issue: [#10](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/10) MAP-02
 - Branch: `work/maps/10-generator`
-- PR: abrir após checkpoint (base `work/maps/2-editor`, PR #9)
-- Estado: EM ANDAMENTO
-- Sessão: MAP-20261224-B
-- Base: `6b44a63be164531fe2543b722f7912f0474b29be` (MAP-01 / PR #9 ainda em revisão).
+- PR: [#11](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/11), base `work/maps/2-editor` (PR #9)
+- Estado: EM REVISÃO — entrega MAP-02 implementada; ainda não integrada na main.
+- Sessão: LIBERADO (MAP-20261224-B encerrada)
+- Base: `6b44a63be164531fe2543b722f7912f0474b29be` (MAP-01, PR #9 em revisão). Main consultada: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`.
+- Checkpoint anterior: `4aa008fb03f2ad6f498690d21a02ab61d5e3a31b` (gerador de domínio); este commit (UI / raster / testes / documentação).
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Checkpoint: este commit (gerador puro e metadados de geração).
-- Arquivos reservados: packages/world/src/maps, packages/world/test/maps-*, apps/web/src/features/maps, handoff/fragmento MAP.
+- Arquivos: packages/world/src/maps/{generator,document}.ts, packages/world/test/maps-generator.test.ts, apps/web/src/features/maps, guia/handoff/fragmento MAP.
 
 ## Feito
-- Gerador determinístico versão 1 (seed, BSP e conexões ortogonais), parâmetros validados, mapa vazio e metadado opcional e retrocompatível em MapDocumentV1. Sem dependência nova.
-- 20 testes Node e typecheck aprovados na base empilhada; inclui conectividade de 45 combinações, versão e roundtrip.
+- MAP-01 está preservado na branch anterior; editor local com importação, ferramentas, alinhamento, histórico, teste por clique, export/restore.
+- MAP-02: gerador puro BSP + conexões ortogonais, seed versionada, 3 presets e dimensões customizadas, meta de salas, corredor de 1–3 células, mapa vazio. Paredes fecham movimento e visão, todas as células livres conectadas.
+- Diálogo Gerar mapa com preview, paletas originais de pixel art; PNG criado no navegador e documento no editor. Metadado opcional generation sobre origem, independente da máscara editada.
+- [Guia de execução e testes](../../../apps/web/src/features/maps/README.md) e [changelog da issue](../changes/10-maps-generator.md). Nenhuma nova dependência.
 
-## Próximo passo
-- Render pixel art original em canvas como fundo raster PNG; diálogo com dimensões/presets, salas/corredor, paleta e seed, preview e conversão para mapa editável. Testes browser de geração, rota, edição e save/restore.
-- CORE #8 e MAP #9 ainda aguardam revisão; não mudar o servidor ou shell. PR #10 depende de #9, sem merge direto.
+## Testes finais (local)
+- pnpm typecheck: aprovado.
+- pnpm test: **20/20** (10 base, 6 MAP-01, 4 MAP-02; 45 configurações do gerador verificadas quanto à conectividade/perímetro).
+- pnpm build: aprovado jogo base, aviso preexistente de chunk Phaser/SDK >500 kB, sem falha.
+- pnpm --filter @gnobos/web exec vite build --config src/features/maps/vite.preview.config.ts: aprovado (standalone).
+- CHROMIUM_PATH=/tmp/chromium pnpm test:e2e: **1/1**, dois clientes.
+- CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/maps/generator-test.mjs: aprovado no Vite dev e preview estático via MAP_PREVIEW_URL. Repetição de seed confirma PNG e máscara idênticos, click route, edição/blank/save/restore.
+- CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/maps/preview-test.mjs: aprovado no build estático; regressão do editor MAP-01.
+- Inspeção visual local do diálogo e mapa; Chromium temporário e screenshots não incorporados ao projeto. CI remoto e revisão independente pendentes.
+
+## Pendências / riscos
+- #11 é empilhado sobre #9 por dependência; não fazer merge automático. CORE #8 e MAP #9 aguardavam revisão, não alterar essas branches. Após #9 integrado, reavaliar base/diff de #11 para revisão sem duplicar commits.
+- Meta de salas pode ficar menor que o alvo quando o tamanho não comporta; a prévia informa a quantidade. Em dimensões mínimas a masmorra pode ser rejeitada. Mapa vazio não tem perímetro de parede por definição.
+- Colisões editáveis; desenho raster gerado não é um editor de arte. Nenhum fog real, porta, Tiled/UVTT, multiplayer de mapas, persistência ou deploy. Metadados descrevem a geração original; edições posteriores não são refeitas pela seed.
+- Contrato futuro CORE/MAP não exige regenerar ao carregar: utilizar grade validada e PNG fornecido, metadado opcional de proveniência.
+
+## Próximo passo exato
+1. Revisar e integrar PRs #8 e #9 via mantenedor autorizado, repetir CI e testes locais; revisar/rebase coordenado (não force-push) de #11 ou ajustar base após #9, verificar diff, depois integrar.
+2. Próxima tarefa compartilhada CORE/MAP: registrar documento validado e export do pacote world, adaptar SceneViewV1/asset e render de imagem/alinhamento, publicação com autorização de mestre, servidor usando grade dinâmica, dois clientes, teste de sigilo.
+3. Tiled/UVTT, portas e neblina individual ficam em tarefas próprias. Se a revisão de CORE/MAP continuar pendente, importador local pode ser desenvolvido em branch empilhada própria.
+
+## Transferência
+Código publicado nesta branch e PR #11. Leia head, diff, CI e comentários recentes; não repetir a parte já concluída. Ver [workflow](../WORKFLOW.md).
