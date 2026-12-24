@@ -2,29 +2,58 @@
 
 - Issue: [#1](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/1)
 - Branch: `work/core/1-integration`
-- PR: ainda não aberto
-- Estado: DISPONÍVEL
-- Sessão: LIBERADO — nenhuma sessão iniciou esta tarefa
+- PR: [#8](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/8)
+- Estado: EM REVISÃO — implementação concluída, não integrada na main.
+- Sessão: LIBERADO (CORE-20261224-A encerrada)
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Base funcional: `d38eff8d2b94d164a85a5e9be809c33160f06e74`
-- Checkpoint: nenhum código desta issue implementado
-- Arquivos reservados: consulte [CONTRACTS](../CONTRACTS.md).
+- Base da main no início: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
+- Checkpoints: `4cd77c7de2e757063d004b518a63aa53d5f811f6` (protocolo/servidor); este commit (UI, projeção explícita e documentação).
+- Arquivos: main.tsx, board.tsx, apps/web/src/core/*, apps/server/src/{access,table}.ts, teste core-contracts, packages/protocol, documentação CORE.
 
 ## Feito e decisões
-- Frente criada; escopo, limites e primeira issue definidos.
-- Base 0.1 no GitHub: mapa demo, clique para mover, servidores/salas, pausa e reconexão. Sem contar como implementados recursos novos desta frente.
+- DTOs v1 e validadores de cena/comandos, autorização central por sessão real; preparação privada GM por unicast, nunca em TableState. ID é efêmero, não credencial.
+- Entry point mínimo; lobby, hook de conexão/rota e TableShell separados. Board recebe cena pública estável e pontos de renderização de terreno/avatar/overlay; slots de UI por papel.
+- Projeção explícita de cena remove campos alheios e copia células. Não é controle de acesso à cena: servidor deve validar antes de projetar.
+- Documentação [INTEGRATION_V1](../INTEGRATION_V1.md), fronteiras e [changelog de issue](../changes/1-core.md).
+- Sem dependências ou mudanças de lockfile.
 
-## Testes executados
-- Testes da base anterior: 10 Node e 1 Playwright aprovados; typecheck e build aprovados.
-- Nenhum teste de feature nova ainda. Reexecute ao assumir a tarefa.
+## Testes executados (final)
+- `pnpm typecheck`: aprovado.
+- `pnpm test`: 13/13 aprovados (10 existentes + 3 CORE). Comando forjado, versão/grade, projeção sem campos secretos e transporte com 3 clientes.
+- `pnpm build`: aprovado; aviso de chunk Vite > 500 kB (Phaser/SDK), sem regressão funcional.
+- `CHROMIUM_PATH=/tmp/chromium pnpm test:e2e`: 1/1 aprovado. Chromium temporário via pacote @sparticuz/chromium, não incorporado às dependências do projeto; duas sessões, clique e pausa, rota contornando parede.
+- Os resultados acima são locais; consulte CI do PR para resultados remotos.
 
 ## Pendências / riscos
-- Ler comentários e rever PR/branch remota antes de começar. O contrato de features futuras é proposto, não implementado; integrar com CORE.
+- PR ainda precisa de revisor e integração autorizada na main. Base continua funcional.
+- Cena demo permanece local e pública; não há mapa dinâmico na rede, fog individual, autenticação persistente, sprites reais, puzzles/magias ou estado privado de feature. O canal GM é a fundação, não implementação geral de sigilo.
+- As referências CHAR/RULES/POI são DTOs mínimos, não APIs de rede. Adapters Graphics não carregam spritesheet/texture ainda.
 
 ## Próximo passo exato
-- Examine main.tsx, board.tsx, table.ts e protocol/index.ts; proponha interfaces de extensão mínimas e escreva testes que preservem o fluxo 0.1. Não conflite com features isoladas.
-- Use os critérios de aceite da issue; comece com entrega pequena e publique checkpoint, teste e handoff.
+- Revisão CORE/QA: consultar PR #8, head/CI e diff; repetir typecheck/test/build/e2e; revisar segurança e inexistência de mudanças em outros domínios.
+- Após merge autorizado: abrir tarefa CORE-02 junto de MAP #2 para adaptar documento de mapa validado ao servidor, cena autorizada e grade dinâmica, com controle exclusivo do mestre e teste real de dois clientes. Não avançar integração até MAP entregar o modelo.
+- CHAR #3, RULES #4, POI #5 e UX #6 podem continuar em paralelo com fixtures, consumirão contrato após integração.
 
 ## Transferência
-- Comece na branch inicial acima; após a main avançar, confira atualização com CORE. Se houver PR/commits novos, retome a partir deles, não deste texto inicial.
-- Consulte o [workflow de transferência](../WORKFLOW.md). Atualize este arquivo na branch de trabalho a cada checkpoint.
+- Código publicado na branch remota e PR de revisão. Retome a mesma branch; confira o head recente e o diff antes de editar. Não faça force-push nem merge sem revisão. Veja [workflow](../WORKFLOW.md).
+
+## Integração CORE-MAP — #12
+
+- Branch: `work/core/12-map-publication`; [PR #13 (draft)](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/13).
+- Estado: EM REVISÃO (sessão CORE-MAP-20261224-C LIBERADA após push).
+- Base: CORE #8 e MAP #11 (que depende do #9), sem alterar branches de origem nem a main. Checkpoint inicial `878517fe620357669348e98633180a2fe2fa241e`; testes e ajustes neste commit.
+- Editor acoplado à mesa: preparação local, publicação do raster e máscara pelo mestre, revisão de cena, reposicionamento na entrada/região acessível, sincronização de recém-chegados e reconexão. Reenvio de passos com contador esperado evita duplicação; consulta de cena limitada por sessão.
+- Contrato atualizado em [INTEGRATION_V1](../INTEGRATION_V1.md); fragmento [#12](../changes/12-map-publication.md).
+
+### Testes finais locais
+- `pnpm typecheck`: aprovado.
+- `pnpm test`: 25/25, incluindo dimensão/entrada inválida, player não publica, isolamento de salas, rejeição de revisão anterior e passo duplicado, movimento/parede, entrada tardia e reconexão com cena ativa.
+- `pnpm build`: aprovado; aviso de tamanho de chunk Phaser/SDK.
+- `CHROMIUM_PATH=/tmp/chromium pnpm test:e2e`: 2/2 aprovados; regresso da mesa anterior e dois clientes com mapa gerado, edição da máscara e PNG importado. Uma rodada anterior teve timeout intermitente de movimento; reenvio idempotente foi adicionado e rodada final passou. Chromium local temporário, não incluído no repositório.
+- Inspeção visual da captura local do mapa publicado confirma raster e sprites. CI remoto e revisão independente pendentes.
+
+### Limites e próxima tarefa
+- O mapa ativo completo (imagem e máscara) é público para todos da sala; não há fog ou segredos dentro da cena publicada. Sem persistência, armazenagem de arquivos, troca entre várias cenas salvas, portas ou POI real; PNG normalizado <=8 MiB, servidor verifica assinatura/dimensões mas não decodifica os pixels por completo. Revalidar payload máximo e rate limits antes de deploy.
+- **Revisor:** conferir PR #13 a partir de sua base e os PRs #8/#9/#11; repetir os quatro comandos, revisar segurança, races de revisão e limites da imagem. Retarget do #13 para main após integração autorizada de dependências. Não fazer auto-merge.
+- **MAP seguinte:** importador UVTT/Tiled com máscara/segmentos de parede e arquivo local validado; comparar referência Dungeondraft/Foundry/Owlbear (licença e formato antes de usar). CORE seguinte: cenas persistidas/biblioteca e projeção de fog; POI/CHAR/RULES podem avançar em módulos isolados.
+- Para retomar, confira head remoto, issue #12, PR #13, diff e CI; não faça force-push. Sessão do código liberada para revisão.

@@ -6,5 +6,5 @@ export const AvatarState = schema({
 }, "AvatarState");
 
 export const TableState = schema({
-  players: t.map(AvatarState), paused: t.boolean(),
+  players: t.map(AvatarState), paused: t.boolean(), sceneRevision: t.uint32(),
 }, "TableState");

@@ -1,1 +1,1 @@
-{"name": "@gnobos/world", "version": "0.1.0", "private": true, "type": "module", "exports": {"./terrain": "./src/terrain.ts", "./demo": "./src/demo.ts", "./navigation": "./src/navigation.ts"}}
+{"name": "@gnobos/world", "version": "0.1.0", "private": true, "type": "module", "exports": {"./terrain": "./src/terrain.ts", "./demo": "./src/demo.ts", "./navigation": "./src/navigation.ts", "./maps/document": "./src/maps/document.ts"}}
