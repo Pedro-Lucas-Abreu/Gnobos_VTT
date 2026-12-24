@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
 import { TILE } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
-import type { Avatar, SceneViewV1, TableView } from "@gnobos/protocol";
+import type { Avatar, SceneViewV1, TableView, PublishedSceneV1 } from "@gnobos/protocol";
 
 // Adapters replace visual drawing only; input, routing and labels remain in CORE.
 export type BoardRenderers = {
@@ -53,14 +53,17 @@ function drawDefaultAvatar(g:Phaser.GameObjects.Graphics,a:Avatar,x:number,y:num
 }
 
 
-export function Board({ scene, renderers, view, ownId, target, onDestination }: { scene:SceneViewV1;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
-  const W=scene.grid.width*TILE,H=scene.grid.height*TILE;
+export function Board({ scene, raster, renderers, view, ownId, target, onDestination }: { scene:SceneViewV1;raster?:PublishedSceneV1["raster"];renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+  const scale=raster?TILE/raster.cellSize:1;
+  const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
+  const W=raster?raster.width*scale:scene.grid.width*TILE,H=raster?raster.height*scale:scene.grid.height*TILE;
   const node = useRef<HTMLDivElement>(null);
   const current = useRef({ view, ownId, target, onDestination, renderers });
   current.current = { view, ownId, target, onDestination, renderers };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
+    let disposed=false;
     class Dungeon extends Phaser.Scene {
       terrain!: Phaser.GameObjects.Graphics;
       actors!: Phaser.GameObjects.Graphics;
@@ -71,11 +74,19 @@ export function Board({ scene, renderers, view, ownId, target, onDestination }: 
         this.terrain = this.add.graphics();
         this.actors = this.add.graphics();
         this.overlay = this.add.graphics().setDepth(1);
-        (current.current.renderers?.terrain??drawDefaultTerrain)(this.terrain,scene);
+        if(raster){
+          const image=new Image();
+          image.onload=()=>{if(!disposed&&this.sys.isActive()){
+            this.textures.addImage("published-map",image);
+            this.add.image(left,top,"published-map").setOrigin(0).setScale(scale).setDepth(-1);
+          }};
+          image.onerror=()=>{if(!disposed&&this.sys.isActive())this.add.text(12,12,"Não foi possível exibir a imagem.",{color:"#fff"});};
+          image.src=raster.dataUrl;
+        }else (current.current.renderers?.terrain??drawDefaultTerrain)(this.terrain,scene);
         const fit = () => {
           const cam=this.cameras.main;
           cam.setZoom(Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36)));
-          cam.centerOn(W/2,H/2);
+          cam.centerOn(left+W/2,top+H/2);
         };
         this.scale.on("resize", fit);
         fit();
@@ -120,7 +131,7 @@ export function Board({ scene, renderers, view, ownId, target, onDestination }: 
       }
     }
     const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#171e1d",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
-    return ()=>game.destroy(true);
-  },[scene,renderers?.terrain,W,H]);
+    return ()=>{disposed=true;game.destroy(true);};
+  },[scene,raster,renderers?.terrain,W,H,left,top,scale]);
   return <div className="board" ref={node} data-testid="board" aria-label="Mapa da masmorra, clique numa célula para andar"/>;
 }

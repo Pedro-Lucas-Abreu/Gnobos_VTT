@@ -1,17 +1,24 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, type TableView, type Direction, type SceneViewV1} from "@gnobos/protocol";
+import {ROOM, DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {findPath} from "@gnobos/world/navigation";
+import {DEMO_SCENE} from "./scene.ts";
+import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import type {Cell} from "@gnobos/world/terrain";
 
 const endpoint=import.meta.env.VITE_SERVER_URL ?? `${location.protocol==="https:"?"wss":"ws"}://${location.hostname}:2567`;
 const client=new Client(endpoint);
 type WireState={toJSON:()=>TableView};
 type GameRoom=Room<WireState>;
-const blank:TableView={players:{},paused:false};
+const blank:TableView={players:{},paused:false,sceneRevision:0};
 
-export function useTableSession(scene: SceneViewV1){
-  const grid=scene.grid;
+const initial:PublishedSceneV1={revision:0,scene:DEMO_SCENE,spawn:{x:3,y:14}};
+export function useTableSession(){
+  const [published,setPublished]=useState(initial);
+  const sceneRef=useRef(initial);
+  const publishWait=useRef<{resolve:(result:SceneResult)=>void;timer:number}|null>(null);
+  const finishPublish=(result:SceneResult)=>{const p=publishWait.current;if(p){clearTimeout(p.timer);publishWait.current=null;p.resolve(result);}};
+  const resetScene=()=>{sceneRef.current=initial;setPublished(initial);};
   const [room,setRoom]=useState<GameRoom|null>(null);
   const [view,setView]=useState<TableView>(blank);
   const [name,setName]=useState("");
@@ -25,12 +32,18 @@ export function useTableSession(scene: SceneViewV1){
   const active=useRef<GameRoom|null>(null);
   const stop=()=>{destination.current=null;setTarget(null);};
   function attach(r:GameRoom){
-    active.current=r;setRoom(r);setOnline(true);
-    const update=()=>{if(active.current!==r||!r.state?.toJSON)return;const raw=r.state.toJSON();const next:TableView={players:raw.players??{},paused:raw.paused??false};latest.current=next;setView(next);if(next.paused)stop();};
-    r.onStateChange(update);update();
-    r.onDrop(()=>{if(active.current===r){setOnline(false);stop();pending.current=null;setStatus("Reconectando à mesa…");}});
-    r.onReconnect(()=>{if(active.current===r){setOnline(true);setStatus("");update();}});
-    r.onLeave(()=>{if(active.current===r){active.current=null;setRoom(null);setView(blank);latest.current=blank;stop();pending.current=null;setStatus("Você saiu da mesa.");}});
+    active.current=r;setRoom(r);setOnline(true);resetScene();
+    r.onMessage(SCENE_UPDATE,(next:PublishedSceneV1)=>{
+      if(active.current!==r||!next||!Number.isSafeInteger(next.revision)||next.revision<sceneRef.current.revision||!isSceneView(next.scene))return;
+      if(next.revision!==sceneRef.current.revision){stop();pending.current=null;}
+      sceneRef.current=next;setPublished(next);
+    });
+    r.onMessage(SCENE_RESULT,(result:SceneResult)=>{if(active.current===r)finishPublish(result);});
+    const update=()=>{if(active.current!==r||!r.state?.toJSON)return;const raw=r.state.toJSON();const next:TableView={players:raw.players??{},paused:raw.paused??false,sceneRevision:raw.sceneRevision??0};if(next.sceneRevision!==latest.current.sceneRevision){stop();pending.current=null;if(next.sceneRevision!==sceneRef.current.revision)r.send(SCENE_GET,null);}latest.current=next;setView(next);if(next.paused)stop();};
+    r.onStateChange(update);update();r.send(SCENE_GET,null);
+    r.onDrop(()=>{if(active.current===r){setOnline(false);stop();pending.current=null;finishPublish({ok:false,error:"Conexão interrompida. Confira o mapa ativo antes de tentar novamente."});setStatus("Reconectando à mesa…");}});
+    r.onReconnect(()=>{if(active.current===r){setOnline(true);setStatus("");update();r.send(SCENE_GET,null);}});
+    r.onLeave(()=>{if(active.current===r){active.current=null;setRoom(null);setView(blank);latest.current=blank;resetScene();finishPublish({ok:false,error:"Você saiu da mesa."});stop();pending.current=null;setStatus("Você saiu da mesa.");}});
   }
   async function connect(create:boolean){
     if(busy)return;setBusy(true);setStatus("");
@@ -39,10 +52,10 @@ export function useTableSession(scene: SceneViewV1){
     finally{setBusy(false);}
   }
   function choose(cell:Cell){
-    if(!room||!online||latest.current.paused)return;
+    if(!room||!online||latest.current.paused||latest.current.sceneRevision!==sceneRef.current.revision)return;
     const me=latest.current.players[room.sessionId];
     if(!me)return;
-    const path=findPath(grid,me,cell);
+    const path=findPath(sceneRef.current.scene.grid,me,cell);
     if(!path){setStatus("Esse destino não é acessível.");stop();return;}
     setStatus("");destination.current=cell;setTarget(cell);
   }
@@ -50,25 +63,33 @@ export function useTableSession(scene: SceneViewV1){
     if(!room||!online)return;
     const timer=window.setInterval(()=>{
       const me=latest.current.players[room.sessionId];
-      if(!me||latest.current.paused)return;
+      if(!me||latest.current.paused||latest.current.sceneRevision!==sceneRef.current.revision)return;
       if(pending.current){
         if(me.moves!==pending.current.moves)pending.current=null;
         else if(Date.now()-pending.current.time>1800){pending.current=null;stop();setStatus("Movimento não confirmado. Clique novamente.");}
         else return;
       }
       if(!destination.current)return;
-      const next=findPath(grid,me,destination.current)?.[0];
+      const next=findPath(sceneRef.current.scene.grid,me,destination.current)?.[0];
       if(!next){stop();return;}
       const direction=Object.entries(DELTA).find(([,d])=>me.x+d[0]===next.x&&me.y+d[1]===next.y)?.[0] as Direction|undefined;
-      if(direction){pending.current={moves:me.moves,time:Date.now()};room.send("move",{direction});}
+      if(direction){pending.current={moves:me.moves,time:Date.now()};room.send("move",{direction,sceneRevision:sceneRef.current.revision});}
     },160);
     return()=>clearInterval(timer);
-  },[room,online,grid]);
+  },[room,online]);
   const me=room?view.players[room.sessionId]:undefined;
   const gm=me?.role==="gm";
+  function publishMap(doc:MapDocumentV1):Promise<SceneResult>{
+    if(!room||!online||!gm||publishWait.current)return Promise.resolve({ok:false,error:"Publicação indisponível."});
+    return new Promise(resolve=>{
+      const timer=window.setTimeout(()=>finishPublish({ok:false,error:"Publicação não confirmada. Confira o mapa ativo."}),15000);
+      publishWait.current={resolve,timer};
+      try{room.send(SCENE_PUBLISH,doc);}catch{finishPublish({ok:false,error:"Não foi possível enviar o mapa."});}
+    });
+  }
   function togglePause(){if(room&&online&&gm)room.send("pause",!latest.current.paused);}
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
-  return {roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,target,choose,connect,share,togglePause,leave};
+  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,target,choose,connect,share,togglePause,leave};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

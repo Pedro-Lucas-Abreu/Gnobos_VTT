@@ -44,3 +44,15 @@ export function projectSceneView(value: unknown): SceneViewV1 | undefined {
     grid: { width: value.grid.width, height: value.grid.height, cells: [...value.grid.cells] },
   };
 }
+
+export const SCENE_GET = "scene:get" as const;
+export const SCENE_PUBLISH = "scene:publish" as const;
+export const SCENE_UPDATE = "scene:update" as const;
+export const SCENE_RESULT = "scene:result" as const;
+export type PublishedSceneV1 = Readonly<{
+  revision: number;
+  scene: SceneViewV1;
+  spawn: Readonly<{x:number;y:number}>;
+  raster?: Readonly<{width:number;height:number;cellSize:number;originX:number;originY:number;dataUrl:string}>;
+}>;
+export type SceneResult = {ok:true;revision:number} | {ok:false;error:string};

@@ -36,3 +36,9 @@
 
 ## Transferência
 - Código publicado na branch remota e PR de revisão. Retome a mesma branch; confira o head recente e o diff antes de editar. Não faça force-push nem merge sem revisão. Veja [workflow](../WORKFLOW.md).
+
+## Integração CORE-MAP — #12
+- Branch exclusiva: `work/core/12-map-publication`; sessão CORE-MAP-20261224-C, EM ANDAMENTO.
+- Base de integração: CORE #8 e MAP #11 (que depende do #9), sem alterar branches de origem nem a main.
+- Editor acoplado à mesa, publicação autorizada, revisão de cena, raster PNG, entrada e máscara no servidor. Typecheck aprovado; testes de transporte e browser ainda pendentes.
+- Próximo checkpoint: testar permissão, isolamento, reconexão, publicação e deslocamento. Não integrar à main antes da revisão das dependências.
