@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Client } from "@colyseus/sdk";
-import { GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, ROOM, isSceneView, parseTableCommand, type GmContextV1, type TableView } from "@gnobos/protocol";
+import { GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, ROOM, isSceneView, projectSceneView, parseTableCommand, type GmContextV1, type TableView } from "@gnobos/protocol";
 import { mayExecute } from "../src/access.ts";
 import { createGameServer } from "../src/server.ts";
 
@@ -20,6 +20,10 @@ test("strict commands accept intent, not identity or injected fields", () => {
 test("scene projection validates version, shape, size and terrain", () => {
   const scene = { schemaVersion:1,id:"demo",title:"Demo",grid:{width:2,height:1,cells:[0,3]} };
   assert.equal(isSceneView(scene), true);
+  const projected = projectSceneView({...scene, secret:"gm-only", grid:{...scene.grid, secret:"not public"}});
+  assert.deepEqual(projected, scene);
+  assert.notEqual(projected?.grid.cells, scene.grid.cells);
+  assert.equal(projectSceneView({...scene,schemaVersion:2}),undefined);
   for (const bad of [
     {...scene,schemaVersion:2},
     {...scene,grid:{...scene.grid,cells:[0]}},

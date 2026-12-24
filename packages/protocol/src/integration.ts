@@ -35,3 +35,12 @@ export function isSceneView(value: unknown): value is SceneViewV1 {
     Array.isArray(cells) && cells.length === width * height &&
     Array.from(cells).every(c => c === 0 || c === 1 || c === 2 || c === 3);
 }
+
+/** Construct a public projection from an already-authorized scene, never spread a raw domain document. */
+export function projectSceneView(value: unknown): SceneViewV1 | undefined {
+  if (!isSceneView(value)) return;
+  return {
+    schemaVersion: 1, id: value.id, title: value.title,
+    grid: { width: value.grid.width, height: value.grid.height, cells: [...value.grid.cells] },
+  };
+}
