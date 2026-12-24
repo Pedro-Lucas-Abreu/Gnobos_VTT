@@ -1,30 +1,17 @@
 # Handoff — CHAR
-
 - Issue: [#3](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/3)
 - Branch: `work/characters/3-creator`
-- PR: ainda não aberto
-- Estado: DISPONÍVEL
-- Sessão: LIBERADO — nenhuma sessão iniciou esta tarefa
+- Estado: EM ANDAMENTO
+- Sessão: CHAR-20261224-C (retomada autorizada; checkpoint recuperado)
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Base funcional: `d38eff8d2b94d164a85a5e9be809c33160f06e74`
-- Checkpoint: nenhum código desta issue implementado
-- Arquivos reservados: consulte [CONTRACTS](../CONTRACTS.md).
-
-## Feito e decisões
-- Frente criada; escopo, limites e primeira issue definidos.
-- Base 0.1 no GitHub: mapa demo, clique para mover, servidores/salas, pausa e reconexão. Sem contar como implementados recursos novos desta frente.
-
-## Testes executados
-- Testes da base anterior: 10 Node e 1 Playwright aprovados; typecheck e build aprovados.
-- Nenhum teste de feature nova ainda. Reexecute ao assumir a tarefa.
-
-## Pendências / riscos
-- Ler comentários e rever PR/branch remota antes de começar. O contrato de features futuras é proposto, não implementado; integrar com CORE.
-
-## Próximo passo exato
-- Defina o modelo de aparência e manifesto em packages/world/src/characters, use placeholders originais e valide fixtures; depois crie preview/editor em features/characters.
-- Use os critérios de aceite da issue; comece com entrega pequena e publique checkpoint, teste e handoff.
-
-## Transferência
-- Comece na branch inicial acima; após a main avançar, confira atualização com CORE. Se houver PR/commits novos, retome a partir deles, não deste texto inicial.
-- Consulte o [workflow de transferência](../WORKFLOW.md). Atualize este arquivo na branch de trabalho a cada checkpoint.
+- Base da main: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
+- Checkpoint: modelo, composição e testes (ver commit de checkpoint).
+- Arquivos: packages/world/src/characters, packages/world/test/characters-appearance.test.ts; UI independente no próximo checkpoint.
+## Feito
+- Aparência cosmética versionada, seis espécies visuais, quatro cabelos, quatro vestimentas, cinco armas, quatro acessórios, quatro cores. Composição original determinística 32x32 e idle/walk em quatro direções.
+- Manifesto de PNG estático ou grade; template de linhas e LPC clássico; valida estrutura PNG, dimensões, quadros/FPS e créditos. A decodificação real ficará com o navegador.
+- Não há sincronização nem efeito mecânico de equipamentos.
+## Testes
+- node --test packages/world/test/characters-appearance.test.ts: 7 aprovados.
+## Próximo passo
+- React canvas de preview, importação local, exportar/restaurar JSON, validação por decodificação e teste em navegador. Consolidar inventário de fontes e licença.
