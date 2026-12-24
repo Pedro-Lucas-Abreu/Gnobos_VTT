@@ -26,6 +26,7 @@ test("aligned coordinate transforms and incomplete edge cells",()=>{
 });
 test("brush interpolates and erase preserves other collision layer",()=>{
  const base=blank();assert.equal(lineCells(c(0,1),c(8,1)).length,9);
+ assert.throws(()=>lineCells(c(0,0),c(Infinity,0)));assert.equal(editCells(base,"brush",1,c(0,0),c(1e9,1)),base);
  const move=editCells(base,"brush",1,c(0,1),c(8,1));const both=editCells(move,"brush",2,c(3,1));
  const erase=editCells(both,"erase",1,c(3,1));assert.equal(canWalk(erase.grid,c(3,1)),true);assert.equal(blocksSight(erase.grid,c(3,1)),true);
  assert.equal(canWalk(erase.grid,c(2,1)),false);assert.equal(canWalk(base.grid,c(2,1)),true);

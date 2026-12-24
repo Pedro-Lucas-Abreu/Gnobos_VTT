@@ -1,4 +1,4 @@
-import { fillRegion, paint, paintRect, OPEN, type Cell, type Terrain } from "../terrain.ts";
+import { fillRegion, inBounds, paint, paintRect, OPEN, type Cell, type Terrain } from "../terrain.ts";
 import { findPath } from "../navigation.ts";
 import { replaceGrid, type MapDocumentV1 } from "./document.ts";
 
@@ -21,12 +21,14 @@ export function redo(state:History):History {
 }
 // Bresenham interpolation ensures a fast pointer drag leaves no gaps.
 export function lineCells(a:Cell,b:Cell):Cell[] {
+  if (![a.x,a.y,b.x,b.y].every(Number.isSafeInteger)||Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y))>65_536)throw new RangeError("Invalid stroke");
   let x=a.x,y=a.y;const dx=Math.abs(b.x-x),dy=-Math.abs(b.y-y),sx=x<b.x?1:-1,sy=y<b.y?1:-1;
   let error=dx+dy;const cells:Cell[]=[];
   while(true){cells.push({x,y});if(x===b.x&&y===b.y)break;const e=2*error;if(e>=dy){error+=dy;x+=sx;}if(e<=dx){error+=dx;y+=sy;}}
   return cells;
 }
 export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn">,layer:Layer,a:Cell,b:Cell=a,clear=false):MapDocumentV1 {
+  if(!inBounds(doc.grid,a)||!inBounds(doc.grid,b))return doc;
   const value:Terrain=tool==="erase"||clear?OPEN:layer;
   const grid=tool==="rectangle"?paintRect(doc.grid,a,b,value,layer)
     :tool==="fill"?fillRegion(doc.grid,b,value,layer)
