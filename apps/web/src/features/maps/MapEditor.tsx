@@ -4,6 +4,7 @@ import {createDemoMap,createRasterMap,firstWalkable,MAX_DOCUMENT_CHARS,pixelToCe
 import {commit,editCells,history,redo,testPath,undo,type History,type Layer,type Tool} from "../../../../../packages/world/src/maps/editor.ts";
 import {decodeMapImage,importRaster} from "./image.ts";
 import {drawMap} from "./draw.ts";
+import {GeneratorDialog} from "./GeneratorDialog.tsx";
 import "./maps.css";
 
 const TOOLS:{id:Tool;symbol:string;label:string;hint:string}[]=[
@@ -23,13 +24,13 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
  const [showGrid,setShowGrid]=useState(true),[showMovement,setShowMovement]=useState(true),[showSight,setShowSight]=useState(true);
  const [zoom,setZoom]=useState(1),[hover,setHover]=useState<Cell|null>(null),[status,setStatus]=useState("Selecione uma ferramenta e edite a grade.");
  const [alignment,setAlignment]=useState<GridAlignment>(doc.alignment),[avatar,setAvatar]=useState<Cell|null>(doc.spawn),[path,setPath]=useState<Cell[]>([]);
- const [bitmap,setBitmap]=useState<HTMLImageElement|null>(null),[busy,setBusy]=useState(false);
+ const [bitmap,setBitmap]=useState<HTMLImageElement|null>(null),[busy,setBusy]=useState(false),[showGenerator,setShowGenerator]=useState(false);
  const canvas=useRef<HTMLCanvasElement>(null),viewport=useRef<HTMLDivElement>(null),imageInput=useRef<HTMLInputElement>(null),jsonInput=useRef<HTMLInputElement>(null);
  const stroke=useRef<Stroke|null>(null),actual=useRef(state),position=useRef(avatar),route=useRef<Cell[]>([]),saved=useRef(state.present);
  actual.current=state;position.current=avatar;
  const stopRoute=()=>{route.current=[];setPath([]);};
  function apply(next:MapDocumentV1){setState(old=>commit(old,next));}
- function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return;stroke.current=null;setDraft(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");}
+ function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return false;stroke.current=null;setDraft(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");return true;}
  function chooseTool(next:Tool){if(stroke.current)return;setTool(next);stopRoute();setStatus(TOOLS.find(t=>t.id===next)!.hint);if(next==="test"){setAvatar(doc.spawn??firstWalkable(doc.grid));position.current=doc.spawn??firstWalkable(doc.grid);}}
  function fit(){if(viewport.current)setZoom(Math.max(.1,Math.min(1,(viewport.current.clientWidth-40)/doc.image.width,(viewport.current.clientHeight-40)/doc.image.height)));}
  useEffect(()=>{setAlignment(state.present.alignment);stopRoute();setAvatar(state.present.spawn??firstWalkable(state.present.grid));onDocumentChange?.(state.present);},[state.present]);
@@ -85,7 +86,7 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
  }
  const moveCount=doc.grid.cells.filter(n=>n&1).length,sightCount=doc.grid.cells.filter(n=>n&2).length;
  return <div className="map-editor" onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}} onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();loadDropped(e.dataTransfer.files[0]);}}} onPaste={e=>{const file=Array.from(e.clipboardData.files).find(f=>f.type.startsWith("image/"));if(file){e.preventDefault();void loadImage(file);}}}>
-  <header className="map-top"><div className="map-brand"><span>✦</span> GNOBOS <small>VTT</small></div><div className="map-heading"><small>Preparação de cena</small><strong>Editor de mapas</strong></div><div className="map-top-actions"><button onClick={()=>replace(createDemoMap())} disabled={busy||!!draft}>Mapa de exemplo</button><button onClick={()=>imageInput.current?.click()} disabled={busy||!!draft}>Importar imagem</button><button onClick={()=>jsonInput.current?.click()} disabled={busy||!!draft}>Abrir projeto</button><button className="map-primary" onClick={save} disabled={busy||!!draft}>Salvar projeto</button></div>
+  <header className="map-top"><div className="map-brand"><span>✦</span> GNOBOS <small>VTT</small></div><div className="map-heading"><small>Preparação de cena</small><strong>Editor de mapas</strong></div><div className="map-top-actions"><button className="map-generate-button" onClick={()=>setShowGenerator(true)} disabled={busy||!!draft}>Gerar mapa</button><button onClick={()=>replace(createDemoMap())} disabled={busy||!!draft}>Mapa de exemplo</button><button onClick={()=>imageInput.current?.click()} disabled={busy||!!draft}>Importar imagem</button><button onClick={()=>jsonInput.current?.click()} disabled={busy||!!draft}>Abrir projeto</button><button className="map-primary" onClick={save} disabled={busy||!!draft}>Salvar projeto</button></div>
    <input ref={imageInput} data-testid="map-image-input" type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={e=>{void loadImage(e.target.files?.[0]);e.target.value="";}}/>
    <input ref={jsonInput} data-testid="map-json-input" type="file" accept=".json,application/json" hidden onChange={e=>{void loadJson(e.target.files?.[0]);e.target.value="";}}/>
   </header>
@@ -115,8 +116,9 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
     <label className="map-check"><input type="checkbox" checked={showMovement} onChange={e=>setShowMovement(e.target.checked)}/> Bloqueio de movimento</label>
     <label className="map-check"><input type="checkbox" checked={showSight} onChange={e=>setShowSight(e.target.checked)}/> Bloqueio de visão</label>
     <div className="map-rule"/><h3>Colisões</h3><div className="map-stat"><i className="movement"/> Movimento <strong data-testid="map-move-count">{moveCount}</strong></div><div className="map-stat"><i className="sight"/> Visão <strong data-testid="map-sight-count">{sightCount}</strong></div>
-    <div className="map-rule"/><p className="map-status" role="status">{status}</p><small className="map-local">Editor local · sem publicação na mesa</small>
+    <div className="map-rule"/><p className="map-status" role="status">{status}</p>{doc.generation&&<small className="map-generation-info" title={doc.generation.seed}>Semente: {doc.generation.seed}</small>}<small className="map-local">Editor local · sem publicação na mesa</small>
    </aside>
   </div>
+  {showGenerator&&<GeneratorDialog initial={doc.generation} onClose={()=>setShowGenerator(false)} onGenerate={replace}/>}
  </div>;
 }

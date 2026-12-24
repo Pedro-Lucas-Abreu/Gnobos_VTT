@@ -54,3 +54,27 @@ pnpm test:e2e
 node apps/web/src/features/maps/preview-test.mjs
 ```
 O teste de preview usa Playwright, gera PNG/JPEG/WebP originais em canvas, checa pintura, máscaras, histórico, preenchimento, movimento, exportação/restauração, importação e alinhamento. Para servir o build, defina MAP_PREVIEW_URL para a URL estática de preview.html. Para Chromium alternativo, defina CHROMIUM_PATH. MAP_SCREENSHOT (opcional) salva uma captura local; nenhuma captura ou imagem enviada ao repo.
+
+## MAP-02 — geração procedural de cenários
+
+Na branch `work/maps/10-generator`, clique em **Gerar mapa** na barra superior. Escolha:
+- **Masmorra** ou **Mapa vazio**;
+- Pequena (30×22), Média (44×32), Grande (64×44), ou dimensões personalizadas de 12–96 × 12–80 células;
+- meta de 2–24 salas e corredores com 1–3 células de largura na masmorra;
+- Cripta de pedra, Ruínas com musgo ou Templo de arenito; a paleta é exclusivamente visual;
+- semente de até 64 caracteres (botão ↻ gera outra).
+
+A prévia informa quantas salas couberam. Em mapas menores a meta pode não caber; aumente a área ou diminua o número de salas. O gerador rejeita uma área incapaz de comportar duas salas. **Usar este mapa** converte o resultado em um PNG original e um documento com grade, colisões e entrada inicial. O mestre pode pintar colisões e usar Testar/Salvar projeto / Abrir projeto normalmente. Não edita a arte raster.
+
+A lógica pura está em `packages/world/src/maps/generator.ts`: algoritmo v1 FNV-1a/Mulberry32, partições BSP e conexões ortogonais por árvore geradora mínima. O mapa vazio tem piso livre; nas masmorras, perímetro é fechado, parede bloqueia movimento e visão, todas as salas e células livres são conectadas. Nenhuma dependência adicional: sem necessidade de ROT.js para esta versão. Os parâmetros semente, versão, geometria original, meta de salas e corredores/paleta ficam no campo opcional `generation` de MapDocumentV1. Metadados são origem, não substituem o grid editado. Realinhar ou pintar preserva o documento original gerado; regenerar deliberadamente descarta edições mediante confirmação se não exportadas. O mesmo algoritmo/configuração reproduz o raster e o grid inicial. Sem garantia de resultado idêntico após futura mudança de versão de algoritmo.
+
+Arte feita em Canvas original (generated-art.ts), sem assets externos ou chamada a IA/serviço. A saída respeita os limites já adotados no editor (PNG de até 8 MiB, 4096 px por lado, 32px/célula); imagens novas usam ID exclusivo para documentos.
+
+### Teste do gerador
+```sh
+# Com Vite dev ativo, ou MAP_PREVIEW_URL apontando para o preview estático compilado:
+node apps/web/src/features/maps/generator-test.mjs
+```
+Testa presets, validação da semente, reprodução do grid e PNG, avatar por clique, pintura, mapa vazio, exportação/restauração. A suite Node testa 45 combinações de sementes/geometria/corredores, BFS de conectividade e máscaras. MAP_GENERATOR_SCREENSHOT e MAP_GENERATED_SCREENSHOT opcionais salvam screenshots locais; nenhuma captura no repositório.
+
+Esta PR é empilhada sobre MAP-01 (#9), esperando revisão do editor. CORE (#8) também está em revisão. Nenhuma alteração de servidor, manifestos, shell ou main. A integração do mapa na mesa e importação Tiled/UVTT permanecem tarefas posteriores.

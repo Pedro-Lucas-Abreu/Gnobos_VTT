@@ -1,39 +1,41 @@
 # Handoff — MAP
 
-- Issue: [#2](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/2)
-- Branch: `work/maps/2-editor`
-- PR: [#9](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/9)
-- Estado: EM REVISÃO — implementação inicial concluída, não integrada na main.
-- Sessão: LIBERADO (MAP-20261224-A encerrada)
-- Base da main no início: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
-- Checkpoint anterior: `ac9bfe17e483c44644f264e391843077d02556a0` (domínio); este commit (editor, validação adicional, preview/testes, documentação).
+- Issue: [#10](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/10) MAP-02
+- Branch: `work/maps/10-generator`
+- PR: [#11](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/11), base `work/maps/2-editor` (PR #9)
+- Estado: EM REVISÃO — entrega MAP-02 implementada; ainda não integrada na main.
+- Sessão: LIBERADO (MAP-20261224-B encerrada)
+- Base: `6b44a63be164531fe2543b722f7912f0474b29be` (MAP-01, PR #9 em revisão). Main consultada: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`.
+- Checkpoint anterior: `4aa008fb03f2ad6f498690d21a02ab61d5e3a31b` (gerador de domínio); este commit (UI / raster / testes / documentação).
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Arquivos alterados: packages/world/src/maps, packages/world/test/maps-editor.test.ts, apps/web/src/features/maps, guia/handoff/fragmento MAP.
+- Arquivos: packages/world/src/maps/{generator,document}.ts, packages/world/test/maps-generator.test.ts, apps/web/src/features/maps, guia/handoff/fragmento MAP.
 
 ## Feito
-- MapDocumentV1 serializável, máscara independente, alinhamento, entrada, importação/validação, pintura interpolada, retângulo, região, borracha, histórico.
-- MapEditor React isolado; importação raster local, zoom, grade, desfazer/refazer, entrada e tester animado por clique. JSON exporta/abre imagem e colisões; sem serviço de storage. Preview dev e build próprio.
-- Veja [guia de execução e integração](../../../apps/web/src/features/maps/README.md) e [changelog](../changes/2-maps.md).
+- MAP-01 está preservado na branch anterior; editor local com importação, ferramentas, alinhamento, histórico, teste por clique, export/restore.
+- MAP-02: gerador puro BSP + conexões ortogonais, seed versionada, 3 presets e dimensões customizadas, meta de salas, corredor de 1–3 células, mapa vazio. Paredes fecham movimento e visão, todas as células livres conectadas.
+- Diálogo Gerar mapa com preview, paletas originais de pixel art; PNG criado no navegador e documento no editor. Metadado opcional generation sobre origem, independente da máscara editada.
+- [Guia de execução e testes](../../../apps/web/src/features/maps/README.md) e [changelog da issue](../changes/10-maps-generator.md). Nenhuma nova dependência.
 
 ## Testes finais (local)
 - pnpm typecheck: aprovado.
-- pnpm test: **16/16** (10 da base desta branch + 6 MAP).
-- pnpm build: aprovado do jogo base; aviso preexistente do chunk grande, sem falha.
-- pnpm --filter @gnobos/web exec vite build --config src/features/maps/vite.preview.config.ts: aprovado (editor independente).
-- CHROMIUM_PATH=/tmp/chromium pnpm test:e2e: **1/1** multiplayer base aprovado.
-- CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/maps/preview-test.mjs: aprovado no Vite dev e build estático via MAP_PREVIEW_URL. Fluxo de mouse, camadas, histórico, preenchimento, rota, JSON, PNG/JPEG/WebP, alinhamento e rejeição de arquivos; sem page errors. Chromium temporário não é dependência nova.
-- Revisão visual realizada no screenshot local; nenhum screenshot/arquivo do usuário publicado.
+- pnpm test: **20/20** (10 base, 6 MAP-01, 4 MAP-02; 45 configurações do gerador verificadas quanto à conectividade/perímetro).
+- pnpm build: aprovado jogo base, aviso preexistente de chunk Phaser/SDK >500 kB, sem falha.
+- pnpm --filter @gnobos/web exec vite build --config src/features/maps/vite.preview.config.ts: aprovado (standalone).
+- CHROMIUM_PATH=/tmp/chromium pnpm test:e2e: **1/1**, dois clientes.
+- CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/maps/generator-test.mjs: aprovado no Vite dev e preview estático via MAP_PREVIEW_URL. Repetição de seed confirma PNG e máscara idênticos, click route, edição/blank/save/restore.
+- CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/maps/preview-test.mjs: aprovado no build estático; regressão do editor MAP-01.
+- Inspeção visual local do diálogo e mapa; Chromium temporário e screenshots não incorporados ao projeto. CI remoto e revisão independente pendentes.
 
 ## Pendências / riscos
-- PR precisa revisão independente e CI remoto; sem merge automático. Editor não aparece no lobby do jogo até integração CORE: abra preview.html conforme guia.
-- O preview não possui segurança/conta/servidor; arquivos não são enviados a jogadores. Visão apenas editável, fog ainda futuro. Teste é movimento local. Realinhamento reinicia máscara deliberadamente e permite undo. Histórico limitado a 40 ações; imagem máx. 8 MiB/4096px. Drag/colar implementados, testados programaticamente pelo upload de arquivo, não por gesto de clipboard real.
-- Não existe Tiled/UVTT, geração procedural, portas ou polígonos nesta tarefa.
+- #11 é empilhado sobre #9 por dependência; não fazer merge automático. CORE #8 e MAP #9 aguardavam revisão, não alterar essas branches. Após #9 integrado, reavaliar base/diff de #11 para revisão sem duplicar commits.
+- Meta de salas pode ficar menor que o alvo quando o tamanho não comporta; a prévia informa a quantidade. Em dimensões mínimas a masmorra pode ser rejeitada. Mapa vazio não tem perímetro de parede por definição.
+- Colisões editáveis; desenho raster gerado não é um editor de arte. Nenhum fog real, porta, Tiled/UVTT, multiplayer de mapas, persistência ou deploy. Metadados descrevem a geração original; edições posteriores não são refeitas pela seed.
+- Contrato futuro CORE/MAP não exige regenerar ao carregar: utilizar grade validada e PNG fornecido, metadado opcional de proveniência.
 
 ## Próximo passo exato
-1. QA/CORE: revisar PR #9, conferir head e CI, repetir testes acima e verificar se branch CORE #8 foi integrada. Aprovar e integrar via maintainers; não fazer merge direto.
-2. Abrir próxima issue compartilhada MAP/CORE: aprovar export do domínio, adaptar documento permitido à projeção SceneViewV1; integrar render de imagem/alinhamento no Board e editor no painel mestre.
-3. Criar publicação de mapa no servidor com validação e autorização do host, armazenamento da imagem, versão e máscara; teste real de dois clientes, jogador não publica e mapas ocultos não são transmitidos.
-4. Continuar com importadores Tiled/UVTT, geração procedural, portas e visão/neblina individual após integração da base.
+1. Revisar e integrar PRs #8 e #9 via mantenedor autorizado, repetir CI e testes locais; revisar/rebase coordenado (não force-push) de #11 ou ajustar base após #9, verificar diff, depois integrar.
+2. Próxima tarefa compartilhada CORE/MAP: registrar documento validado e export do pacote world, adaptar SceneViewV1/asset e render de imagem/alinhamento, publicação com autorização de mestre, servidor usando grade dinâmica, dois clientes, teste de sigilo.
+3. Tiled/UVTT, portas e neblina individual ficam em tarefas próprias. Se a revisão de CORE/MAP continuar pendente, importador local pode ser desenvolvido em branch empilhada própria.
 
 ## Transferência
-Push confirmado nesta branch ao finalizar; PR #9 contém os checkpoints. Leia o diff/head remoto antes de editar e siga [WORKFLOW](../WORKFLOW.md). A branch parte da main de base; não depende de unir código do CORE ainda.
+Código publicado nesta branch e PR #11. Leia head, diff, CI e comentários recentes; não repetir a parte já concluída. Ver [workflow](../WORKFLOW.md).
