@@ -39,3 +39,13 @@
 
 ## Transferência
 Código publicado nesta branch e PR #11. Leia head, diff, CI e comentários recentes; não repetir a parte já concluída. Ver [workflow](../WORKFLOW.md).
+
+## MAP-04 — Universal VTT (#14)
+- Branch: `work/maps/14-uvtt` sobre MAP-02 (#11); [PR #18](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/18) draft, sessão MAP-20261224-D LIBERADA, EM REVISÃO.
+- Checkpoint inicial `ea815b71caa786cc82f2df215701deb4eb12bd32`; este commit registra testes/guia.
+- Domínio importa .uvtt/.dd2vtt/.df2vtt, raster PNG/WebP, resolução/origem, paredes/objetos/portais fechados; converte segmentos para máscara editável. Paredes em bordas de células interiores aproximadas para o lado positivo, bordas externas já são bloqueadas. Portais abertos não pintados; luzes ignoradas. Sem contrato de arestas/portas dinâmicas.
+- Editor aceita botão/arrastar arquivo, valida dimensões reais da imagem; alinhamento por dois cruzamentos adjacentes, reset com confirmação e undo.
+- Testes locais finais: `pnpm typecheck` aprovado; `pnpm test` 24/24 (4 novos); `pnpm build` aprovado (alerta preexistente de chunk); build Vite preview independente aprovado. `CHROMIUM_PATH=/tmp/chromium pnpm test:e2e` 1/1. Preview browser: uvtt-test.mjs, preview-test.mjs, generator-test.mjs todos aprovados (servido localmente por HTTP). Chromium temporário fora do repo; nenhuma dependência nova.
+- Limitações: conversão de segmentos para células não é fiel aos bloqueios por aresta; revise corredores e portais; portas abertas sobre paredes contínuas não removem essas paredes automaticamente. Não valida fontes reais de todos os exportadores, fixture original; PNG/WebP <=8 MiB, dimensão <=4096 px, até 65.536 células. Não importa luzes/Tiled nem oferece fog/persistência. Integração de publicação depende de #13 ainda em revisão.
+- Próximo passo: revisão independente do #18 e dependências #9/#11; reexecutar testes e revisar rasterização de paredes/corredores. Depois integrar CORE-MAP #13 e #18 de modo coordenado (não force-push). Planejar bloqueios por aresta e portas com CORE/POI e import Tiled em issues separadas.
+- Como retomar: [guia do editor](../../../apps/web/src/features/maps/README.md), [fragmento changelog](../changes/14-maps-uvtt.md). Não alterar main sem revisão.

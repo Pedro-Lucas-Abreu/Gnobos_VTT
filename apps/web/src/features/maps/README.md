@@ -78,3 +78,12 @@ node apps/web/src/features/maps/generator-test.mjs
 Testa presets, validação da semente, reprodução do grid e PNG, avatar por clique, pintura, mapa vazio, exportação/restauração. A suite Node testa 45 combinações de sementes/geometria/corredores, BFS de conectividade e máscaras. MAP_GENERATOR_SCREENSHOT e MAP_GENERATED_SCREENSHOT opcionais salvam screenshots locais; nenhuma captura no repositório.
 
 Esta PR é empilhada sobre MAP-01 (#9), esperando revisão do editor. CORE (#8) também está em revisão. Nenhuma alteração de servidor, manifestos, shell ou main. A integração do mapa na mesa e importação Tiled/UVTT permanecem tarefas posteriores.
+
+## MAP-04 — importar mapas Universal VTT
+Clique em **Importar UVTT** ou arraste um arquivo .uvtt, .dd2vtt ou .df2vtt. A aplicação lê a imagem base64 PNG/WebP, escala, origem e segmentos de paredes/objetos. As portas fechadas pintam a máscara; portas abertas não pintam. Paredes no limite da imagem não consomem células; paredes exatamente sobre linhas da grade interna pintam um dos lados. A importação é uma aproximação: revise as células coloridas e use o pincel/borracha e Testar antes de publicar. Uma porta aberta não apaga outra parede sobreposta. Luzes e portais dinâmicos não são importados como entidades. Arquivos fora dos limites ou ilegíveis não substituem o documento atual. A arte pertence ao arquivo fornecido pelo mestre; nenhum pacote externo incluído.
+
+Use **Alinhar com o mouse** para mapas com grade desenhada. Clique num cruzamento e depois no cruzamento imediatamente vizinho, na mesma direção horizontal ou vertical. A posição da grade é calculada a partir da escala e da âncora. Se houver colisões, confirme o reinício da máscara; Desfazer recupera a versão anterior. O modo de alinhamento oculta temporariamente a máscara e a grade do editor para facilitar a escolha. Também é possível inserir valores manualmente.
+
+Teste: com a versão local de preview em execução, `CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/maps/uvtt-test.mjs`. Para preview estático, `MAP_PREVIEW_URL` pode apontar para preview.html servido por HTTP. Fixture original com origem não-zero, raster, parede, verificação de colisão, rejeição de arquivo inválido, export, alinhamento, undo e restore.
+
+[Formato UVTT documentado por Arkenforge](https://arkenforge.com/universal-vtt-files/), [Foundry](https://foundryvtt.com/packages/dd-import/) e [Roll20](https://help.roll20.net/hc/en-us/articles/360039243994-Sizing-and-Aligning-Maps) como referências de fluxos. Sem copiar código ou interface desses produtos.
