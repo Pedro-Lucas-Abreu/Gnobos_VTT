@@ -67,3 +67,14 @@ Apenas SceneViewV1 tem validador de formato no momento. As referências de CHAR,
 5. UX: componentes isolados; CORE injeta os slots. QA revisará regras de rede e regressões, com `pnpm test` e `pnpm test:e2e`.
 
 Não houve mudança de dependências ou lockfile. As outras branches podem desenvolver normalmente com fixtures e integrar por PR depois.
+
+## Extensão CORE-MAP-03 (#12 / PR #13)
+
+Implementação na branch `work/core/12-map-publication`, ainda não integrada na main.
+- `PublishedSceneV1`: revisão monotônica da sala, `scene: SceneViewV1`, `spawn` e raster público (PNG, largura/altura, tamanho de célula e origem). Revisão 0 usa a cripta demo; não contém raster.
+- `scene:publish` recebe MapDocumentV1 normalizado pelo cliente; só a sessão conectada do mestre pode publicar. Validação do documento, assinatura/dimensões PNG e entrada; projeção explícita exclui metadados e campos privados. `scene:result` é resposta unicast ao mestre.
+- `scene:get` (null) devolve apenas a cena ativa por `scene:update` unicast; limitado por sessão. A troca publica `scene:update` a todos os clientes admitidos na sala. Nenhuma imagem na schema pública; `TableState.sceneRevision` sincroniza posições com a revisão. Cliente novo solicita a cena, cliente reconectado reconsulta; revisão antiga não é aceita.
+- `move` recebe direction e sceneRevision (inteiro não negativo); comando legado sem revisão só funciona na revisão 0. O servidor aplica cada passo na grade publicada e bloqueia durante pausa. Entrada é escolhida da região acessível; avatares compartilham a entrada quando não houver células suficientes.
+- A projeção atual contém a imagem e a máscara completas do **mapa ativo**. Não é fog of war nem garantia de sigilo dentro de uma imagem publicada; uma futura feature fog precisa separar dados/visibilidade. O editor permanece local, não colaborativo; mapa ativo da sala em memória, PNG até 8 MiB, sem biblioteca/persistência/armazenamento de assets. O servidor verifica formato e dimensões do PNG, não decodifica todos os pixels.
+
+- O cliente envia opcionalmente `expectedMoves` com a revisão; servidor aceita apenas o contador atual e incrementa ao mover. Reenvio do mesmo contador não duplica deslocamento; cliente tenta novamente até duas vezes quando não recebe confirmação.

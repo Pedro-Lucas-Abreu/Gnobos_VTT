@@ -38,7 +38,22 @@
 - Código publicado na branch remota e PR de revisão. Retome a mesma branch; confira o head recente e o diff antes de editar. Não faça force-push nem merge sem revisão. Veja [workflow](../WORKFLOW.md).
 
 ## Integração CORE-MAP — #12
-- Branch exclusiva: `work/core/12-map-publication`; sessão CORE-MAP-20261224-C, EM ANDAMENTO.
-- Base de integração: CORE #8 e MAP #11 (que depende do #9), sem alterar branches de origem nem a main.
-- Editor acoplado à mesa, publicação autorizada, revisão de cena, raster PNG, entrada e máscara no servidor. Typecheck aprovado; testes de transporte e browser ainda pendentes.
-- Próximo checkpoint: testar permissão, isolamento, reconexão, publicação e deslocamento. Não integrar à main antes da revisão das dependências.
+
+- Branch: `work/core/12-map-publication`; [PR #13 (draft)](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/13).
+- Estado: EM REVISÃO (sessão CORE-MAP-20261224-C LIBERADA após push).
+- Base: CORE #8 e MAP #11 (que depende do #9), sem alterar branches de origem nem a main. Checkpoint inicial `878517fe620357669348e98633180a2fe2fa241e`; testes e ajustes neste commit.
+- Editor acoplado à mesa: preparação local, publicação do raster e máscara pelo mestre, revisão de cena, reposicionamento na entrada/região acessível, sincronização de recém-chegados e reconexão. Reenvio de passos com contador esperado evita duplicação; consulta de cena limitada por sessão.
+- Contrato atualizado em [INTEGRATION_V1](../INTEGRATION_V1.md); fragmento [#12](../changes/12-map-publication.md).
+
+### Testes finais locais
+- `pnpm typecheck`: aprovado.
+- `pnpm test`: 25/25, incluindo dimensão/entrada inválida, player não publica, isolamento de salas, rejeição de revisão anterior e passo duplicado, movimento/parede, entrada tardia e reconexão com cena ativa.
+- `pnpm build`: aprovado; aviso de tamanho de chunk Phaser/SDK.
+- `CHROMIUM_PATH=/tmp/chromium pnpm test:e2e`: 2/2 aprovados; regresso da mesa anterior e dois clientes com mapa gerado, edição da máscara e PNG importado. Uma rodada anterior teve timeout intermitente de movimento; reenvio idempotente foi adicionado e rodada final passou. Chromium local temporário, não incluído no repositório.
+- Inspeção visual da captura local do mapa publicado confirma raster e sprites. CI remoto e revisão independente pendentes.
+
+### Limites e próxima tarefa
+- O mapa ativo completo (imagem e máscara) é público para todos da sala; não há fog ou segredos dentro da cena publicada. Sem persistência, armazenagem de arquivos, troca entre várias cenas salvas, portas ou POI real; PNG normalizado <=8 MiB, servidor verifica assinatura/dimensões mas não decodifica os pixels por completo. Revalidar payload máximo e rate limits antes de deploy.
+- **Revisor:** conferir PR #13 a partir de sua base e os PRs #8/#9/#11; repetir os quatro comandos, revisar segurança, races de revisão e limites da imagem. Retarget do #13 para main após integração autorizada de dependências. Não fazer auto-merge.
+- **MAP seguinte:** importador UVTT/Tiled com máscara/segmentos de parede e arquivo local validado; comparar referência Dungeondraft/Foundry/Owlbear (licença e formato antes de usar). CORE seguinte: cenas persistidas/biblioteca e projeção de fog; POI/CHAR/RULES podem avançar em módulos isolados.
+- Para retomar, confira head remoto, issue #12, PR #13, diff e CI; não faça force-push. Sessão do código liberada para revisão.

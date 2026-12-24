@@ -15,6 +15,7 @@ export class TableRoom extends Room {
   private published = initialScene;
   private entries = [...spawnCells];
   private lastPublish=0;
+  private lastSceneRequest=new Map<string,number>();
   private hostId: string | undefined;
   private lastMove = new Map<string, number>();
   // Internal preparation reference; never attach private data to the broadcast schema.
@@ -28,7 +29,7 @@ export class TableRoom extends Room {
       const command = parseTableCommand("move", message);
       const actor = this.state.players.get(client.sessionId);
       if (!command || command.type !== "move" || !actor || !mayExecute(command, client.sessionId, this.hostId, actor.connected) || this.state.paused) return;
-      if ((command.sceneRevision??0)!==this.published.revision) return;
+      if ((command.sceneRevision??0)!==this.published.revision || (command.expectedMoves!==undefined&&command.expectedMoves!==actor.moves)) return;
       const { direction } = command;
       const now = Date.now();
       if (now - (this.lastMove.get(client.sessionId) ?? 0) < 100) return;
@@ -49,8 +50,12 @@ export class TableRoom extends Room {
     });
     this.onMessage(SCENE_GET,(client,message:unknown)=>{
       const command=parseTableCommand(SCENE_GET,message);
-      if(command&&mayExecute(command,client.sessionId,this.hostId,this.state.players.get(client.sessionId)?.connected===true))
+      if(command&&mayExecute(command,client.sessionId,this.hostId,this.state.players.get(client.sessionId)?.connected===true)){
+        const now=Date.now();
+        if(now-(this.lastSceneRequest.get(client.sessionId)??0)<500)return;
+        this.lastSceneRequest.set(client.sessionId,now);
         client.send(SCENE_UPDATE,this.published);
+      }
     });
     this.onMessage(SCENE_PUBLISH,(client,message:unknown)=>{
       const command=parseTableCommand(SCENE_PUBLISH,message);
@@ -113,6 +118,7 @@ export class TableRoom extends Room {
   private removePlayer(id: string) {
     this.state.players.delete(id);
     this.lastMove.delete(id);
+    this.lastSceneRequest.delete(id);
     // The host isn't silently reassigned to a joining player.
     if (id === this.hostId) this.state.paused = false;
   }

@@ -28,13 +28,13 @@ export function useTableSession(){
   const [online,setOnline]=useState(true);
   const [target,setTarget]=useState<Cell|null>(null);
   const latest=useRef(blank), destination=useRef<Cell|null>(null);
-  const pending=useRef<{moves:number;time:number}|null>(null);
+  const pending=useRef<{moves:number;time:number;retries:number}|null>(null);
   const active=useRef<GameRoom|null>(null);
   const stop=()=>{destination.current=null;setTarget(null);};
   function attach(r:GameRoom){
     active.current=r;setRoom(r);setOnline(true);resetScene();
     r.onMessage(SCENE_UPDATE,(next:PublishedSceneV1)=>{
-      if(active.current!==r||!next||!Number.isSafeInteger(next.revision)||next.revision<sceneRef.current.revision||!isSceneView(next.scene))return;
+      if(active.current!==r||!next||!Number.isSafeInteger(next.revision)||next.revision<=sceneRef.current.revision||!isSceneView(next.scene))return;
       if(next.revision!==sceneRef.current.revision){stop();pending.current=null;}
       sceneRef.current=next;setPublished(next);
     });
@@ -64,19 +64,28 @@ export function useTableSession(){
     const timer=window.setInterval(()=>{
       const me=latest.current.players[room.sessionId];
       if(!me||latest.current.paused||latest.current.sceneRevision!==sceneRef.current.revision)return;
+      let retries=0;
       if(pending.current){
         if(me.moves!==pending.current.moves)pending.current=null;
-        else if(Date.now()-pending.current.time>1800){pending.current=null;stop();setStatus("Movimento não confirmado. Clique novamente.");}
+        else if(Date.now()-pending.current.time>650){
+          retries=pending.current.retries+1;pending.current=null;
+          if(retries>2){stop();setStatus("Movimento não confirmado. Clique novamente.");return;}
+        }
         else return;
       }
       if(!destination.current)return;
       const next=findPath(sceneRef.current.scene.grid,me,destination.current)?.[0];
       if(!next){stop();return;}
       const direction=Object.entries(DELTA).find(([,d])=>me.x+d[0]===next.x&&me.y+d[1]===next.y)?.[0] as Direction|undefined;
-      if(direction){pending.current={moves:me.moves,time:Date.now()};room.send("move",{direction,sceneRevision:sceneRef.current.revision});}
+      if(direction){pending.current={moves:me.moves,time:Date.now(),retries};room.send("move",{direction,sceneRevision:sceneRef.current.revision,expectedMoves:me.moves});}
     },160);
     return()=>clearInterval(timer);
   },[room,online]);
+  useEffect(()=>{
+    if(!room||!online||published.revision===view.sceneRevision)return;
+    const timer=window.setInterval(()=>room.send(SCENE_GET,null),1000);
+    return()=>clearInterval(timer);
+  },[room,online,published.revision,view.sceneRevision]);
   const me=room?view.players[room.sessionId]:undefined;
   const gm=me?.role==="gm";
   function publishMap(doc:MapDocumentV1):Promise<SceneResult>{

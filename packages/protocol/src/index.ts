@@ -27,7 +27,7 @@ export function playerName(value: unknown): string {
 export * from "./integration.ts";
 
 export type TableCommand =
-  | { type: "move"; direction: Direction; sceneRevision?: number }
+  | { type: "move"; direction: Direction; sceneRevision?: number; expectedMoves?: number }
   | { type: "scene:get" }
   | { type: "scene:publish"; document: unknown }
   | { type: "pause"; paused: boolean }
@@ -37,10 +37,12 @@ export type TableCommand =
 export function parseTableCommand(type: unknown, payload: unknown): TableCommand | undefined {
   if (type === "move") {
     if (payload && typeof payload === "object" && !Array.isArray(payload) && Object.hasOwn(payload,"sceneRevision")) {
-      const data=payload as Record<string,unknown>, revision=data.sceneRevision;
-      if(Object.keys(data).length!==2 || typeof revision!=="number" || !Number.isSafeInteger(revision) || revision<0 || revision>0xffffffff) return;
+      const data=payload as Record<string,unknown>, revision=data.sceneRevision, expected=data.expectedMoves;
+      const hasExpected=Object.hasOwn(data,"expectedMoves");
+      if(Object.keys(data).length!==(hasExpected?3:2) || typeof revision!=="number" || !Number.isSafeInteger(revision) || revision<0 || revision>0xffffffff) return;
+      if(hasExpected&&(typeof expected!=="number"||!Number.isSafeInteger(expected)||expected<0||expected>0xffffffff))return;
       const direction=moveDirection({direction:data.direction});
-      return direction ? {type,direction,sceneRevision:revision}:undefined;
+      return direction ? {type,direction,sceneRevision:revision,...(hasExpected?{expectedMoves:expected as number}:{})}:undefined;
     }
     const direction = moveDirection(payload);
     return direction ? { type, direction } : undefined;

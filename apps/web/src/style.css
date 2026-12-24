@@ -8,3 +8,5 @@
 .preparation-editor{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .preparation-editor>.map-editor{height:100%;min-height:0;flex:1}
 .prepare-button{margin-top:10px}
+
+@media(max-width:720px){.preparation-editor{overflow:auto}.preparation-editor>.map-editor{height:auto;min-height:100%;flex:none}}

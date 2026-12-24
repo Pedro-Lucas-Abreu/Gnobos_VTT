@@ -27,7 +27,7 @@ function LiveTable({session}:{session:TableSession}){
       <button className="primary" disabled={working||!session.online||!session.sceneReady} onClick={()=>void publish()}>{working?"Publicando…":"Publicar mapa"}</button>
       {message&&<span role="alert">{message}</span>}
     </div>
-    <div className="preparation-editor"><MapEditor initialDocument={draft.current} onDocumentChange={doc=>{draft.current=doc;}}/></div>
+    <div className="preparation-editor" inert={working}><MapEditor initialDocument={draft.current} onDocumentChange={doc=>{draft.current=doc;}}/></div>
   </main>;
   return <TableShell session={session} scene={session.published.scene} slots={{master:<button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={()=>{setEditing(true);}}>Preparar mapa</button>}}/>;
 }
