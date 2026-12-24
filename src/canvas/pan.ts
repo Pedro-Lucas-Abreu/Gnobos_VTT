@@ -1,0 +1,1 @@
+export { shouldStartPan } from '../shortcuts'
