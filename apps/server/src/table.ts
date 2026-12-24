@@ -4,6 +4,7 @@ import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk } from "@gnobos/world/terrain";
+import {sceneCooldown} from "./png.ts";
 import {initialScene,prepareScene,entryCells} from "./scene.ts";
 import { AvatarState, TableState } from "./state.ts";
 
@@ -52,7 +53,7 @@ export class TableRoom extends Room {
       const command=parseTableCommand(SCENE_GET,message);
       if(command&&mayExecute(command,client.sessionId,this.hostId,this.state.players.get(client.sessionId)?.connected===true)){
         const now=Date.now();
-        if(now-(this.lastSceneRequest.get(client.sessionId)??0)<500)return;
+        if(now-(this.lastSceneRequest.get(client.sessionId)??0)<sceneCooldown(this.published.raster?.dataUrl))return;
         this.lastSceneRequest.set(client.sessionId,now);
         client.send(SCENE_UPDATE,this.published);
       }
@@ -61,7 +62,7 @@ export class TableRoom extends Room {
       const command=parseTableCommand(SCENE_PUBLISH,message);
       if(command?.type!=="scene:publish"||!mayExecute(command,client.sessionId,this.hostId,this.state.players.get(client.sessionId)?.connected===true))return;
       const now=Date.now();
-      if(now-this.lastPublish<500){client.send(SCENE_RESULT,{ok:false,error:"Aguarde um instante antes de publicar novamente."});return;}
+      if(now-this.lastPublish<sceneCooldown(this.published.raster?.dataUrl)){client.send(SCENE_RESULT,{ok:false,error:"Aguarde um instante antes de publicar novamente."});return;}
       this.lastPublish=now;
       try{
         const next=prepareScene(command.document,this.published.revision+1);

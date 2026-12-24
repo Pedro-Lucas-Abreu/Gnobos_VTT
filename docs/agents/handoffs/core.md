@@ -57,3 +57,11 @@
 - **Revisor:** conferir PR #13 a partir de sua base e os PRs #8/#9/#11; repetir os quatro comandos, revisar segurança, races de revisão e limites da imagem. Retarget do #13 para main após integração autorizada de dependências. Não fazer auto-merge.
 - **MAP seguinte:** importador UVTT/Tiled com máscara/segmentos de parede e arquivo local validado; comparar referência Dungeondraft/Foundry/Owlbear (licença e formato antes de usar). CORE seguinte: cenas persistidas/biblioteca e projeção de fog; POI/CHAR/RULES podem avançar em módulos isolados.
 - Para retomar, confira head remoto, issue #12, PR #13, diff e CI; não faça force-push. Sessão do código liberada para revisão.
+
+## CORE-06 — validação PNG (#22)
+- Branch `work/core/22-png-validation` empilhada sobre #13 `fa31e1c`, dedicada aos achados QA; sessão CORE-20261224-PNG LIBERADA após checkpoint; não altera PR #13.
+- Parser PNG restrito ao RGB/RGBA 8-bit, não interlaçado, valida assinatura, IHDR, tipo, CRC de chunks, IDAT contíguo, IEND, zlib com tamanho máximo calculado e filtros de linha; descarta metadata exceto sRGB válido. Não muda a cena/revisão se inválido. Usa Node zlib (sem dependência).
+- Cooldown proporcional ao tamanho serializado do PNG: mínimo 500ms, aproximadamente 2 MiB/s por sessão/consulta ou publicação repetida, não é quota de banda global. Corrige polling do novo teste de publicação. A espera do teste base está no PR #21 separado.
+- Testes locais finais: typecheck, 26/26 Node, build (aviso chunk), 2/2 E2E Chromium. Rodada E2E intermediária expôs rate limit indevidamente longo para mapa pequeno; corrigida fórmula e rodada final reaprovada.
+- Limites: formatos PNG distintos devem ser re-renderizados no cliente; processamento síncrono limitado pelo tamanho, sem quota global por usuário/IP e sem armazenamento dedicado. Antes de deploy revisar limites de payload, paralelismo/custo memória e implementação em navegadores além do Chromium.
+- Próximo: reviewer confirma bug original rejeitado e regressões, integra #21 e #13 + esta branch em sequência autorizada. Não fechar #22 antes de merge. Nenhuma mudança main/deploy.
