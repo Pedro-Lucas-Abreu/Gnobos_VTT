@@ -23,7 +23,8 @@ function list(v:unknown,max:number):unknown[] {
   return v;
 }
 function point(v:unknown):Point {const p=object(v);return {x:integer(p.x,0,65535),y:integer(p.y,0,65535)};}
-function condition(v:unknown,depth=0):Condition {
+function condition(v:unknown,depth=0,budget={remaining:128}):Condition {
+  if(--budget.remaining<0)throw new Error("Condição muito extensa.");
   if(depth>4)throw new Error("Condição muito profunda.");
   const c=object(v);
   switch(c.type){
@@ -33,7 +34,7 @@ function condition(v:unknown,depth=0):Condition {
     case "all":case "any":{
       const children=list(c.conditions,8);
       if(!children.length)throw new Error("Condição composta vazia.");
-      return {type:c.type,conditions:children.map(v=>condition(v,depth+1))};
+      return {type:c.type,conditions:children.map(v=>condition(v,depth+1,budget))};
     }
     default:throw new Error("Condição desconhecida.");
   }

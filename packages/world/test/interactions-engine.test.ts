@@ -58,3 +58,19 @@ test("failed consume leaves no reward, flag, or revision change",()=>{
   const failed=interact(scene,initial,player,{poiId:"puzzle",expectedRevision:0});
   assert.ok(!failed.ok);assert.equal(failed.reason,"action");assert.equal(failed.state,initial);
 });
+test("AND/OR, flag transitions and bounded condition structure have no implicit event chaining",()=>{
+  const point=puzzleScene.points[0]!;
+  const scene=validatePoiScene({schemaVersion:1,id:"x",points:[
+    {...point,id:"switch",condition:undefined,actions:[{type:"setFlag",flagId:"enabled"},{type:"reveal",poiId:"target"}]},
+    {...point,id:"target",visibility:"hidden",condition:{type:"all",conditions:[{type:"flag",flagId:"enabled"},{type:"any",conditions:[{type:"answer",value:"yes"},{type:"hasItem",itemId:"special"}]}]},actions:[{type:"grantItem",itemId:"reward"}]},
+  ]});
+  const initial=initialPoiState(scene);
+  const first=interact(scene,initial,player,{poiId:"switch",expectedRevision:0});assert.ok(first.ok);
+  assert.deepEqual(projectPoi(scene,first.state,player.id).items,[]); // reveal does not run target
+  assert.ok(!JSON.stringify(projectPoi(scene,first.state,player.id)).includes("enabled"));
+  const second=interact(scene,first.state,player,{poiId:"target",expectedRevision:1,answer:"yes"});assert.ok(second.ok);
+  assert.deepEqual(projectPoi(scene,second.state,player.id).items,["reward"]);
+  let deep:unknown={type:"answer",value:"x"};for(let i=0;i<7;i++)deep={type:"all",conditions:[deep]};
+  assert.throws(()=>validatePoiScene({...scene,points:[{...point,condition:deep,actions:[]}]}),/profunda/);
+  assert.throws(()=>validatePoiScene({...scene,points:[{...point,actions:[{type:"trigger",poiId:"target"}]}]}),/desconhecida/);
+});
