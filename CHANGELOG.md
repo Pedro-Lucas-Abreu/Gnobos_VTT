@@ -17,3 +17,7 @@
 - Salas privadas e efêmeras de até oito participantes; reconexão automática durante 30 segundos.
 - Testes de integração com clientes reais, unidade de rotas e teste Playwright adicionado.
 - Ainda sem editor de mapas, persistência, sprites importados, puzzles e magias; sem deploy.
+
+## Coordenação paralela — 2026-12-24
+
+- Central de agentes com áreas reservadas, issues iniciais, branches por tarefa, handoffs, contratos propostos, templates de PR e issue e regras de revisão. Sem alteração das funcionalidades do protótipo.

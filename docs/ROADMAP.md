@@ -4,6 +4,10 @@
 
 VTT para RPG de mesa, visual top-down em pixel art, jogável no navegador. Mestre e jogadores têm interfaces distintas. Mestre prepara e altera mundos durante a sessão; jogadores controlam o próprio personagem por clique do mouse, descobrem pontos de interesse e interagem. Exploração em tempo real, combate tático por turnos quando o mestre iniciar iniciativa. Sempre oferecer resolução manual.
 
+## Coordenação
+
+O roadmap define a evolução do produto. A [central de agentes](agents/README.md) organiza as entregas em frentes paralelas, com issues, branches, fronteiras e passagem de contexto. Etapas dependentes continuam sendo integradas em sequência; protótipos isolados não equivalem a recursos publicados.
+
 ## Etapas (implementação incremental)
 
 ### 0. Fundação

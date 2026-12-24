@@ -12,6 +12,10 @@ Ambiente web multiplayer de RPG de mesa com exploração 2D em pixel art, voltad
 - Aproveitar bibliotecas e assets de licenças compatíveis; não copiar o visual de outros VTTs.
 - Interface em português brasileiro; inglês como idioma adicional previsto.
 
+## Trabalhar no projeto com vários agentes
+
+A [central de desenvolvimento paralelo](docs/agents/README.md) contém sete frentes, tarefas reais no GitHub, branches e handoffs. Comece por ela em qualquer nova sessão. Consulte as [issues](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues) e [PRs](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pulls) para acompanhar o progresso.
+
 ## Documentação
 
 - [Plano de desenvolvimento](docs/ROADMAP.md)
