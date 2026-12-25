@@ -2,7 +2,7 @@ import { fillRegion, inBounds, paint, paintRect, OPEN, type Cell, type Terrain }
 import { findPath } from "../navigation.ts";
 import { replaceGrid, type MapDocumentV1 } from "./document.ts";
 
-export type Tool = "brush" | "rectangle" | "fill" | "erase" | "test" | "spawn" | "polygon" | "pan";
+export type Tool = "brush" | "rectangle" | "fill" | "erase" | "test" | "spawn" | "polygon" | "pan" | "light";
 export type Layer = 1 | 2 | 3;
 export type History = Readonly<{ past:readonly MapDocumentV1[]; present:MapDocumentV1; future:readonly MapDocumentV1[] }>;
 const LIMIT=40;
@@ -35,7 +35,7 @@ function* strokeCells(a:Cell,b:Cell,size:BrushSize):Iterable<Cell>{
   const radius=(size-1)/2;
   for(const p of lineCells(a,b))for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++)yield {x:p.x+dx,y:p.y+dy};
 }
-export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn"|"polygon"|"pan">,layer:Layer,a:Cell,b:Cell=a,clear=false,size:BrushSize=1):MapDocumentV1 {
+export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn"|"polygon"|"pan"|"light">,layer:Layer,a:Cell,b:Cell=a,clear=false,size:BrushSize=1):MapDocumentV1 {
   if(!inBounds(doc.grid,a)||!inBounds(doc.grid,b))return doc;
   const value:Terrain=tool==="erase"||clear?OPEN:layer;
   const grid=tool==="rectangle"?paintRect(doc.grid,a,b,value,layer)

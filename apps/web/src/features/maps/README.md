@@ -114,3 +114,27 @@ Com Vite ativo, execute:
 node apps/web/src/features/maps/area-test.mjs
 ```
 Verifica camada cheia, escavação, espessura, polígono, desfazer/refazer, cancelamento, inversão de camada, rota contornando bloqueios, zoom/pan sem alterações e opacidade visual. Os três previews anteriores continuam separados.
+
+## MAP-06 — iluminação dinâmica e neblina
+Benchmark: [Atlas — visão de tokens e memória](https://atlas-vtt.dev/docs/guides/vision), [luzes e escuridão](https://atlas-vtt.dev/docs/guides/lights). A implementação é original e usa a máscara de visão de Gnobos, sem código/arte do Atlas ou nova dependência.
+
+1. Abra o editor, escolha **Luzes** e clique numa célula que permita visão para criar uma fonte. Clique no marcador ou na lista para selecionar.
+2. Configure alcance (1–24 células), cor, acesa/apagada; remova a fonte e desfaça se necessário. Há até 32 fontes por cena.
+3. Defina Dia, Penumbra ou Escuridão (luz ambiente) e se a exploração será lembrada; alterne a prévia de iluminação no modo mestre. A prévia do mestre mantém o mapa visível, com áreas escuras atenuadas.
+4. Clique **Visão do jogador**; os controles de edição são ocultados. Configure alcance visual (até 32 células), visão no escuro e tocha portátil. Clique em células visíveis para explorar, ou em Mover mapa para navegar sem movimentar o avatar.
+5. O mapa exibe áreas visíveis conforme distância, luz e linha de visão; áreas antes visitadas ficam escurecidas; áreas desconhecidas permanecem opacas. Use Esquecer exploração para reiniciar a memória e Voltar à visão do mestre para editar.
+6. Salve o projeto: o documento contém a configuração de iluminação (campo opcional versionado, validado) e fontes de luz, mas não a memória do personagem de teste. Mapas antigos continuam válidos. Realinhar a grade remove posições das luzes, preservando ambiente e preferência de memória; undo recupera o estado anterior.
+
+### Algoritmo e limites
+- `packages/world/src/maps/lighting.ts`: raio supercover na grade, oclusão pela máscara de visão (uma parede terminal é visível, outra atrás não; dois bloqueios laterais impedem vazamento diagonal). Movimento e visão continuam independentes. A posição de origem opaca não propaga visão/luz; coloque tochas em células livres de visão. Alcance circular, nível luminoso decai da região interna até a borda; luz mais forte vence, sem mistura física de RGB. Luz ambiente de dia cobre o raster; visão noturna simulada não aplica regras D&D automáticas.
+- Campo estático é reutilizado enquanto o mapa/configuração não muda; luz do token e visão recalculadas na posição do personagem. O render trabalha por células e não faz ray tracing, penumbras suaves, sombras de altura ou oclusão por arestas. 
+- Memória local e isolável para cada observador no domínio; a UI demonstra um personagem. A prévia só é simulação, não autorização. O mestre tem o raster completo no navegador; não use este preview para ocultar segredos de jogadores reais.
+- Sem fog manual por desenho, luzes UVTT importadas, visão compartilhada de grupo, neblina persistente de sala, portas ou iluminação no multiplayer neste PR.
+- Smoke: `node apps/web/src/features/maps/lighting-test.mjs` com Vite ativo (MAP_PREVIEW_URL opcional). Testa luz, oclusão, tocha, visão no escuro, memória, UI, exportação/importação e undo.
+
+### Contrato proposto ao CORE (não implementado)
+1. Armazenar mapa/iluminação no servidor, validar e projetar exclusivamente dados públicos. Maestro ajusta configuração e fontes por comandos versionados/autorizados; jogador não controla o alcance/posição de outros. Resolver ficha, efeito e alcance no servidor e limitar fontes/consultas.
+2. Manter máscaras de visibilidade e memória por ID de personagem e revisão da cena; em cada movimento/alteração de luz/parede, calcular visão autoritativa. A memória não deve ser compartilhada por acidente e deve persistir por identidade/revisão quando a persistência existir. Entrada tardia e reconexão recebem apenas estado autorizado.
+3. Não colocar imagem integral, grade completa, fontes não descobertas ou segredos dentro do schema público. Dividir o raster em células/blocos no servidor com recortes que **não** incluam pixels ocultos (inclusive bordas/margens); enviar somente pixels, máscara e entidades visíveis/exploradas permitidos. Um overlay opaco aplicado a uma imagem integral no cliente não é privacidade.
+4. Comandos de movimento devem evitar servir como oráculo de terreno oculto. Servidor rejeita destinos não autorizados e não retorna motivo que revele parede/inimigo desconhecido; cliente recebe apenas rotas/posições permitidas. Exploração individual é default; compartilhar visão exige política explícita do mestre.
+5. Testar dois observadores com áreas vistas distintas, terceiro fora da sala, reconexão, mudança de revisão, replay de comandos, ausência de bytes/entidades secretas no transporte. Depois adaptar Phaser e usar os mesmos testes de domínio. A publicação atual não transmite a configuração de luz nem protege a cena: atualizar CORE antes de oferecer modo fog em multiplayer.

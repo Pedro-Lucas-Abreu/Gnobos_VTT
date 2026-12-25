@@ -1,5 +1,6 @@
 import {demoTerrain} from "@gnobos/world/demo";
 import {cellCenter,type MapDocumentV1} from "../../../../../packages/world/src/maps/document.ts";
+import {drawLighting,type LightOverlay} from "./lighting-visual.ts";
 import type {Cell} from "@gnobos/world/terrain";
 const original=demoTerrain();
 
@@ -18,7 +19,7 @@ function demo(ctx:CanvasRenderingContext2D){
     ctx.fillStyle="#d49b52";ctx.fillRect(x!*32+13,y!*32+7,6,11);ctx.fillStyle="#ffe1a0";ctx.fillRect(x!*32+15,y!*32+5,3,7);
   }
 }
-export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean,brushSize=1,polygon:readonly Cell[]=[],clear=false,opacity=.35){
+export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean,brushSize=1,polygon:readonly Cell[]=[],clear=false,opacity=.35,lighting?:LightOverlay){
   const ctx=canvas.getContext("2d");if(!ctx)return;
   const {width,height}=doc.image;
   if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
@@ -43,7 +44,8 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
     for(let y=0;y<=grid.height;y++){ctx.moveTo(ox,oy+y*s+.5);ctx.lineTo(ox+grid.width*s,oy+y*s+.5);}
     ctx.stroke();
   }
-  if(path.length&&avatar){
+  if(lighting)drawLighting(ctx,doc,lighting);
+  if(path.length&&avatar&&!lighting?.player){
     const start=cellCenter(doc,avatar);ctx.beginPath();ctx.moveTo(start.x,start.y);
     for(const p of path){const at=cellCenter(doc,p);ctx.lineTo(at.x,at.y);}
     ctx.strokeStyle="#f7dc91";ctx.lineWidth=Math.max(2,s/9);ctx.setLineDash([s/5,s/5]);ctx.stroke();ctx.setLineDash([]);
@@ -57,7 +59,7 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
     ctx.fillStyle="#8ec7a1";ctx.fillRect(p.x-s*.24,p.y,s*.48,s*.25);
     ctx.strokeStyle="#fae2a3";ctx.lineWidth=Math.max(1,s*.05);ctx.strokeRect(p.x-s*.43,p.y-s*.43,s*.86,s*.86);
   }
-  if(hover&&!testing){
+  if(hover&&!testing&&!lighting?.player){
     const radius=(brushSize-1)/2,x1=Math.max(0,hover.x-radius),y1=Math.max(0,hover.y-radius),x2=Math.min(grid.width-1,hover.x+radius),y2=Math.min(grid.height-1,hover.y+radius);
     ctx.strokeStyle=clear?"#bce7a9":"#ffe3a3";ctx.lineWidth=Math.max(1,s*.07);
     ctx.strokeRect(ox+x1*s+1,oy+y1*s+1,(x2-x1+1)*s-2,(y2-y1+1)*s-2);
