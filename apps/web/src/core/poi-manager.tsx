@@ -27,7 +27,7 @@ export function PoiManager({session,onClose}:{session:TableSession;onClose:()=>v
       .sort((a,b)=>Math.abs(a.x-me.x)+Math.abs(a.y-me.y)-Math.abs(b.x-me.x)-Math.abs(b.y-me.y))[0];
     if(!free)return;
     setSelected(`ponto-${n}`);
-    save([...points,{id:`ponto-${n}`,kind:"sign",position:free,range:1,visibility:"public",label:"Novo ponto",publicText:"",gmNotes:"",actions:[],once:false}]);
+    save([...points,{id:`ponto-${n}`,kind:"sign",position:free,range:1,visibility:"hidden",label:"Novo ponto",publicText:"",gmNotes:"",actions:[],once:false}]);
   }
   return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à mesa</button>

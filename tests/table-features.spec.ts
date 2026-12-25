@@ -29,6 +29,9 @@ test("imported sprite, saved look, spell and point of interest work between two 
     await gm.getByRole("button",{name:"Novo ponto"}).click();
     await gm.getByLabel("Nome",{exact:true}).fill("Placa do bosque");
     await gm.getByLabel("Texto público").fill("Siga ao norte.");
+    // A new point starts hidden.
+    await expect(p.getByText("Nenhum ponto revelado.")).toHaveCount(1);
+    await gm.getByLabel("Visibilidade").selectOption("public");
     await gm.getByRole("button",{name:"Salvar ponto"}).click();
     await expect(p.getByRole("button",{name:/Placa do bosque/})).toBeVisible();
     await gm.getByRole("button",{name:"Voltar à mesa"}).click();

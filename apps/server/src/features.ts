@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Client, Room } from "@colyseus/core";
 import {
   NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
-  SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_SET,
+  SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, type SpellEffect, type TableCommand,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -44,23 +44,24 @@ export class TableFeatures {
         const id = "sprite:" + createHash("sha256").update(JSON.stringify(sprite)).digest("hex").slice(0, 32);
         this.sprites.set(client.sessionId, { id, sprite });
         actor.appearanceId = id;
-        client.send(NOTICE, { ok: true, text: "Sprite aplicado." });
+        client.send(SPRITE_RESULT, { ok: true });
       } catch (error) {
-        client.send(NOTICE, { ok: false, text: error instanceof Error ? error.message : "Sprite inválido." });
+        client.send(SPRITE_RESULT, { ok: false, error: error instanceof Error ? error.message : "Sprite inválido." });
       }
-    });
+    }, { throttled: client => client.send(SPRITE_RESULT, { ok: false, error: "Aguarde alguns segundos e tente de novo." }) });
     // Limited per requested sprite, so joining a table with several sprites is not throttled.
     this.on(SPRITE_GET, 2000, (client, _actor, command) => {
       const found = [...this.sprites.values()].find(entry => entry.id === command.id);
       if (found) client.send(SPRITE_DATA, found);
-    }, command => command.id);
+      // Unknown ids get no rate-limit slot: the client chooses them, so they would grow without bound.
+    }, { key: command => [...this.sprites.values()].some(entry => entry.id === command.id) ? command.id : undefined });
     this.on(SPELL_CAST, 1000, (client, actor, command) => {
       const { spell } = command, grid = this.host.grid();
       if (this.host.state().paused && client.sessionId !== this.host.hostId()) return this.notice(client, false, "A mesa está pausada.");
       if (spell.x >= grid.width || spell.y >= grid.height) return this.notice(client, false, "Alvo fora do mapa.");
       const effect: SpellEffect = { ...spell, caster: actor.name, from: { x: actor.x, y: actor.y } };
       this.room.broadcast(SPELL_EFFECT, effect);
-    });
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(POI_GET, 200, client => this.sendPoi(client));
     // Host only, and a save dropped silently would lose the edit, so the limit is short.
     this.on(POI_SAVE, 50, (client, _actor, command) => {
@@ -73,11 +74,14 @@ export class TableFeatures {
           if (cells.has(`${x},${y}`)) throw new Error("Já existe um ponto nessa casa.");
           cells.add(`${x},${y}`);
         }
-        // Points that did not change keep what already happened to them.
-        const before = new Map(this.scene.points.map(p => [p.id, JSON.stringify(p)]));
-        const fresh = initialPoiState(next);
-        const points = fresh.points.map((runtime, i) =>
-          before.get(runtime.id) === JSON.stringify(next.points[i]) ? this.poi.points.find(r => r.id === runtime.id) ?? runtime : runtime);
+        // Editing a point must not undo what happened to it: a used chest stays used.
+        const before = new Map(this.scene.points.map(p => [p.id, p]));
+        const points = initialPoiState(next).points.map((runtime, i) => {
+          const old = this.poi.points.find(r => r.id === runtime.id);
+          if (!old) return runtime;
+          const visibilityChanged = before.get(runtime.id)?.visibility !== next.points[i]!.visibility;
+          return visibilityChanged ? { ...old, revealed: runtime.revealed } : old;
+        });
         this.scene = next;
         this.poi = { ...this.poi, revision: this.poi.revision + 1, points };
         this.publishPoi();
@@ -96,7 +100,7 @@ export class TableFeatures {
       this.poi = result.state;
       this.publishPoi();
       this.notice(client, true, result.messages.join(" ") || "Feito.");
-    });
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(POI_OVERRIDE, 200, (client, actor, command) => {
       const result = overridePoi(this.scene, this.poi, this.trusted(client.sessionId, actor), command.poiId, command.operation, command.expectedRevision);
       if (!result.ok) { this.sendPoi(client); return this.notice(client, false, "Operação indisponível."); }
@@ -108,7 +112,21 @@ export class TableFeatures {
   forgetSprite(sessionId: string) { this.sprites.delete(sessionId); }
   remove(sessionId: string) {
     this.sprites.delete(sessionId);
+    this.returnItems(sessionId);
     for (const key of this.last.keys()) if (key.startsWith(sessionId + " ")) this.last.delete(key);
+  }
+  /** There are no accounts, so a player who leaves cannot come back to the same inventory:
+   *  their items go back to the points that granted them. */
+  private returnItems(sessionId: string) {
+    const items = this.poi.inventories.find(i => i.actorId === sessionId)?.items;
+    if (!items?.length) return;
+    const sources = new Set(this.scene.points.filter(p => p.actions.some(a => a.type === "grantItem" && items.includes(a.itemId))).map(p => p.id));
+    this.poi = {
+      ...this.poi, revision: this.poi.revision + 1,
+      inventories: this.poi.inventories.filter(i => i.actorId !== sessionId),
+      points: this.poi.points.map(r => sources.has(r.id) ? { ...r, used: false } : r),
+    };
+    this.publishPoi();
   }
   /** A new map makes old positions meaningless. */
   resetScene() {
@@ -117,14 +135,19 @@ export class TableFeatures {
     this.publishPoi();
   }
 
-  private on<K extends TableCommand["type"]>(type: K, cooldown: number, handler: Handler<K>, key: (c: Extract<TableCommand, { type: K }>) => string = () => "") {
+  private on<K extends TableCommand["type"]>(type: K, cooldown: number, handler: Handler<K>, options: {
+    key?: (command: Extract<TableCommand, { type: K }>) => string | undefined;
+    throttled?: (client: Client) => void;
+  } = {}) {
     this.room.onMessage(type, (client: Client, message: unknown) => {
       const command = parseTableCommand(type, message);
       const actor = this.host.state().players.get(client.sessionId);
       if (command?.type !== type || !actor || !mayExecute(command, client.sessionId, this.host.hostId(), actor.connected)) return;
       const typed = command as Extract<TableCommand, { type: K }>;
-      const slot = `${client.sessionId} ${type} ${key(typed)}`, now = Date.now();
-      if (now - (this.last.get(slot) ?? 0) < cooldown) return;
+      const key = options.key ? options.key(typed) : "";
+      if (key === undefined) return;
+      const slot = `${client.sessionId} ${type} ${key}`, now = Date.now();
+      if (now - (this.last.get(slot) ?? 0) < cooldown) return options.throttled?.(client);
       this.last.set(slot, now);
       handler(client, actor, typed);
     });

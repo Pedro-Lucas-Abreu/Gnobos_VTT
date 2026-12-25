@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {deflateSync,crc32} from "node:zlib";
 import {Client} from "@colyseus/sdk";
 import {
-  ROOM,SPRITE_SET,SPRITE_GET,SPRITE_DATA,SPELL_CAST,SPELL_EFFECT,POI_GET,POI_SAVE,POI_INTERACT,POI_OVERRIDE,POI_VIEW,POI_GM,NOTICE,type TableView,
+  ROOM,SPRITE_SET,SPRITE_GET,SPRITE_DATA,SPRITE_RESULT,SPELL_CAST,SPELL_EFFECT,POI_GET,POI_SAVE,POI_INTERACT,POI_OVERRIDE,POI_VIEW,POI_GM,NOTICE,type TableView,
 } from "@gnobos/protocol";
 import {makeSprite} from "@gnobos/world/characters/appearance";
 import {createGameServer} from "../src/server.ts";
@@ -25,7 +25,7 @@ test("table features: sprites, spells and points of interest stay authoritative 
     const gm=await sdk.create<State>(ROOM,{name:"GM"});
     const p=await sdk.joinById<State>(gm.roomId,{name:"P"});
     const got:Record<string,any[]>={};const all:string[]=[];
-    for(const [who,room] of [["gm",gm],["p",p]] as const)for(const type of [SPRITE_DATA,SPELL_EFFECT,POI_VIEW,POI_GM,NOTICE]){
+    for(const [who,room] of [["gm",gm],["p",p]] as const)for(const type of [SPRITE_DATA,SPRITE_RESULT,SPELL_EFFECT,POI_VIEW,POI_GM,NOTICE]){
       got[who+type]=[];room.onMessage(type,(m:unknown)=>{got[who+type]!.push(m);if(who==="p")all.push(JSON.stringify(m));});
     }
     const last=(key:string)=>got[key]!.at(-1);
@@ -34,7 +34,7 @@ test("table features: sprites, spells and points of interest stay authoritative 
 
     // Sprites: invalid payloads change nothing; a valid one is shared by hash.
     p.send(SPRITE_SET,{kind:"sprite"});
-    await until(()=>last("p"+NOTICE)?.ok===false);
+    await until(()=>last("p"+SPRITE_RESULT)?.ok===false);
     assert.equal(avatar(p.sessionId)!.appearanceId,"");
     await delay(3100);
     p.send(SPRITE_SET,makeSprite(png(8,8),"static"));
@@ -72,6 +72,19 @@ test("table features: sprites, spells and points of interest stay authoritative 
     await until(()=>last("p"+POI_VIEW)?.points.length===2);
     await until(()=>last("p"+NOTICE)?.text==="Abriu.");
     assert.ok(!all.join("").includes("SEGREDO-NOTA"));
-    await p.leave();await gm.leave();
+    // A used reward survives an edit, and returns to its source when its holder leaves.
+    const box={schemaVersion:1,id:"mesa",points:[{id:"caixa",kind:"chest",position:{x:me.x,y:me.y},range:1,visibility:"public",
+      label:"Caixa",publicText:"",gmNotes:"",actions:[{type:"grantItem",itemId:"chave"}],once:true}]};
+    await delay(100);gm.send(POI_SAVE,box);
+    await until(()=>last("p"+POI_VIEW)?.points[0]?.id==="caixa");
+    await delay(800);
+    p.send(POI_INTERACT,{poiId:"caixa",expectedRevision:last("p"+POI_VIEW).revision});
+    await until(()=>last("p"+POI_VIEW).items.includes("chave"));
+    await delay(100);gm.send(POI_SAVE,{...box,points:[{...box.points[0],label:"Caixa velha"}]});
+    await until(()=>last("gm"+POI_VIEW)?.points[0]?.label==="Caixa velha");
+    assert.equal(last("gm"+POI_VIEW).points[0].used,true);
+    await p.leave();
+    await until(()=>last("gm"+POI_VIEW)?.points[0]?.used===false);
+    await gm.leave();
   }finally{await server.gracefullyShutdown(false);}
 });

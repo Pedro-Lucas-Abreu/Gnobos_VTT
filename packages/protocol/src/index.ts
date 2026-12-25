@@ -71,7 +71,7 @@ export function parseTableCommand(type: unknown, payload: unknown): TableCommand
   if (type === "gm:context:get" && (payload === undefined || payload === null)) return { type };
 }
 
-export const SPRITE_SET = "sprite:set", SPRITE_GET = "sprite:get", SPRITE_DATA = "sprite:data";
+export const SPRITE_SET = "sprite:set", SPRITE_GET = "sprite:get", SPRITE_DATA = "sprite:data", SPRITE_RESULT = "sprite:result";
 export const SPELL_CAST = "spell:cast", SPELL_EFFECT = "spell:effect";
 export const POI_GET = "poi:get", POI_SAVE = "poi:save", POI_INTERACT = "poi:interact", POI_OVERRIDE = "poi:override";
 export const POI_VIEW = "poi:view", POI_GM = "poi:gm", NOTICE = "table:notice";

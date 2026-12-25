@@ -72,3 +72,10 @@
 - Testes (Node 24): `pnpm typecheck`, `pnpm test` 49/49, `pnpm build` e `pnpm test:e2e --workers=1` 3/3 aprovados.
 - Pendências: QA independente; `packages/rules/test` fora do `pnpm test`; grimório (RULES) e POI ainda não ligados à mesa; teste `core-map-uvtt.spec.ts` do comentário na #19 ainda não adicionado; sem persistência; editor oculto continua animando em segundo plano; rótulos de nomes se sobrepõem em casas vizinhas.
 - Próximo passo exato: adicionar `tests/core-map-uvtt.spec.ts` e incluir `packages/rules/test/*.test.ts` no script `test`; depois integrar POI com projeção no servidor.
+
+## Recursos na mesa — 25/12/2026
+- Branch `work/core/19-candidate`, PR #25. Sessão CORE-20261224-FINISH LIBERADA após push.
+- Feito: rótulos sem sobreposição, aparência salva no navegador, sprites PNG, grimório (efeito cosmético), pontos de interesse com projeção no servidor. Pequenas mudanças nas branches CHAR, RULES e POI, incorporadas aqui. `packages/rules/test` entrou no `pnpm test`.
+- Revisão por agente separado (sobre 5b1f6c8); os seis achados principais foram corrigidos. As correções não passaram por nova revisão independente.
+- Testes (Node 24): typecheck, `pnpm test` 55/55, build e `pnpm test:e2e --workers=1` 4/4.
+- Pendências: `tests/core-map-uvtt.spec.ts` não adicionado; sem persistência no servidor; porta aberta não muda colisão; `poi:save` sem revisão (edições muito rápidas podem se sobrepor); teste em celular real não feito.

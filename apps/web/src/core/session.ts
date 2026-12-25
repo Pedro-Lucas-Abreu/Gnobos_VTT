@@ -1,9 +1,9 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {findPath} from "@gnobos/world/navigation";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
-import type {Appearance} from "@gnobos/world/characters/appearance";
+import {validateAppearance,type Appearance} from "@gnobos/world/characters/appearance";
 import {loadSavedAppearance,normalizeSprite,saveAppearance} from "./appearance-store.ts";
 import {useTableFeatures} from "./use-features.ts";
 import {DEMO_SCENE} from "./scene.ts";
@@ -104,8 +104,18 @@ export function useTableSession(){
   async function sendAppearance(appearance:Appearance):Promise<string|undefined>{
     if(!room||!online)return "Sem conexão com a mesa.";
     try{
-      if(appearance.kind==="sprite")room.send(SPRITE_SET,await normalizeSprite(appearance));
-      else room.send(APPEARANCE_SET,toAppearanceRef(appearance));
+      if(appearance.kind==="sprite"){
+        // Re-encoding can grow the file past the limit, so check what will actually be sent.
+        const sprite=validateAppearance(await normalizeSprite(appearance));
+        const error=await new Promise<string|undefined>(resolve=>{
+          const timer=window.setTimeout(()=>done("O servidor não confirmou o sprite."),10000);
+          const off=room.onMessage(SPRITE_RESULT,(result:{ok:boolean;error?:string})=>done(result.ok?undefined:result.error??"Sprite recusado."));
+          function done(value:string|undefined){clearTimeout(timer);off();resolve(value);}
+          room.send(SPRITE_SET,sprite);
+        });
+        if(error)return error;
+      }else room.send(APPEARANCE_SET,toAppearanceRef(appearance));
+      // Saved only once accepted, so a rejected sprite is not resent on every table.
       saveAppearance(appearance);
     }catch(error){return error instanceof Error?error.message:"Aparência inválida.";}
   }
