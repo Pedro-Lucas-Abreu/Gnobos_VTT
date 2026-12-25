@@ -39,7 +39,7 @@ export function initialEncounter():Encounter {
 export type Role='gm'|'player';
 export type LogEntry={gm:string;public:string};
 export type Snapshot={encounter:Encounter;positions:Record<string,Cell>;paused:boolean;log:LogEntry[]};
-export type Demo={present:Snapshot;history:Snapshot[];error:string|null};
+export type Demo={present:Snapshot;history:Snapshot[];consumedRollIds:string[];error:string|null};
 export type Command=
  | {kind:'move';to:Cell}
  | {kind:'spend';id:string;cost:Cost}
@@ -52,7 +52,7 @@ export type Command=
  | {kind:'next'|'pause'|'undo'|'reset'};
 export function initialDemo():Demo {
   return {present:{encounter:initialEncounter(),positions:{hero:{x:3,y:4},mage:{x:2,y:5},foe:{x:8,y:4}},paused:false,
-    log:[{gm:'Combate iniciado. Aren tem a iniciativa.',public:'Combate iniciado.'}]},history:[],error:null};
+    log:[{gm:'Combate iniciado. Aren tem a iniciativa.',public:'Combate iniciado.'}]},history:[],consumedRollIds:[],error:null};
 }
 const same=(a:Cell,b:Cell)=>a.x===b.x&&a.y===b.y;
 export type Route={cells:Cell[];cost:number;affordable:boolean};
@@ -86,8 +86,8 @@ export function dispatchDemo(d:Demo, role:Role, cmd:Command):Demo {
     const s=d.present,e=s.encounter,gm=role==='gm',actor=active(e);
     const assertGM=()=>{if(!gm)throw new Error('Somente o mestre pode realizar esta operação.');};
     const assertOwner=(id:string)=>{if(!gm&&id!==PLAYER_ID)throw new Error('Você só controla seu personagem.');};
-    if(cmd.kind==='undo'){assertGM();const previous=d.history.at(-1);return previous?{present:previous,history:d.history.slice(0,-1),error:null}:d;}
-    if(cmd.kind==='reset'){assertGM();return initialDemo();}
+    if(cmd.kind==='undo'){assertGM();const previous=d.history.at(-1);return previous?{...d,present:previous,history:d.history.slice(0,-1),error:null}:d;}
+    if(cmd.kind==='reset'){assertGM();return {...initialDemo(),consumedRollIds:d.consumedRollIds};}
     if(s.paused&&!gm)throw new Error('O mestre pausou o combate.');
     if(s.paused&&['move','spend','dash','consumable','next'].includes(cmd.kind))throw new Error('Retome o combate antes de agir.');
     let encounter=e,positions=s.positions,paused=s.paused,gmText='',publicText='';
@@ -130,6 +130,6 @@ export function dispatchDemo(d:Demo, role:Role, cmd:Command):Demo {
         publicText=cmd.id===PLAYER_ID?gmText:who(cmd.id)+' usou um consumível.';break;
       }
     }
-    return {present:{encounter,positions,paused,log:[...s.log,{gm:gmText,public:publicText}].slice(-100)},history:[...d.history,s].slice(-40),error:null};
+    return {...d,present:{encounter,positions,paused,log:[...s.log,{gm:gmText,public:publicText}].slice(-100)},history:[...d.history,s].slice(-40),error:null};
   }catch(error){return {...d,error:translateError(error)};}
 }
