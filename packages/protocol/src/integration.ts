@@ -45,6 +45,8 @@ export function projectSceneView(value: unknown): SceneViewV1 | undefined {
   };
 }
 
+export const APPEARANCE_SET = "appearance:set" as const;
+
 export const SCENE_GET = "scene:get" as const;
 export const SCENE_PUBLISH = "scene:publish" as const;
 export const SCENE_UPDATE = "scene:update" as const;

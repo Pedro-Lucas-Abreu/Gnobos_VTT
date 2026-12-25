@@ -1,5 +1,8 @@
 import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
+import { decodeAppearanceId } from "@gnobos/world/characters/ref";
+import { createCompositionCache } from "@gnobos/world/characters/cache";
+import type { ModularAppearance, Direction as Facing } from "@gnobos/world/characters/appearance";
 import { TILE } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
 import type { Avatar, SceneViewV1, TableView, PublishedSceneV1 } from "@gnobos/protocol";
@@ -53,6 +56,25 @@ function drawDefaultAvatar(g:Phaser.GameObjects.Graphics,a:Avatar,x:number,y:num
 }
 
 
+const FACING:Record<Avatar["direction"],Facing>={up:"north",down:"south",left:"west",right:"east"};
+const compositions=createCompositionCache();
+const decoded=new Map<string,ModularAppearance|null>();
+function appearanceOf(id:string|undefined):ModularAppearance|null{
+  if(!id)return null;
+  let found=decoded.get(id);
+  if(found===undefined){
+    try{found=decodeAppearanceId(id);}catch{found=null;}
+    if(decoded.size>=64)decoded.clear();
+    decoded.set(id,found);
+  }
+  return found;
+}
+function drawCharacter(g:Phaser.GameObjects.Graphics,look:ModularAppearance,a:Avatar,x:number,y:number,walking:boolean,time:number){
+  for(const r of compositions.frame(look,FACING[a.direction],walking?"walk":"idle",time)){
+    g.fillStyle(Number.parseInt(r.color.slice(1),16),a.connected?1:0.4).fillRect(x-16+r.x,y-18+r.y,r.width,r.height);
+  }
+}
+
 export function Board({ scene, raster, renderers, view, ownId, target, onDestination }: { scene:SceneViewV1;raster?:PublishedSceneV1["raster"];renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
@@ -70,6 +92,7 @@ export function Board({ scene, raster, renderers, view, ownId, target, onDestina
       overlay!: Phaser.GameObjects.Graphics;
       labels = new Map<string, Phaser.GameObjects.Text>();
       positions = new Map<string, {x:number;y:number}>();
+      walkingUntil = new Map<string, number>();
       create() {
         this.terrain = this.add.graphics();
         this.actors = this.add.graphics();
@@ -120,14 +143,18 @@ export function Board({ scene, raster, renderers, view, ownId, target, onDestina
           const bob=moving?Math.floor(time/90)%2:0;
           g.fillStyle(0x18221f,0.65).fillEllipse(x,y+10,22,9);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
-          (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
+          // Held briefly so the walk cycle doesn't flicker between grid steps.
+          if(moving)this.walkingUntil.set(id,time+200);
+          const look=current.current.renderers?.avatar?null:appearanceOf(a.appearanceId);
+          if(look)drawCharacter(g,look,a,x,y,time<(this.walkingUntil.get(id)??0),time);
+          else (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
           let label=this.labels.get(id);
           if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#222b27",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
-          label.setPosition(x,y-15);label.setAlpha(a.connected?1:.5);
+          label.setPosition(x,look?y-18:y-15);label.setAlpha(a.connected?1:.5);
         }
         this.overlay.clear();
         current.current.renderers?.overlay?.(this.overlay,view,scene);
-        for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);}
+        for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);}
       }
     }
     const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#171e1d",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});

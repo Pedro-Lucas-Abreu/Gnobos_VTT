@@ -10,3 +10,5 @@
 .prepare-button{margin-top:10px}
 
 @media(max-width:720px){.preparation-editor{overflow:auto}.preparation-editor>.map-editor{height:auto;min-height:100%;flex:none}}
+
+.customization{height:100dvh;overflow:auto;background:#171e1d}

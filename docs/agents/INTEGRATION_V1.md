@@ -78,3 +78,10 @@ Implementação na branch `work/core/12-map-publication`, ainda não integrada n
 - A projeção atual contém a imagem e a máscara completas do **mapa ativo**. Não é fog of war nem garantia de sigilo dentro de uma imagem publicada; uma futura feature fog precisa separar dados/visibilidade. O editor permanece local, não colaborativo; mapa ativo da sala em memória, PNG até 8 MiB, sem biblioteca/persistência/armazenamento de assets. O servidor verifica formato e dimensões do PNG, não decodifica todos os pixels.
 
 - O cliente envia opcionalmente `expectedMoves` com a revisão; servidor aceita apenas o contador atual e incrementa ao mover. Reenvio do mesmo contador não duplica deslocamento; cliente tenta novamente até duas vezes quando não recebe confirmação.
+
+## Aparência na mesa (#19)
+
+- `appearance:set` recebe exatamente `AppearanceRefV1`. O alvo é sempre o avatar da sessão que enviou; campos extras rejeitam o comando. Limite de um pedido a cada 250 ms.
+- O servidor valida o id canônico (catálogo e cores) e o grava em `AvatarState.appearanceId`, público para a sala. Vazio mantém o avatar padrão. Recém-chegados e reconexão recebem pelo estado.
+- O Board desenha os quadros 32x32 com cache; a direção segue o movimento. A escolha vive só enquanto o avatar está na sala (sem persistência).
+- Sprites PNG importados não são enviados.

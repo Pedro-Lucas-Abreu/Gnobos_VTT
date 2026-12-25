@@ -1,7 +1,9 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DELTA, APPEARANCE_SET, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {findPath} from "@gnobos/world/navigation";
+import {toAppearanceRef} from "@gnobos/world/characters/ref";
+import type {Appearance} from "@gnobos/world/characters/appearance";
 import {DEMO_SCENE} from "./scene.ts";
 import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import type {Cell} from "@gnobos/world/terrain";
@@ -96,9 +98,15 @@ export function useTableSession(){
       try{room.send(SCENE_PUBLISH,doc);}catch{finishPublish({ok:false,error:"Não foi possível enviar o mapa."});}
     });
   }
+  /** Returns an error message, or nothing when the request was sent. */
+  function sendAppearance(appearance:Appearance):string|undefined{
+    if(!room||!online)return "Sem conexão com a mesa.";
+    try{room.send(APPEARANCE_SET,toAppearanceRef(appearance));}
+    catch(error){return error instanceof Error?error.message:"Aparência inválida.";}
+  }
   function togglePause(){if(room&&online&&gm)room.send("pause",!latest.current.paused);}
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
-  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,target,choose,connect,share,togglePause,leave};
+  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,target,choose,connect,share,togglePause,leave,sendAppearance};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

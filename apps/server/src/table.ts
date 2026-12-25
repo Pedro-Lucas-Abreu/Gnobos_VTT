@@ -1,9 +1,10 @@
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID } from "node:crypto";
-import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, parseTableCommand, playerName, type GmContextV1 } from "@gnobos/protocol";
+import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, parseTableCommand, playerName, type GmContextV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk } from "@gnobos/world/terrain";
+import {decodeAppearanceId} from "@gnobos/world/characters/ref";
 import {sceneCooldown} from "./png.ts";
 import {initialScene,prepareScene,entryCells} from "./scene.ts";
 import { AvatarState, TableState } from "./state.ts";
@@ -19,6 +20,7 @@ export class TableRoom extends Room {
   private lastSceneRequest=new Map<string,number>();
   private hostId: string | undefined;
   private lastMove = new Map<string, number>();
+  private lastAppearance = new Map<string, number>();
   // Internal preparation reference; never attach private data to the broadcast schema.
   private readonly gmContext: GmContextV1 = { schemaVersion: 1, preparationId: randomUUID() };
 
@@ -48,6 +50,17 @@ export class TableRoom extends Room {
       if (command?.type === "pause" && mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) {
         this.state.paused = command.paused;
       }
+    });
+    this.onMessage(APPEARANCE_SET, (client, message: unknown) => {
+      const command = parseTableCommand(APPEARANCE_SET, message);
+      // The target is always the sender's own avatar.
+      const actor = this.state.players.get(client.sessionId);
+      if (command?.type !== "appearance:set" || !actor || !mayExecute(command, client.sessionId, this.hostId, actor.connected)) return;
+      const now = Date.now();
+      if (now - (this.lastAppearance.get(client.sessionId) ?? 0) < 250) return;
+      this.lastAppearance.set(client.sessionId, now);
+      try { decodeAppearanceId(command.appearanceId); } catch { return; }
+      actor.appearanceId = command.appearanceId;
     });
     this.onMessage(SCENE_GET,(client,message:unknown)=>{
       const command=parseTableCommand(SCENE_GET,message);
@@ -96,7 +109,7 @@ export class TableRoom extends Room {
     actor.role = this.hostId === client.sessionId ? "gm" : "player";
     actor.x = spot.x; actor.y = spot.y; actor.direction = "up";
     actor.color = colors[index % colors.length]!;
-    actor.connected = true; actor.moves = 0;
+    actor.connected = true; actor.moves = 0; actor.appearanceId = "";
     this.state.players.set(client.sessionId, actor);
   }
 
@@ -119,6 +132,7 @@ export class TableRoom extends Room {
   private removePlayer(id: string) {
     this.state.players.delete(id);
     this.lastMove.delete(id);
+    this.lastAppearance.delete(id);
     this.lastSceneRequest.delete(id);
     // The host isn't silently reassigned to a joining player.
     if (id === this.hostId) this.state.paused = false;

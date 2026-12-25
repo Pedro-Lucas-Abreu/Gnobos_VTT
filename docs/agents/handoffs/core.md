@@ -65,3 +65,10 @@
 - Testes locais finais: typecheck, 26/26 Node, build (aviso chunk), 2/2 E2E Chromium. Rodada E2E intermediária expôs rate limit indevidamente longo para mapa pequeno; corrigida fórmula e rodada final reaprovada.
 - Limites: formatos PNG distintos devem ser re-renderizados no cliente; processamento síncrono limitado pelo tamanho, sem quota global por usuário/IP e sem armazenamento dedicado. Antes de deploy revisar limites de payload, paralelismo/custo memória e implementação em navegadores além do Chromium.
 - Próximo: reviewer confirma bug original rejeitado e regressões, integra #21 e #13 + esta branch em sequência autorizada. Não fechar #22 antes de merge. Nenhuma mudança main/deploy.
+
+## Candidata #19 — aparência na mesa
+- Branch `work/core/19-candidate`; PR #25. Sessão CORE-20261224-INTEGRATE LIBERADA após push.
+- Incorporado CHAR (head de `work/characters/3-creator`) e ligado `appearance:set` ao avatar da sessão. Ver INTEGRATION_V1 e changes/19-appearance.md.
+- Testes (Node 24): `pnpm typecheck`, `pnpm test` 49/49, `pnpm build` e `pnpm test:e2e --workers=1` 3/3 aprovados.
+- Pendências: QA independente; `packages/rules/test` fora do `pnpm test`; grimório (RULES) e POI ainda não ligados à mesa; teste `core-map-uvtt.spec.ts` do comentário na #19 ainda não adicionado; sem persistência; editor oculto continua animando em segundo plano; rótulos de nomes se sobrepõem em casas vizinhas.
+- Próximo passo exato: adicionar `tests/core-map-uvtt.spec.ts` e incluir `packages/rules/test/*.test.ts` no script `test`; depois integrar POI com projeção no servidor.

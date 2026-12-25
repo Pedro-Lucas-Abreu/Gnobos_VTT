@@ -9,6 +9,8 @@ export const DELTA: Record<Direction, readonly [number, number]> = {
 export type Avatar = {
   name: string; role: Role; x: number; y: number; direction: Direction;
   color: string; connected: boolean; moves: number;
+  /** Canonical modular appearance id; empty means the default token. */
+  appearanceId?: string;
 };
 export type TableView = { players: Record<string, Avatar>; paused: boolean; sceneRevision: number };
 
@@ -31,6 +33,7 @@ export type TableCommand =
   | { type: "scene:get" }
   | { type: "scene:publish"; document: unknown }
   | { type: "pause"; paused: boolean }
+  | { type: "appearance:set"; appearanceId: string }
   | { type: "gm:context:get" };
 
 /** A command carries intent only: identity and permissions come from the server session. */
@@ -49,6 +52,12 @@ export function parseTableCommand(type: unknown, payload: unknown): TableCommand
   }
   if (type === "scene:get" && (payload === undefined || payload === null)) return {type};
   if (type === "scene:publish") return {type,document:payload};
+  if (type === "appearance:set" && payload && typeof payload === "object" && !Array.isArray(payload)) {
+    const data = payload as Record<string, unknown>;
+    // Exactly AppearanceRefV1: a target session or role in the payload rejects the command.
+    if (Object.keys(data).length !== 2 || data.schemaVersion !== 1 || typeof data.appearanceId !== "string") return;
+    return { type, appearanceId: data.appearanceId };
+  }
   if (type === "pause" && typeof payload === "boolean") return { type, paused: payload };
   if (type === "gm:context:get" && (payload === undefined || payload === null)) return { type };
 }
