@@ -1,8 +1,9 @@
 import { fillRegion, inBounds, paint, paintRect, OPEN, type Cell, type Terrain } from "../terrain.ts";
+import {effectiveGrid} from "./scene-controls.ts";
 import { findPath } from "../navigation.ts";
 import { replaceGrid, type MapDocumentV1 } from "./document.ts";
 
-export type Tool = "brush" | "rectangle" | "fill" | "erase" | "test" | "spawn" | "polygon" | "pan" | "light";
+export type Tool = "brush" | "rectangle" | "fill" | "erase" | "test" | "spawn" | "polygon" | "pan" | "light" | "door" | "fog";
 export type Layer = 1 | 2 | 3;
 export type History = Readonly<{ past:readonly MapDocumentV1[]; present:MapDocumentV1; future:readonly MapDocumentV1[] }>;
 const LIMIT=40;
@@ -30,12 +31,12 @@ export function lineCells(a:Cell,b:Cell):Cell[] {
 export const BRUSH_SIZES=[1,3,5,7] as const;
 export type BrushSize=typeof BRUSH_SIZES[number];
 /** Square brush, interpolated along the entire stroke; clipped by paint(). */
-function* strokeCells(a:Cell,b:Cell,size:BrushSize):Iterable<Cell>{
+export function* strokeCells(a:Cell,b:Cell,size:BrushSize):Iterable<Cell>{
   if(!BRUSH_SIZES.includes(size))throw new RangeError("Invalid brush size");
   const radius=(size-1)/2;
   for(const p of lineCells(a,b))for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++)yield {x:p.x+dx,y:p.y+dy};
 }
-export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn"|"polygon"|"pan"|"light">,layer:Layer,a:Cell,b:Cell=a,clear=false,size:BrushSize=1):MapDocumentV1 {
+export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn"|"polygon"|"pan"|"light"|"door"|"fog">,layer:Layer,a:Cell,b:Cell=a,clear=false,size:BrushSize=1):MapDocumentV1 {
   if(!inBounds(doc.grid,a)||!inBounds(doc.grid,b))return doc;
   const value:Terrain=tool==="erase"||clear?OPEN:layer;
   const grid=tool==="rectangle"?paintRect(doc.grid,a,b,value,layer)
@@ -92,4 +93,4 @@ export function editPolygon(doc:MapDocumentV1,layer:Layer,vertices:readonly Cell
   }
   return replaceGrid(doc,paint(doc.grid,polygonCells(),clear?OPEN:layer,layer));
 }
-export function testPath(doc:MapDocumentV1,from:Cell,to:Cell):Cell[]|undefined{return findPath(doc.grid,from,to);}
+export function testPath(doc:MapDocumentV1,from:Cell,to:Cell):Cell[]|undefined{return findPath(effectiveGrid(doc.grid,doc.doors??[]),from,to);}
