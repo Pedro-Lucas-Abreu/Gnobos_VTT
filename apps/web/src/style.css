@@ -12,3 +12,11 @@
 @media(max-width:720px){.preparation-editor{overflow:auto}.preparation-editor>.map-editor{height:auto;min-height:100%;flex:none}}
 
 .customization{height:100dvh;overflow:auto;background:#171e1d}
+
+.poi-panel .poi-entry{display:flex;justify-content:space-between;gap:8px;width:100%;margin-bottom:5px;text-align:left}
+.poi-panel .poi-entry[aria-pressed=true]{border-color:var(--gold)}
+.poi-card label{display:grid;gap:5px;font-size:12px;margin-bottom:8px}
+.poi-card input{width:100%;background:#151e1b;color:#ece9dc;border:1px solid #506151;border-radius:4px;padding:8px}
+.feature-error{color:#efa69a}
+.casting{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);background:#293b2f;border:1px solid var(--gold);padding:8px 12px;border-radius:5px;display:flex;gap:10px;align-items:center;width:max-content;max-width:94%;z-index:2}
+.customization .poi-preview{min-height:0}

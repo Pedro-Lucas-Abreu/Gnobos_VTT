@@ -1,9 +1,11 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, APPEARANCE_SET, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {findPath} from "@gnobos/world/navigation";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
 import type {Appearance} from "@gnobos/world/characters/appearance";
+import {loadSavedAppearance,normalizeSprite,saveAppearance} from "./appearance-store.ts";
+import {useTableFeatures} from "./use-features.ts";
 import {DEMO_SCENE} from "./scene.ts";
 import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import type {Cell} from "@gnobos/world/terrain";
@@ -99,14 +101,26 @@ export function useTableSession(){
     });
   }
   /** Returns an error message, or nothing when the request was sent. */
-  function sendAppearance(appearance:Appearance):string|undefined{
+  async function sendAppearance(appearance:Appearance):Promise<string|undefined>{
     if(!room||!online)return "Sem conexão com a mesa.";
-    try{room.send(APPEARANCE_SET,toAppearanceRef(appearance));}
-    catch(error){return error instanceof Error?error.message:"Aparência inválida.";}
+    try{
+      if(appearance.kind==="sprite")room.send(SPRITE_SET,await normalizeSprite(appearance));
+      else room.send(APPEARANCE_SET,toAppearanceRef(appearance));
+      saveAppearance(appearance);
+    }catch(error){return error instanceof Error?error.message:"Aparência inválida.";}
   }
+  const features=useTableFeatures(room,online,view);
+  // Bring back the saved look once per table, without overriding one already set.
+  const restored=useRef<Room|null>(null);
+  useEffect(()=>{
+    if(!room||!online||!me||restored.current===room)return;
+    restored.current=room;
+    const saved=loadSavedAppearance();
+    if(saved&&!me.appearanceId)void sendAppearance(saved);
+  },[room,online,me]);
   function togglePause(){if(room&&online&&gm)room.send("pause",!latest.current.paused);}
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
-  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,target,choose,connect,share,togglePause,leave,sendAppearance};
+  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,target,choose,connect,share,togglePause,leave,sendAppearance,features};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

@@ -5,21 +5,34 @@ import {Lobby} from "./core/lobby.tsx";
 import {TableShell} from "./core/table-shell.tsx";
 import {CharacterEditor} from "./features/characters/CharacterEditor.tsx";
 import {DEFAULT_APPEARANCE,type Appearance} from "@gnobos/world/characters/appearance";
+import {SPELL_CAST} from "@gnobos/protocol";
+import {SpellCatalog} from "./features/rules/SpellCatalog.tsx";
+import type {Spell} from "../../../packages/rules/src/spells.ts";
+import {PoiManager} from "./core/poi-manager.tsx";
+import {loadSavedAppearance} from "./core/appearance-store.ts";
+import "./features/interactions/poi.css";
 import {MapEditor} from "./features/maps/MapEditor.tsx";
 import {editPublishedMap,preparePublication} from "./core/map-publication.ts";
 import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
 
 function LiveTable({session}:{session:TableSession}){
-  // The editor stays mounted (hidden) after first use, so reopening keeps the player's choices.
-  const [customizing,setCustomizing]=useState(false),[opened,setOpened]=useState(false),[appearanceError,setAppearanceError]=useState("");
-  const look=useRef<Appearance>(DEFAULT_APPEARANCE);
-  function applyAppearance(){
-    const error=session.sendAppearance(look.current);
+  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"points">("table");
+  const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
+  const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
+  async function applyAppearance(){
+    const error=await session.sendAppearance(look.current);
     setAppearanceError(error??"");
-    if(!error)setCustomizing(false);
+    if(!error)setScreen("table");
   }
-  const customizeButton=<button className="subtle prepare-button" onClick={()=>{setOpened(true);setCustomizing(true);setAppearanceError("");}}>Meu personagem</button>;
+  const tools=<><button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}>Grimório</button></>;
+  function castAt(cell:{x:number;y:number}){
+    const {width,height}=session.published.scene.grid;
+    if(!casting||cell.x<0||cell.y<0||cell.x>=width||cell.y>=height)return;
+    session.features.send(SPELL_CAST,{name:casting.name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y});
+    setCasting(null);
+  }
   const [editing,setEditing]=useState(false),[working,setWorking]=useState(false),[message,setMessage]=useState("");
   const draft=useRef<MapDocumentV1>(editPublishedMap(session.published));
   async function publish(){
@@ -39,18 +52,23 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><MapEditor initialDocument={draft.current} onDocumentChange={doc=>{draft.current=doc;}}/></div>
-  </main>:<TableShell session={session} scene={session.published.scene} slots={{master:<><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={()=>{setEditing(true);}}>Preparar mapa</button>{customizeButton}</>,player:customizeButton}}/>;
-  return <>
-    {opened&&<div hidden={!customizing}><main className="customization">
-      <div className="publication-bar"><button className="subtle" onClick={()=>setCustomizing(false)}>Voltar à mesa</button>
-        <span>A aparência modular fica visível para todos da mesa.</span>
-        <button className="primary" disabled={!session.online} onClick={applyAppearance}>Usar na mesa</button>
-        {appearanceError&&<span role="alert">{appearanceError}</span>}
-      </div>
-      <CharacterEditor statusText="Nada é enviado até você tocar em Usar na mesa." onChange={value=>{look.current=value;}}/>
-    </main></div>}
-    {!customizing&&view}
-  </>;
+  </main>:<TableShell session={session} scene={session.published.scene} onCell={casting?castAt:undefined} banner={casting&&<div className="casting">Toque no mapa para mirar {casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>}
+    slots={{master:<><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={()=>{setEditing(true);}}>Preparar mapa</button><button className="subtle prepare-button" onClick={()=>setScreen("points")}>Editar pontos de interesse</button>{tools}</>,player:tools}}/>;
+  if(screen==="character")return <main className="customization">
+    <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
+      <span>Fica visível para todos da mesa e salvo neste navegador.</span>
+      <button className="primary" disabled={!session.online} onClick={()=>void applyAppearance()}>Usar na mesa</button>
+      {appearanceError&&<span role="alert">{appearanceError}</span>}
+    </div>
+    <CharacterEditor initial={look.current} statusText="Nada é enviado até você tocar em Usar na mesa." onChange={value=>{look.current=value;}}/>
+  </main>;
+  if(screen==="grimoire")return <main className="customization">
+    <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
+      <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
+    <SpellCatalog onCast={spell=>{setCasting(spell);setScreen("table");}}/>
+  </main>;
+  if(screen==="points"&&session.gm)return <PoiManager session={session} onClose={()=>setScreen("table")}/>;
+  return view;
 }
 function App(){
   const session=useTableSession();

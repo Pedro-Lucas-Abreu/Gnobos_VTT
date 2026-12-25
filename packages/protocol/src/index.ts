@@ -34,7 +34,14 @@ export type TableCommand =
   | { type: "scene:publish"; document: unknown }
   | { type: "pause"; paused: boolean }
   | { type: "appearance:set"; appearanceId: string }
-  | { type: "gm:context:get" };
+  | { type: "gm:context:get" }
+  | { type: "sprite:set"; sprite: unknown }
+  | { type: "sprite:get"; id: string }
+  | { type: "spell:cast"; spell: SpellCast }
+  | { type: "poi:get" }
+  | { type: "poi:save"; scene: unknown }
+  | { type: "poi:interact"; poiId: string; expectedRevision: number; answer?: string }
+  | { type: "poi:override"; poiId: string; operation: "reveal" | "open" | "close"; expectedRevision: number };
 
 /** A command carries intent only: identity and permissions come from the server session. */
 export function parseTableCommand(type: unknown, payload: unknown): TableCommand | undefined {
@@ -58,6 +65,57 @@ export function parseTableCommand(type: unknown, payload: unknown): TableCommand
     if (Object.keys(data).length !== 2 || data.schemaVersion !== 1 || typeof data.appearanceId !== "string") return;
     return { type, appearanceId: data.appearanceId };
   }
+  const feature = parseFeatureCommand(type, payload);
+  if (feature) return feature;
   if (type === "pause" && typeof payload === "boolean") return { type, paused: payload };
   if (type === "gm:context:get" && (payload === undefined || payload === null)) return { type };
+}
+
+export const SPRITE_SET = "sprite:set", SPRITE_GET = "sprite:get", SPRITE_DATA = "sprite:data";
+export const SPELL_CAST = "spell:cast", SPELL_EFFECT = "spell:effect";
+export const POI_GET = "poi:get", POI_SAVE = "poi:save", POI_INTERACT = "poi:interact", POI_OVERRIDE = "poi:override";
+export const POI_VIEW = "poi:view", POI_GM = "poi:gm", NOTICE = "table:notice";
+export const SPRITE_ID = /^sprite:[0-9a-f]{32}$/;
+export const SPELL_VISUALS = ["none", "projectile", "beam", "circle", "burst"] as const;
+/** Cosmetic announcement only: no damage, resources or turns are resolved. */
+export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number };
+export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number } };
+export type Notice = { ok: boolean; text: string };
+
+function exact(payload: unknown, keys: readonly string[], optional: readonly string[] = []): Record<string, unknown> | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+  const data = payload as Record<string, unknown>;
+  if (!keys.every(k => Object.hasOwn(data, k))) return;
+  if (!Object.keys(data).every(k => keys.includes(k) || optional.includes(k))) return;
+  return data;
+}
+const uint = (v: unknown, max = 0xffffffff): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= max;
+
+function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | undefined {
+  if (type === "poi:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "sprite:set") return { type, sprite: payload };
+  if (type === "poi:save") return { type, scene: payload };
+  if (type === "sprite:get") {
+    const d = exact(payload, ["id"]);
+    if (d && typeof d.id === "string" && SPRITE_ID.test(d.id)) return { type, id: d.id };
+  }
+  if (type === "spell:cast") {
+    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"]);
+    if (!d || typeof d.name !== "string" || d.name.length > 120 || !uint(d.level, 9) || !uint(d.x, 65535) || !uint(d.y, 65535)) return;
+    const name = d.name.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+    const visual = SPELL_VISUALS.find(v => v === d.visual);
+    if (!name || !visual || typeof d.color !== "string" || !/^#[0-9a-f]{6}$/i.test(d.color)) return;
+    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y } };
+  }
+  if (type === "poi:interact") {
+    const d = exact(payload, ["poiId", "expectedRevision"], ["answer"]);
+    if (!d || typeof d.poiId !== "string" || d.poiId.length > 64 || !uint(d.expectedRevision)) return;
+    if (d.answer !== undefined && (typeof d.answer !== "string" || d.answer.length > 128)) return;
+    return { type, poiId: d.poiId, expectedRevision: d.expectedRevision, ...(d.answer === undefined ? {} : { answer: d.answer as string }) };
+  }
+  if (type === "poi:override") {
+    const d = exact(payload, ["poiId", "operation", "expectedRevision"]);
+    const operation = (["reveal", "open", "close"] as const).find(o => o === d?.operation);
+    if (d && operation && typeof d.poiId === "string" && d.poiId.length <= 64 && uint(d.expectedRevision)) return { type, poiId: d.poiId, operation, expectedRevision: d.expectedRevision };
+  }
 }

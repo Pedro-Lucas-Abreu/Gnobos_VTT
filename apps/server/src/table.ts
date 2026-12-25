@@ -7,6 +7,7 @@ import { canWalk } from "@gnobos/world/terrain";
 import {decodeAppearanceId} from "@gnobos/world/characters/ref";
 import {sceneCooldown} from "./png.ts";
 import {initialScene,prepareScene,entryCells} from "./scene.ts";
+import {TableFeatures} from "./features.ts";
 import { AvatarState, TableState } from "./state.ts";
 
 const colors = ["#e3b56a", "#7bbba8", "#b59ad9", "#d8887d", "#88a9d7", "#d7bf85", "#83aec5", "#b0bf77"];
@@ -21,6 +22,9 @@ export class TableRoom extends Room {
   private hostId: string | undefined;
   private lastMove = new Map<string, number>();
   private lastAppearance = new Map<string, number>();
+  private features = new TableFeatures(this, {
+    state: () => this.state, hostId: () => this.hostId, grid: () => this.published.scene.grid,
+  });
   // Internal preparation reference; never attach private data to the broadcast schema.
   private readonly gmContext: GmContextV1 = { schemaVersion: 1, preparationId: randomUUID() };
 
@@ -60,6 +64,7 @@ export class TableRoom extends Room {
       if (now - (this.lastAppearance.get(client.sessionId) ?? 0) < 250) return;
       this.lastAppearance.set(client.sessionId, now);
       try { decodeAppearanceId(command.appearanceId); } catch { return; }
+      this.features.forgetSprite(client.sessionId);
       actor.appearanceId = command.appearanceId;
     });
     this.onMessage(SCENE_GET,(client,message:unknown)=>{
@@ -88,6 +93,7 @@ export class TableRoom extends Room {
         }
         this.state.sceneRevision=next.revision;
         this.broadcast(SCENE_UPDATE,next);
+        this.features.resetScene();
         client.send(SCENE_RESULT,{ok:true,revision:next.revision});
       }catch(error){client.send(SCENE_RESULT,{ok:false,error:error instanceof Error?error.message:"Mapa inválido."});}
     });
@@ -98,6 +104,7 @@ export class TableRoom extends Room {
         client.send(GM_CONTEXT_RESPONSE, { schemaVersion: 1, preparationId: this.gmContext.preparationId });
       }
     });
+    this.features.register();
   }
 
   onJoin(client: Client, options: { name?: unknown } = {}) {
@@ -134,6 +141,7 @@ export class TableRoom extends Room {
     this.lastMove.delete(id);
     this.lastAppearance.delete(id);
     this.lastSceneRequest.delete(id);
+    this.features.remove(id);
     // The host isn't silently reassigned to a joining player.
     if (id === this.hostId) this.state.paused = false;
   }
