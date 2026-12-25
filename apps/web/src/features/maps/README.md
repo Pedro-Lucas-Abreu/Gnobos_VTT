@@ -162,3 +162,13 @@ Na **Visão do jogador**, adicione um segundo aventureiro, escolha **Alternar pe
 6. Integração depende do CORE: retirar o raster integral e máscara integral de qualquer schema/URL público quando a neblina estiver habilitada; mudanças de grupo não revogam bytes já recebidos pelo cliente. Usar projeções separadas mestre/jogador, validar ausência de pixels/POIs/IDs secretos no transporte, inclusive reconexão e troca de cena.
 
 Teste de navegador: `CHROMIUM_PATH=/caminho/chromium MAP_PREVIEW_URL=http://127.0.0.1:5173/src/features/maps/preview.html node apps/web/src/features/maps/party-vision-test.mjs`.
+
+### MAP #35 — Biblioteca de cenas locais
+
+No editor independente, clique em **Cenas** para criar, renomear, duplicar, excluir ou alternar mapas. Cada cena possui documento próprio e mantém imagem, colisões, portas, fog e iluminação. O mapa selecionado é restaurado ao reabrir o navegador. Aventura v1: até 24 cenas e 48 Mi caracteres JSON; o arquivo de mapa individual continua compatível.
+
+O autosave usa IndexedDB da origem atual. Uma revisão persistida e transação compare-and-swap impedem sobrescrita silenciosa por uma aba antiga; em conflito, exporte sua cópia e recarregue. Exporte a aventura para backup e importe novamente com confirmação de substituição. A importação verifica também as dimensões reais das imagens. O estado dos personagens de teste, exploração e histórico de undo não é persistido por cena. Não é sincronização de campanha, não é backup remoto e limpar dados do navegador apaga o armazenamento.
+
+Domínio em `packages/world/src/maps/adventure.ts`; persistência em `adventure-storage.ts`; integração no standalone via `AdventureLibrary.tsx`. CORE pode reaproveitar o formato validado, mas deve associar cenas à sala, aplicar ACL e revisão autoritativa, não enviar documento GM aos players. Nenhuma alteração em CORE neste PR.
+
+Smoke: `CHROMIUM_PATH=/caminho/chromium MAP_PREVIEW_URL=http://127.0.0.1:5173/src/features/maps/preview.html node apps/web/src/features/maps/library-test.mjs`.
