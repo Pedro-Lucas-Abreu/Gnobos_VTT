@@ -20,13 +20,12 @@
 - `pnpm test:e2e`: 1/1 aprovado.
 
 ## Pendências / riscos
-- A candidata #19 (`dc9ad40`) contém o CHAR até `c6223da`; falta incluir este checkpoint.
-- Aparência ainda não aparece na mesa. Sprites importados não são compartilháveis.
+- A candidata #19 (`b8505b8`) já inclui o CHAR e mostra a aparência modular na mesa. Sprites importados não são compartilháveis.
+- Último ajuste CHAR: prop `statusText` no editor, para o texto de estado na mesa.
 - A revisão do QA não cobre este checkpoint.
 
 ## Próximo passo exato
-- CORE (#19): incorporar a head desta branch e ligar `fromAppearanceRef` ao avatar da sessão (ver README da feature). Aceite: só o dono altera; novo cliente e reconexão recebem a aparência; duas janelas; render animado por direção e idle.
-- QA: revisar `c6223da..head`.
+- QA: revisar `c6223da..head` e a integração na #19.
 - CHAR depois disso: item 4 do guia (efeitos visuais) com RULES e CORE; ainda não iniciado.
 
 ## Transferência

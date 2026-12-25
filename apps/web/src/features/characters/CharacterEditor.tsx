@@ -35,9 +35,11 @@ function readPng(file:File):Promise<string>{
   });
 }
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:"Arquivo inválido.";
-export function CharacterEditor({onChange,statusText="Configuração local; nenhum dado é publicado na mesa."}:{onChange?:(value:Appearance)=>void;statusText?:string}){
-  const [appearance,setAppearance]=useState<Appearance>(DEFAULT_APPEARANCE);
-  const [modular,setModular]=useState<ModularAppearance>(DEFAULT_APPEARANCE);
+export function CharacterEditor({onChange,statusText="Configuração local; nenhum dado é publicado na mesa.",initial=DEFAULT_APPEARANCE}:{onChange?:(value:Appearance)=>void;statusText?:string;initial?:Appearance}){
+  // Read once on mount: later prop changes must not discard the user's edits.
+  const [start]=useState(()=>({appearance:initial,modular:initial.kind==="modular"?initial:DEFAULT_APPEARANCE}));
+  const [appearance,setAppearance]=useState<Appearance>(start.appearance);
+  const [modular,setModular]=useState<ModularAppearance>(start.modular);
   const [direction,setDirection]=useState<Direction>("south");
   const [motion,setMotion]=useState<Motion>("walk");
   const [preset,setPreset]=useState<SpritePreset>("static");
@@ -85,6 +87,11 @@ export function CharacterEditor({onChange,statusText="Configuração local; nenh
     try{const imported=makeSprite(pending.url,preset,fw,fh,fps,credits);change(imported,pending.image);setPending(null);setError("");}
     catch(e){setError(errorMessage(e));}
   }
+  useEffect(()=>{
+    if(start.appearance.kind!=="sprite")return;
+    const request=operation.current;
+    void loadBitmap(start.appearance.image.dataUrl).then(img=>{if(request===operation.current)setBitmap(img);}).catch(e=>setError(errorMessage(e)));
+  },[start]);
   useEffect(()=>{
     const el=canvas.current;if(!el)return;
     const ctx=el.getContext("2d");if(!ctx)return;
