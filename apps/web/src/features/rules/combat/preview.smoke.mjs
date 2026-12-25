@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { chromium } from '@playwright/test';
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+try{
+  const page=await browser.newPage({viewport:{width:1366,height:900}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(process.env.COMBAT_PREVIEW_URL??'http://127.0.0.1:5173/src/features/rules/combat/preview.html');
+  await page.getByRole('heading',{name:'Cripta da sentinela'}).waitFor();
+  await page.getByRole('button',{name:'Mover para 6,2',exact:true}).click();
+  assert.equal(await page.getByText('5 pés restantes',{exact:true}).count(),1);
+  await page.getByRole('button',{name:'Selecionar Sentinela'}).click();
+  await page.getByRole('button',{name:'Dano',exact:true}).click();
+  assert.match(await page.getByRole('log').innerText(),/8 → 4 de dano/);
+  await page.getByRole('button',{name:'Jogador',exact:true}).click();
+  assert.equal(await page.getByText('20/24 PV',{exact:true}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Resolução do mestre'}).count(),0);
+  await page.getByRole('button',{name:'Usar',exact:true}).first().click();
+  assert.match(await page.getByRole('log').innerText(),/Aren usou Poção de cura/);
+  await page.getByRole('button',{name:/Encerrar turno/}).click();
+  assert.equal(await page.getByRole('button',{name:/Encerrar turno/}).isDisabled(),true);
+  await page.getByRole('button',{name:'Mestre',exact:true}).click();
+  await page.getByRole('button',{name:'Selecionar Aren'}).click();
+  await page.getByRole('button',{name:'Aplicar',exact:true}).click();
+  assert.equal(await page.getByText('Envenenado · 2t',{exact:false}).count(),1);
+  await page.getByRole('button',{name:'Desfazer',exact:true}).click();
+  assert.equal(await page.getByText('Envenenado · 2t',{exact:false}).count(),0);
+  await page.getByRole('button',{name:'Pausar',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:/Encerrar turno/}).isDisabled(),true);
+  await page.getByRole('button',{name:'Retomar',exact:true}).click();
+  await page.getByRole('button',{name:'Reiniciar',exact:true}).click();
+  assert.equal(await page.getByText('30 pés restantes',{exact:true}).count(),1);
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'mobile horizontal overflow');
+  assert.deepEqual(errors,[]);
+  console.log('Combat panel smoke OK');
+}finally{await browser.close();}

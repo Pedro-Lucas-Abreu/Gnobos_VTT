@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { initialDemo,dispatchDemo,movementRoute } from '../../../apps/web/src/features/rules/combat/demo.ts';
+import {active,getCombatant} from '../src/combat/encounter.ts';
+test('map routes go around wall and actors, charge actual orthogonal distance and reject movement over budget',()=>{
+  let d=initialDemo();
+  const route=movementRoute(d.present,{x:6,y:2});
+  assert.ok(route);
+  assert.equal(route.cost,25); // From (3,4) around wall at (5,2-3) via row 4.
+  assert.equal(route.affordable,true);
+  assert.equal(movementRoute(d.present,{x:5,y:2}),undefined);
+  assert.equal(movementRoute(d.present,{x:8,y:4}),undefined);
+  d=dispatchDemo(d,'gm',{kind:'move',to:{x:6,y:2}});
+  assert.equal(active(d.present.encounter).resources.movement,5);
+  assert.deepEqual(d.present.positions.hero,{x:6,y:2});
+  const before=d.present;
+  d=dispatchDemo(d,'gm',{kind:'move',to:{x:9,y:2}});
+  assert.match(d.error!,/Movimento insuficiente/);
+  assert.equal(d.present,before);
+  d=dispatchDemo(d,'gm',{kind:'undo'});
+  assert.deepEqual(d.present.positions.hero,{x:3,y:4});
+  assert.equal(active(d.present.encounter).resources.movement,30);
+});
+test('local perspective limits actions and GM operations; pause and turn crossing preserved',()=>{
+  let d=initialDemo();
+  const before=d.present;
+  d=dispatchDemo(d,'player',{kind:'damage',id:'foe',amount:14,type:'fire'});
+  assert.ok(d.error);assert.equal(d.present,before);
+  d=dispatchDemo(d,'player',{kind:'spend',id:'foe',cost:'reaction'});assert.ok(d.error);assert.equal(d.present,before);
+  d=dispatchDemo(d,'player',{kind:'consumable',id:'hero',item:'potion'});
+  assert.equal(getCombatant(d.present.encounter,'hero').hp,28);
+  assert.equal(getCombatant(d.present.encounter,'hero').consumables[0]!.quantity,1);
+  d=dispatchDemo(d,'player',{kind:'next'});assert.equal(active(d.present.encounter).id,'foe');
+  d=dispatchDemo(d,'player',{kind:'move',to:{x:9,y:4}});assert.ok(d.error);
+  d=dispatchDemo(d,'gm',{kind:'pause'});assert.equal(d.present.paused,true);
+  d=dispatchDemo(d,'gm',{kind:'next'});assert.ok(d.error);
+  d=dispatchDemo(d,'gm',{kind:'pause'});d=dispatchDemo(d,'gm',{kind:'next'});assert.equal(active(d.present.encounter).id,'mage');
+});
+test('damage resolution, condition immunity, redacted log and correction',()=>{
+  let d=initialDemo();
+  d=dispatchDemo(d,'gm',{kind:'damage',id:'foe',amount:8,type:'fire'});
+  assert.equal(getCombatant(d.present.encounter,'foe').hp,20);
+  assert.match(d.present.log.at(-1)!.gm,/8 → 4/);
+  assert.doesNotMatch(d.present.log.at(-1)!.public,/8|4|PV/);
+  d=dispatchDemo(d,'gm',{kind:'condition',id:'foe',condition:'poisoned',duration:2});
+  assert.equal(getCombatant(d.present.encounter,'foe').conditions.length,0);
+  d=dispatchDemo(d,'gm',{kind:'condition',id:'hero',condition:'poisoned',duration:2});
+  assert.equal(active(d.present.encounter).conditions.length,1);
+  d=dispatchDemo(d,'gm',{kind:'undo'});
+  assert.equal(active(d.present.encounter).conditions.length,0);
+});
