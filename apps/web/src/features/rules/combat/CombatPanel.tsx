@@ -9,6 +9,9 @@ import {applyRolledEffect,isApplicableRoll} from './rollEffects.ts';
 import {SheetPanel} from '../sheets/SheetPanel.tsx';
 import {initialSheets,updateSheet} from '../sheets/demo.ts';
 import {deriveSheet,type CheckRoll,type Sheet} from '../../../../../../packages/rules/src/sheets/sheet.ts';
+import {ActionPanel} from './ActionPanel.tsx';
+import {beginAction,actionContext,rollAction,confirmAction,type PendingAction} from './actionDemo.ts';
+import type {ActionKind} from '../../../../../../packages/rules/src/combat/actions.ts';
 import './combat.css';
 
 function storage(){try{return window.localStorage;}catch{return undefined;}}
@@ -34,6 +37,7 @@ export function CombatPanel(){
   const [ledger,setLedger]=useState(()=>new RollLedger()),[prefs,setPrefs]=useState(()=>readPreferences(storage())),[,setRevision]=useState(0);
   const [diceOpen,setDiceOpen]=useState(false),[dicePurpose,setDicePurpose]=useState<Purpose>('free'),[diceKey,setDiceKey]=useState(0),[rollId,setRollId]=useState(''),[prefsError,setPrefsError]=useState(false);
   const [sheets,setSheets]=useState(initialSheets),[sheetOpen,setSheetOpen]=useState(false),[sheetError,setSheetError]=useState('');
+  const [pending,setPending]=useState<PendingAction|null>(null),[actionRollOpen,setActionRollOpen]=useState(false);
   const [lockedCheck,setLockedCheck]=useState<{expression:string;purpose:Purpose;label:string}|undefined>();
   const diceDialog=useRef<HTMLDialogElement>(null),sheetDialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{if(sheetOpen&&sheetDialog.current&&!sheetDialog.current.open)sheetDialog.current.showModal();},[sheetOpen]);
@@ -44,17 +48,23 @@ export function CombatPanel(){
   const rolls=ledger.history(getViewer(profile));
   const availableRolls=gm?rolls.filter(r=>isApplicableRoll(r,demo.consumedRollIds)):[];
   const chosenRoll=availableRolls.find(r=>r.id===rollId);
-  const openDice=(purpose:Purpose='free')=>{setLockedCheck(undefined);setDicePurpose(purpose);setDiceKey(n=>n+1);setDiceOpen(true);};
-  const openCheck=(check:CheckRoll,label:string)=>{setLockedCheck({expression:check.expression,purpose:check.purpose,label});setDicePurpose(check.purpose);setDiceKey(n=>n+1);setSheetOpen(false);setDiceOpen(true);};
-  const closeDice=()=>{setDiceOpen(false);if(lockedCheck)setSheetOpen(true);};
+  const openDice=(purpose:Purpose='free')=>{setActionRollOpen(false);setLockedCheck(undefined);setDicePurpose(purpose);setDiceKey(n=>n+1);setDiceOpen(true);};
+  const openCheck=(check:CheckRoll,label:string)=>{setActionRollOpen(false);setLockedCheck({expression:check.expression,purpose:check.purpose,label});setDicePurpose(check.purpose);setDiceKey(n=>n+1);setSheetOpen(false);setDiceOpen(true);};
+  const closeDice=()=>{setDiceOpen(false);if(lockedCheck&&!actionRollOpen)setSheetOpen(true);setActionRollOpen(false);};
   const changeSheet=(next:Sheet)=>{try{setSheets(updateSheet(sheets,role,detail.id,next));setSheetError('');}catch(e){setSheetError(e instanceof Error?e.message:'Ficha inválida.');}};
-  const onRoll=(req:RollRequest)=>{if(lockedCheck&&(req.expression!==lockedCheck.expression||req.purpose!==lockedCheck.purpose))throw new Error('A fórmula deste teste vem da ficha.');const receipt=resolveDemo(ledger,profile,req);setRevision(n=>n+1);return receipt;};
+  const actionTarget=selected.id===turn.id?e.combatants.find(c=>c.id!==turn.id)?.id??'':selected.id;
+  const actionError=(err:unknown)=>setDemo(old=>({...old,error:err instanceof Error?err.message:'Ação inválida.'}));
+  const canResolveAction=!!pending&&(gm||(pending.plan.sourceId===PLAYER_ID&&pending.plan.checkPurpose!=='save'))&&!s.paused;
+  const start=(kind:ActionKind)=>{try{if(pending)throw new Error('Já existe uma ação pendente.');setPending(beginAction(demo,role,sheets,actionTarget,kind,crypto.randomUUID()));}catch(err){actionError(err);}};
+  const openActionRoll=()=>{if(!pending||!canResolveAction)return;const ctx=actionContext(pending);if(!ctx)return;setActionRollOpen(true);setLockedCheck({...ctx,label:ctx.purpose==='damage'?'Dano da ação':ctx.purpose==='save'?'Salvamento do alvo':'Ataque contra CA'});setDicePurpose(ctx.purpose);setDiceKey(n=>n+1);setDiceOpen(true);};
+  const applyAction=()=>{if(!pending)return;try{setDemo(confirmAction(demo,pending,role,ledger));setPending(null);}catch(err){actionError(err);}};
+  const onRoll=(req:RollRequest)=>{if(actionRollOpen){if(!pending)throw new Error('Ação não encontrada.');const next=rollAction(demo,pending,role,ledger,req);setDemo(next.demo);setPending(next.pending);setRevision(n=>n+1);return next.receipt;}if(lockedCheck&&(req.expression!==lockedCheck.expression||req.purpose!==lockedCheck.purpose))throw new Error('A fórmula deste teste vem da ficha.');const receipt=resolveDemo(ledger,profile,req);setRevision(n=>n+1);return receipt;};
   const route=useMemo(()=>hover&&canControlTurn&&!s.paused?movementRoute(s,hover):undefined,[s,hover,canControlTurn]);
-  const send=(cmd:Command)=>{setDemo(old=>dispatchDemo(old,role,cmd));setHover(null);
-    if(cmd.kind==='reset'&&gm){setLedger(new RollLedger());setRollId('');setDiceOpen(false);setSheets(initialSheets());setSheetOpen(false);setLockedCheck(undefined);setSheetError('');}
+  const send=(cmd:Command)=>{if(pending&&cmd.kind!=='reset'&&cmd.kind!=='pause'){actionError(new Error('Conclua ou descarte a ação pendente primeiro.'));return;}setDemo(old=>dispatchDemo(old,role,cmd));setHover(null);
+    if(cmd.kind==='reset'&&gm){setLedger(new RollLedger());setPending(null);setActionRollOpen(false);setRollId('');setDiceOpen(false);setSheets(initialSheets());setSheetOpen(false);setLockedCheck(undefined);setSheetError('');}
   };
   const select=(id:string)=>{setSelectedId(id);setHover(null);};
-  const switchRole=(r:Role)=>{setRole(r);setSelectedId(PLAYER_ID);setHover(null);setRollId('');setDiceOpen(false);setSheetOpen(false);setLockedCheck(undefined);setSheetError('');};
+  const switchRole=(r:Role)=>{setRole(r);setActionRollOpen(false);setSelectedId(PLAYER_ID);setHover(null);setRollId('');setDiceOpen(false);setSheetOpen(false);setLockedCheck(undefined);setSheetError('');};
   const onTile=(cell:Cell)=>{const occupant=Object.entries(s.positions).find(([,p])=>same(cell,p));if(occupant){select(occupant[0]);return;}if(canControlTurn&&!s.paused)send({kind:'move',to:cell});};
   const invalidAmount=damage.trim()===''||!Number.isInteger(Number(damage))||Number(damage)<0||Number(damage)>1000000;
   const invalidDuration=duration.trim()===''||!Number.isInteger(Number(duration))||Number(duration)<0||Number(duration)>1000;
@@ -77,8 +87,8 @@ export function CombatPanel(){
             </button>)}
           </div>
           <div className="cb-turn-footer"><p><i/> Agora: <strong>{turn.name}</strong></p>
-            <button className="cb-primary" disabled={s.paused||!canControlTurn} onClick={()=>{send({kind:'next'});if(gm)select(e.combatants[(e.turn+1)%e.combatants.length]!.id);}}>Encerrar turno <span>→</span></button>
-            {gm&&<div className="cb-two"><button className="cb-secondary" onClick={()=>send({kind:'pause'})}>{s.paused?'Retomar':'Pausar'}</button><button className="cb-secondary" disabled={!demo.history.length} onClick={()=>send({kind:'undo'})}>Desfazer</button></div>}
+            <button className="cb-primary" disabled={s.paused||!canControlTurn||!!pending} onClick={()=>{send({kind:'next'});if(gm)select(e.combatants[(e.turn+1)%e.combatants.length]!.id);}}>Encerrar turno <span>→</span></button>
+            {gm&&<div className="cb-two"><button className="cb-secondary" onClick={()=>send({kind:'pause'})}>{s.paused?'Retomar':'Pausar'}</button><button className="cb-secondary" disabled={!demo.history.length||!!pending} onClick={()=>send({kind:'undo'})}>Desfazer</button></div>}
           </div>
         </aside>
         <section className="cb-board-panel cb-panel">
@@ -97,6 +107,7 @@ export function CombatPanel(){
             })}
           </div>
           <div className="cb-board-bottom"><span className="cb-map-legend"><i className="ally"/> Aliado <i className="foe"/> Inimigo</span><span>{route?(route.cost+' pés · '+(route.affordable?'trajeto disponível':'movimento insuficiente')):'Clique em um token para selecionar.'}</span></div>
+          <ActionPanel sourceName={turn.name} targetId={actionTarget} targets={e.combatants.filter(c=>c.id!==turn.id).map(c=>({id:c.id,name:c.name}))} spell={sheets[turn.id]!.spellAbility!==null} gm={gm} canStart={canControlTurn&&!s.paused&&turn.resources.action>0&&!atZero(turn)} canResolve={canResolveAction} pending={pending} onTarget={select} onStart={start} onRoll={openActionRoll} onConfirm={applyAction} onCancel={()=>{if(canResolveAction)setPending(null);}}/>
           <section className="cb-log"><div className="cb-section-title"><h2>Registro de combate</h2><span>{s.log.length}</span></div><div className="cb-log-items" role="log" aria-label="Registro de combate">{[...s.log].reverse().map((x,i)=><p key={i}><span>·</span>{gm?x.gm:x.public}</p>)}</div></section>
         </section>
         <aside className="cb-details cb-panel">
@@ -118,7 +129,7 @@ export function CombatPanel(){
             <div className="cb-three"><button className="cb-damage" disabled={invalidAmount} onClick={()=>send({kind:'damage',id:detail.id,amount:Number(damage),type:damageType})}>Dano</button><button className="cb-secondary" disabled={invalidAmount} onClick={()=>send({kind:'heal',id:detail.id,amount:Number(damage)})}>Cura</button><button className="cb-secondary" disabled={invalidAmount} onClick={()=>send({kind:'temp',id:detail.id,amount:Number(damage)})}>PV temp.</button></div><p className="cb-hint">Insira valores já resolvidos ou use uma rolagem da mesa.</p>
             <div className="cb-two"><button className="cb-secondary" onClick={()=>openDice('damage')}>Rolar dano</button><button className="cb-secondary" onClick={()=>openDice('healing')}>Rolar cura</button></div>
             <div className="cb-roll-apply"><label>Rolagem para {detail.name}<select aria-label="Rolagem para aplicar" value={chosenRoll?.id??''} onChange={ev=>setRollId(ev.target.value)}><option value="">Selecione um resultado</option>{availableRolls.map(r=><option key={r.id} value={r.id}>{PURPOSE_LABELS[r.purpose]} · {r.result.canonical} = {r.result.total} · {ACTORS.find(a=>a.id===r.actorId)?.name??r.actorId}</option>)}</select></label>
-            <button className="cb-primary" disabled={!chosenRoll||diceOpen} onClick={()=>{setDemo(old=>applyRolledEffect(old,role,ledger,rollId,detail.id,damageType));setHover(null);}}>Confirmar {chosenRoll?.purpose==='healing'?'cura':'dano'} em {detail.name}</button>
+            <button className="cb-primary" disabled={!chosenRoll||diceOpen||!!pending} onClick={()=>{setDemo(old=>applyRolledEffect(old,role,ledger,rollId,detail.id,damageType));setHover(null);}}>Confirmar {chosenRoll?.purpose==='healing'?'cura':'dano'} em {detail.name}</button>
             <p className="cb-hint">O mestre confirma após fechar os dados. Cada resultado só pode ser utilizado uma vez, inclusive após desfazer.</p></div>
           </section>}
           <section className="cb-section"><div className="cb-section-title"><h3>Condições</h3><span>{detail.conditions.length}</span></div>
@@ -136,8 +147,8 @@ export function CombatPanel(){
         {sheetError&&<p role="alert">{sheetError}</p>}
       </dialog>}
       {diceOpen&&<dialog ref={diceDialog} className="cb-dice-panel gd-shell" aria-label="Dados do combate" onCancel={ev=>{ev.preventDefault();closeDice();}}>
-        <div className="cb-dice-header"><div><h2>Dados da mesa</h2><p>Resultados de dano ou cura ficam disponíveis para confirmação do mestre.</p></div><button className="cb-secondary" onClick={closeDice}>{lockedCheck?"Voltar à ficha":"Voltar ao combate"}</button></div>
-        <DiceTray key={profile.id+'-'+diceKey} actorId={profile.id} actorName={profile.name} mode={prefs[profile.id]} onMode={mode=>{const next={...prefs,[profile.id]:mode};setPrefs(next);setPrefsError(!savePreferences(storage(),next));}} onRoll={onRoll} history={rolls} actorNameFor={id=>ACTORS.find(a=>a.id===id)?.name??id} initialPurpose={dicePurpose} lockedContext={lockedCheck} initialExpression={dicePurpose==='damage'?'2d6':dicePurpose==='healing'?'1d8+2':'1d20+3'}/>
+        <div className="cb-dice-header"><div><h2>Dados da mesa</h2><p>Resultados de dano ou cura ficam disponíveis para confirmação do mestre.</p></div><button className="cb-secondary" onClick={closeDice}>{lockedCheck&&!actionRollOpen?"Voltar à ficha":"Voltar ao combate"}</button></div>
+        <DiceTray key={profile.id+'-'+diceKey} actorId={profile.id} actorName={profile.name} mode={prefs[profile.id]} onMode={mode=>{const next={...prefs,[profile.id]:mode};setPrefs(next);setPrefsError(!savePreferences(storage(),next));}} onRoll={onRoll} history={rolls} actorNameFor={id=>ACTORS.find(a=>a.id===id)?.name??id} initialPurpose={dicePurpose} lockedContext={lockedCheck} singleUse={actionRollOpen} initialExpression={dicePurpose==='damage'?'2d6':dicePurpose==='healing'?'1d8+2':'1d20+3'}/>
         {prefsError&&<p role="alert">Não foi possível salvar a preferência de dados neste navegador.</p>}
       </dialog>}
       {error&&<div className="cb-error" role="alert">{error}<button onClick={()=>setDemo(old=>({...old,error:null}))} aria-label="Fechar aviso">×</button></div>}

@@ -90,6 +90,33 @@ try{
   assert.equal(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth),true,'mobile sheet horizontal overflow');
   await sheet.getByRole('button',{name:'Voltar ao combate'}).click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'mobile horizontal overflow');
+  // Isolated deterministic critical attack, with action cost and GM confirmation.
+  await page.addInitScript(()=>Object.defineProperty(crypto,'getRandomValues',{value:arr=>{arr.fill(19);return arr;},configurable:true}));
+  await page.setViewportSize({width:1366,height:900});
+  await page.reload();
+  await page.getByRole('button',{name:'Jogador',exact:true}).click();
+  await page.getByRole('button',{name:'Selecionar Sentinela'}).click();
+  await page.getByRole('button',{name:'Preparar ação'}).click();
+  await page.getByRole('button',{name:'Rolar ataque',exact:true}).click();
+  assert.equal(await dialog.locator('#gd-expression').inputValue(),'1d20+5');
+  await dialog.getByRole('button',{name:'Instantânea Resultado direto'}).click();
+  await dialog.getByRole('button',{name:'Rolar agora',exact:true}).click();
+  await dialog.locator('.gd-total b').waitFor();
+  assert.equal(await dialog.locator('.gd-total b').innerText(),'25');
+  assert.equal(await dialog.getByRole('button',{name:'Etapa concluída'}).isDisabled(),true);
+  await dialog.getByRole('button',{name:'Voltar ao combate'}).click();
+  assert.equal(await page.getByRole('status').filter({hasText:'Acerto crítico'}).count(),1);
+  await page.getByRole('button',{name:'Rolar dano',exact:true}).click();
+  assert.equal(await dialog.locator('#gd-expression').inputValue(),'2d8+3');
+  await dialog.getByRole('button',{name:'Rolar agora',exact:true}).click();
+  await dialog.locator('.gd-total b').waitFor();
+  assert.equal(await dialog.locator('.gd-total b').innerText(),'11');
+  await dialog.getByRole('button',{name:'Voltar ao combate'}).click();
+  assert.equal(await page.getByText('Aguardando confirmação do mestre.').count(),1);
+  await page.getByRole('button',{name:'Mestre',exact:true}).click();
+  await page.getByRole('button',{name:'Confirmar dano da ação (11)'}).click();
+  assert.match(await page.getByRole('log').innerText(),/11 → 11 de dano/);
+  assert.equal(await page.getByRole('combobox',{name:'Rolagem para aplicar'}).locator('option').count(),1);
   assert.deepEqual(errors,[]);
   console.log('Combat panel smoke OK');
 }finally{await browser.close();}

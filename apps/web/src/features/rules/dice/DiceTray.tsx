@@ -10,7 +10,7 @@ export type DiceTrayProps={
  onRoll:(request:RollRequest)=>RollReceipt|Promise<RollReceipt>;history:readonly RollRecord[];
  actorNameFor:(id:string)=>string;
  // A calling feature can provide initial context without having its own roller.
- initialExpression?:string;initialPurpose?:Purpose;lockedContext?:{expression:string;purpose:Purpose;label:string};
+ initialExpression?:string;initialPurpose?:Purpose;lockedContext?:{expression:string;purpose:Purpose;label:string};singleUse?:boolean;
 };
 
 function errorLabel(e:unknown):string{
@@ -31,10 +31,10 @@ function DiceDetail({record}:{record:RollRecord}){
    {!!record.result.modifier&&<div className="gd-detail-term"><span>Modificador</span><strong>{sign(record.result.modifier)}</strong></div>}
  </div>;
 }
-export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorNameFor,initialExpression='1d20+3',initialPurpose='free',lockedContext}:DiceTrayProps){
+export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorNameFor,initialExpression='1d20+3',initialPurpose='free',lockedContext,singleUse=false}:DiceTrayProps){
  const [expression,setExpression]=useState(lockedContext?.expression??initialExpression),[purpose,setPurpose]=useState<Purpose>(lockedContext?.purpose??initialPurpose),[visibility,setVisibility]=useState<Visibility>('public'),[advantage,setAdvantage]=useState<Advantage>('normal'),[status,setStatus]=useState<'ready'|'sending'|'rolling'|'complete'>('ready');
  const [latest,setLatest]=useState<RollReceipt|null>(null),[error,setError]=useState(''),[drag,setDrag]=useState({x:0,y:0}),[selected,setSelected]=useState<RollRecord|null>(null);
- const [moving,setMoving]=useState(false);
+ const [moving,setMoving]=useState(false),[used,setUsed]=useState(false);
  const start=useRef<{x:number;y:number}|null>(null),busy=useRef(false),timer=useRef<number|undefined>(undefined),mounted=useRef(true);
  const reduceMotion=useMemo(()=>typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches,[]);
  const parsed=useMemo(()=>{try{return {plan:parseExpression(expression,advantage),error:''};}catch(e){return {plan:undefined,error:errorLabel(e)};}},[expression,advantage]);
@@ -42,12 +42,12 @@ export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorName
  const isBusy=status==='sending'||status==='rolling';
  const complete=()=>{clearTimeout(timer.current);busy.current=false;setStatus('complete');};
  const launch=async()=>{
-   if(busy.current||!parsed.plan)return;
+   if(busy.current||used||!parsed.plan)return;
    busy.current=true;setError('');setSelected(null);setStatus('sending');setLatest(null);setDrag({x:0,y:0});
    try{
      const receipt=await onRoll({id:id(),actorId,expression,advantage,purpose,visibility});
      if(!mounted.current)return;
-     setLatest(receipt);
+     setLatest(receipt);if(singleUse)setUsed(true);
      if(mode==='virtual'&&!reduceMotion){
        setStatus('rolling');timer.current=window.setTimeout(complete,1000);
      }else complete();
@@ -56,7 +56,7 @@ export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorName
  const edit=()=>{setStatus('ready');setLatest(null);setSelected(null);setError('');};
  const pickDie=(s:Sides)=>{setExpression('1d'+s);setAdvantage('normal');edit();};
  const begin=(ev:PointerEvent<HTMLButtonElement>)=>{
-   if(isBusy||mode!=='virtual'||ev.button!==0||!ev.isPrimary)return;
+   if(isBusy||used||mode!=='virtual'||ev.button!==0||!ev.isPrimary)return;
    start.current={x:ev.clientX,y:ev.clientY};setMoving(true);ev.currentTarget.setPointerCapture(ev.pointerId);
  };
  const move=(ev:PointerEvent<HTMLButtonElement>)=>{
@@ -74,7 +74,7 @@ export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorName
  return <div className="gd-grid">
    <section className="gd-panel gd-config">
      <div className="gd-panel-head"><h2>Configurar rolagem</h2></div>
-     <fieldset disabled={isBusy}><legend>{lockedContext?lockedContext.label:"Escolha o dado"}</legend><div className="gd-dice-pick">{SIDES.map(s=><button type="button" key={s} disabled={!!lockedContext} onClick={()=>pickDie(s)} className={expression.trim().toLowerCase()==='1d'+s?'active':''}>d{s}</button>)}</div>
+     <fieldset disabled={isBusy||used}><legend>{lockedContext?lockedContext.label:"Escolha o dado"}</legend><div className="gd-dice-pick">{SIDES.map(s=><button type="button" key={s} disabled={!!lockedContext} onClick={()=>pickDie(s)} className={expression.trim().toLowerCase()==='1d'+s?'active':''}>d{s}</button>)}</div>
      <label htmlFor="gd-expression">Expressão</label><input id="gd-expression" readOnly={!!lockedContext} className="gd-expression" aria-invalid={!parsed.plan} value={expression} maxLength={120} placeholder="2d6+3" onChange={ev=>{setExpression(ev.target.value);edit();}}/>
      <p className={parsed.error?'gd-validation invalid':'gd-validation'}>{parsed.error||parsed.plan?.canonical||'Ex.: 2d6+3'}</p>
      <label>Contexto<select aria-label="Contexto" disabled={!!lockedContext} value={purpose} onChange={ev=>{setPurpose(ev.target.value as Purpose);edit();}}>{PURPOSES.map(p=><option value={p} key={p}>{PURPOSE_LABELS[p]}</option>)}</select></label>
@@ -84,7 +84,7 @@ export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorName
      <label>Preferência de {actorName}</label>
      <div className="gd-modes"><button type="button" aria-pressed={mode==='instant'} onClick={()=>{onMode('instant');edit();}}><strong>Instantânea</strong><span>Resultado direto</span></button><button type="button" aria-pressed={mode==='virtual'} onClick={()=>{onMode('virtual');edit();}}><strong>Dado virtual</strong><span>Lançamento animado</span></button></div>
      </fieldset>
-     <button className="gd-primary" disabled={isBusy||!parsed.plan} onClick={()=>void launch()}>{isBusy?'Lançando…':mode==='instant'?'Rolar agora':'Lançar dados'}</button>
+     <button className="gd-primary" disabled={isBusy||used||!parsed.plan} onClick={()=>void launch()}>{used&&!isBusy?'Etapa concluída':isBusy?'Lançando…':mode==='instant'?'Rolar agora':'Lançar dados'}</button>
      {error&&<p role="alert" className="gd-validation invalid">{error}</p>}
    </section>
    <section className="gd-panel gd-stage">
@@ -92,7 +92,7 @@ export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorName
      <div className={'gd-felt '+(moving?'dragging':'')}>
        <div className="gd-felt-inset"/>
        <div className="gd-felt-label">{parsed.plan?.canonical??'Expressão inválida'}</div>
-       <button className="gd-throw" aria-label="Lançar dados no tabuleiro" disabled={isBusy||!parsed.plan} onClick={ev=>{if(mode==='instant'||ev.detail===0)void launch();}} onPointerDown={begin} onPointerMove={move} onPointerUp={release} onPointerCancel={end}>
+       <button className="gd-throw" aria-label="Lançar dados no tabuleiro" disabled={isBusy||used||!parsed.plan} onClick={ev=>{if(mode==='instant'||ev.detail===0)void launch();}} onPointerDown={begin} onPointerMove={move} onPointerUp={release} onPointerCancel={end}>
          <div className="gd-dice-area">{visibleDice.map((die,i)=><Die key={i} die={die} index={i} rolling={status==='rolling'} drag={drag}/>)}{displayed.length>6&&<span className="gd-more">+{displayed.length-6}</span>}</div>
        </button>
        <div className="gd-felt-caption">{status==='rolling'?'Dados em movimento…':mode==='virtual'?'Arraste e solte ou clique para lançar.':'Clique para rolar imediatamente.'}</div>
