@@ -18,7 +18,7 @@ function demo(ctx:CanvasRenderingContext2D){
     ctx.fillStyle="#d49b52";ctx.fillRect(x!*32+13,y!*32+7,6,11);ctx.fillStyle="#ffe1a0";ctx.fillRect(x!*32+15,y!*32+5,3,7);
   }
 }
-export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean){
+export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean,brushSize=1,polygon:readonly Cell[]=[],clear=false,opacity=.35){
   const ctx=canvas.getContext("2d");if(!ctx)return;
   const {width,height}=doc.image;
   if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
@@ -32,9 +32,9 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
     for(let y=0;y<grid.height;y++)for(let x=0;x<grid.width;x++){
       const mask=grid.cells[y*grid.width+x]!,move=showMovement&&(mask&1)!==0,sight=showSight&&(mask&2)!==0;
       if(!move&&!sight)continue;
-      ctx.fillStyle=move&&sight?"rgba(217,134,87,.47)":move?"rgba(224,108,92,.40)":"rgba(114,172,217,.44)";
+      ctx.fillStyle=move&&sight?`rgba(217,134,87,${opacity})`:move?`rgba(224,108,92,${opacity})`:`rgba(114,172,217,${opacity})`;
       ctx.fillRect(ox+x*s,oy+y*s,s,s);
-      ctx.strokeStyle=move&&sight?"#e2a16a":move?"#e08878":"#83bade";ctx.lineWidth=Math.max(1,s/22);ctx.strokeRect(ox+x*s+1,oy+y*s+1,s-2,s-2);
+      ctx.strokeStyle=move&&sight?"#e2a16a":move?"#e08878":"#83bade";ctx.globalAlpha=Math.min(1,opacity*1.9);ctx.lineWidth=Math.max(1,s/22);ctx.strokeRect(ox+x*s+1,oy+y*s+1,s-2,s-2);ctx.globalAlpha=1;
     }
   }
   if(showGrid){
@@ -57,5 +57,22 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
     ctx.fillStyle="#8ec7a1";ctx.fillRect(p.x-s*.24,p.y,s*.48,s*.25);
     ctx.strokeStyle="#fae2a3";ctx.lineWidth=Math.max(1,s*.05);ctx.strokeRect(p.x-s*.43,p.y-s*.43,s*.86,s*.86);
   }
-  if(hover&&!testing){ctx.strokeStyle="#ffe3a3";ctx.lineWidth=Math.max(1,s*.07);ctx.strokeRect(ox+hover.x*s+1,oy+hover.y*s+1,s-2,s-2);}
+  if(hover&&!testing){
+    const radius=(brushSize-1)/2,x1=Math.max(0,hover.x-radius),y1=Math.max(0,hover.y-radius),x2=Math.min(grid.width-1,hover.x+radius),y2=Math.min(grid.height-1,hover.y+radius);
+    ctx.strokeStyle=clear?"#bce7a9":"#ffe3a3";ctx.lineWidth=Math.max(1,s*.07);
+    ctx.strokeRect(ox+x1*s+1,oy+y1*s+1,(x2-x1+1)*s-2,(y2-y1+1)*s-2);
+  }
+  if(polygon.length&&!testing){
+    const first=cellCenter(doc,polygon[0]!);
+    ctx.beginPath();ctx.moveTo(first.x,first.y);
+    for(const vertex of polygon.slice(1)){const p=cellCenter(doc,vertex);ctx.lineTo(p.x,p.y);}
+    if(hover){const p=cellCenter(doc,hover);ctx.lineTo(p.x,p.y);}
+    ctx.strokeStyle=clear?"#bce7a9":"#ffe3a3";ctx.lineWidth=Math.max(2,s*.09);ctx.stroke();
+    if(polygon.length>=3){
+      ctx.beginPath();ctx.moveTo(first.x,first.y);for(const vertex of polygon.slice(1)){const p=cellCenter(doc,vertex);ctx.lineTo(p.x,p.y);}ctx.closePath();
+      ctx.fillStyle=clear?"rgba(130,210,135,.23)":"rgba(230,150,90,.25)";ctx.fill();
+      ctx.setLineDash([s*.2,s*.16]);ctx.stroke();ctx.setLineDash([]);
+    }
+    for(const [i,vertex] of polygon.entries()){const p=cellCenter(doc,vertex);ctx.fillStyle=i===0?"#fff1b4":"#ddebd5";ctx.beginPath();ctx.arc(p.x,p.y,s*(i===0?.19:.12),0,Math.PI*2);ctx.fill();}
+  }
 }

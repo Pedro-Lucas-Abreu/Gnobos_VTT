@@ -87,3 +87,30 @@ Use **Alinhar com o mouse** para mapas com grade desenhada. Clique num cruzament
 Teste: com a versão local de preview em execução, `CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/maps/uvtt-test.mjs`. Para preview estático, `MAP_PREVIEW_URL` pode apontar para preview.html servido por HTTP. Fixture original com origem não-zero, raster, parede, verificação de colisão, rejeição de arquivo inválido, export, alinhamento, undo e restore.
 
 [Formato UVTT documentado por Arkenforge](https://arkenforge.com/universal-vtt-files/), [Foundry](https://foundryvtt.com/packages/dd-import/) e [Roll20](https://help.roll20.net/hc/en-us/articles/360039243994-Sizing-and-Aligning-Maps) como referências de fluxos. Sem copiar código ou interface desses produtos.
+
+## MAP-05 — máscara rápida de terreno e benchmark Atlas
+
+O fluxo prioriza marcar a área que se pode explorar, em vez de redesenhar todos os contornos.
+
+1. Importe imagem ou UVTT. Se necessário, alinhe a grade **antes** de marcar piso.
+2. Escolha a camada: parede completa (movimento + visão), movimento ou visão.
+3. Clique **Bloquear tudo e escavar** e confirme. Apenas a camada escolhida é preenchida; o editor já seleciona Retângulo + Liberar.
+4. Arraste para liberar quartos e corredores. Pincel e Borracha têm espessura de 1, 3, 5 ou 7 células; o traço interpola posições e recorta nas bordas.
+5. Para contorno irregular, escolha **Polígono**, clique nos centros dos quadrados, feche no ponto inicial ou use Aplicar polígono. Há prévia, remoção do último vértice e cancelamento. Polígonos degenerados, repetidos ou com auto-interseções são rejeitados sem modificar o mapa. Clique Bloquear para repor obstáculos.
+6. Ajuste opacidade das colisões para ver o raster; navegue com **Mover mapa** (ou botão central) e roda do mouse, com ponto de zoom sob o cursor. Enquadrar retorna à visão geral. Nenhuma tecla obrigatória.
+7. Teste o caminho com o avatar, corrija e salve. Bloquear/liberar/inverter toda a camada e cada forma/traço completo são um único undo. Entrada é realocada para primeira célula livre quando bloqueada; volta integralmente ao documentar histórico por undo. Se não houver nenhuma célula livre, a entrada fica nula.
+
+O documento mantém a versão 1, a imagem original e máscaras de célula independentes. Não há mudança no contrato de publicação; CORE apenas precisa incorporar este PR. A UI continua como editor local/rastreamento de rascunho; fog, portas dinâmicas e paredes por aresta são tarefas futuras. O limite de 64 vértices por polígono evita custo excessivo.
+
+### Benchmark funcional (24/12/2026)
+- [Atlas: paredes e portas](https://atlas-vtt.dev/docs/guides/walls-and-doors): o modo de preparação por recorte de pisos, formas retangulares/irregulares, alternância e histórico inspira o novo fluxo. Gnobos pinta células livres/bloqueadas em vez de gerar segmentos vetoriais.
+- [Atlas: importar mapa](https://atlas-vtt.dev/docs/guides/map-files) e [alinhar cena](https://atlas-vtt.dev/docs/start/scene-from-map): UX com importação de metadados e alinhamento visual. Gnobos já permite UVTT e dois pontos na imagem; detecção automática de tamanho/origem da grade é próximo experimento, com confirmação antes de alterar a máscara.
+- [Atlas: licença](https://github.com/atlas-vtt/atlas-vtt/blob/main/README.md): o projeto declara AGPL-3.0-only; não reutilizamos código, assets, identidade visual ou algoritmos particulares do Atlas. Todo o código deste PR é original e preserva o MIT do Gnobos.
+- Próximos benchmarks: polígonos por aresta e portas que atualizam caminho e oclusão; biblioteca de cenas com navegação rápida; autoalinhamento com estimativa/confiança e opção manual. Essas alterações exigem CORE/POI e validação de visibilidade (não publicar dados de segredos a todos).
+
+### Teste do fluxo de área
+Com Vite ativo, execute:
+```sh
+node apps/web/src/features/maps/area-test.mjs
+```
+Verifica camada cheia, escavação, espessura, polígono, desfazer/refazer, cancelamento, inversão de camada, rota contornando bloqueios, zoom/pan sem alterações e opacidade visual. Os três previews anteriores continuam separados.

@@ -1,7 +1,7 @@
-import {useEffect,useRef,useState,type PointerEvent} from "react";
+import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent} from "react";
 import {canWalk,type Cell} from "@gnobos/world/terrain";
 import {createDemoMap,createRasterMap,firstWalkable,MAX_DOCUMENT_CHARS,pixelToCell,realign,restoreMap,serializeMap,type MapDocumentV1,type GridAlignment} from "../../../../../packages/world/src/maps/document.ts";
-import {commit,editCells,history,redo,testPath,undo,type History,type Layer,type Tool} from "../../../../../packages/world/src/maps/editor.ts";
+import {BRUSH_SIZES,MAX_POLYGON_POINTS,commit,editCells,editPolygon,editWholeLayer,history,redo,testPath,undo,type BrushSize,type History,type Layer,type Tool} from "../../../../../packages/world/src/maps/editor.ts";
 import {importUvtt} from "../../../../../packages/world/src/maps/uvtt.ts";
 import {alignmentFromAnchors} from "../../../../../packages/world/src/maps/alignment.ts";
 import {decodeMapImage,importRaster} from "./image.ts";
@@ -10,39 +10,76 @@ import {GeneratorDialog} from "./GeneratorDialog.tsx";
 import "./maps.css";
 
 const TOOLS:{id:Tool;symbol:string;label:string;hint:string}[]=[
- {id:"brush",symbol:"▧",label:"Pincel",hint:"Arraste para bloquear células."},
+ {id:"brush",symbol:"▧",label:"Pincel",hint:"Arraste para pintar a área escolhida."},
  {id:"rectangle",symbol:"▭",label:"Retângulo",hint:"Arraste do primeiro ao último quadrado."},
+ {id:"polygon",symbol:"⬠",label:"Polígono",hint:"Clique nos vértices do contorno. Clique em Aplicar polígono ou no primeiro ponto para fechar."},
  {id:"fill",symbol:"◩",label:"Preencher",hint:"Clique para preencher uma região conectada."},
  {id:"erase",symbol:"◇",label:"Borracha",hint:"Arraste para liberar a camada selecionada."},
  {id:"spawn",symbol:"◎",label:"Entrada",hint:"Clique numa célula livre para colocar a entrada."},
- {id:"test",symbol:"▶",label:"Testar",hint:"Clique em um destino livre para caminhar."}
+ {id:"test",symbol:"▶",label:"Testar",hint:"Clique em um destino livre para caminhar."},
+ {id:"pan",symbol:"✥",label:"Mover mapa",hint:"Arraste o mapa para navegar sem alterar colisões."}
 ];
-type Stroke={base:MapDocumentV1;draft:MapDocumentV1;first:Cell;last:Cell;pointer:number;tool:"brush"|"rectangle"|"erase";layer:Layer;clear:boolean};
+type Stroke={base:MapDocumentV1;draft:MapDocumentV1;first:Cell;last:Cell;pointer:number;tool:"brush"|"rectangle"|"erase";layer:Layer;clear:boolean;size:BrushSize};
 export type MapEditorProps={initialDocument?:MapDocumentV1;onDocumentChange?:(doc:MapDocumentV1)=>void};
 export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
  const [state,setState]=useState<History>(()=>history(initialDocument??createDemoMap()));
  const [draft,setDraft]=useState<MapDocumentV1|null>(null),doc=draft??state.present;
  const [tool,setTool]=useState<Tool>("brush"),[layer,setLayer]=useState<Layer>(3),[clear,setClear]=useState(false);
+ const [brushSize,setBrushSize]=useState<BrushSize>(1),[vertices,setVertices]=useState<Cell[]>([]);
+ const [maskOpacity,setMaskOpacity]=useState(.35);
  const [showGrid,setShowGrid]=useState(true),[showMovement,setShowMovement]=useState(true),[showSight,setShowSight]=useState(true);
  const [zoom,setZoom]=useState(1),[hover,setHover]=useState<Cell|null>(null),[status,setStatus]=useState("Selecione uma ferramenta e edite a grade.");
  const [calibrating,setCalibrating]=useState(false),[anchor,setAnchor]=useState<{x:number;y:number}|null>(null);
  const [alignment,setAlignment]=useState<GridAlignment>(doc.alignment),[avatar,setAvatar]=useState<Cell|null>(doc.spawn),[path,setPath]=useState<Cell[]>([]);
  const [bitmap,setBitmap]=useState<HTMLImageElement|null>(null),[busy,setBusy]=useState(false),[showGenerator,setShowGenerator]=useState(false);
  const canvas=useRef<HTMLCanvasElement>(null),viewport=useRef<HTMLDivElement>(null),imageInput=useRef<HTMLInputElement>(null),jsonInput=useRef<HTMLInputElement>(null),uvttInput=useRef<HTMLInputElement>(null);
+ const pan=useRef<{pointer:number;x:number;y:number;left:number;top:number}|null>(null);
+ const zoomAnchor=useRef<{x:number;y:number;u:number;v:number}|null>(null),zoomValue=useRef(zoom);
+ zoomValue.current=zoom;
  const stroke=useRef<Stroke|null>(null),actual=useRef(state),position=useRef(avatar),route=useRef<Cell[]>([]),saved=useRef(state.present);
  actual.current=state;position.current=avatar;
  const stopRoute=()=>{route.current=[];setPath([]);};
  function apply(next:MapDocumentV1){setState(old=>commit(old,next));}
- function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return false;stroke.current=null;setDraft(null);setCalibrating(false);setAnchor(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");return true;}
- function chooseTool(next:Tool){if(stroke.current)return;setCalibrating(false);setAnchor(null);setTool(next);stopRoute();setStatus(TOOLS.find(t=>t.id===next)!.hint);if(next==="test"){setAvatar(doc.spawn??firstWalkable(doc.grid));position.current=doc.spawn??firstWalkable(doc.grid);}}
- function fit(){if(viewport.current)setZoom(Math.max(.1,Math.min(1,(viewport.current.clientWidth-40)/doc.image.width,(viewport.current.clientHeight-40)/doc.image.height)));}
+ function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return false;stroke.current=null;setDraft(null);setVertices([]);setCalibrating(false);setAnchor(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");return true;}
+ function chooseTool(next:Tool){if(stroke.current||pan.current)return;setVertices([]);setCalibrating(false);setAnchor(null);setTool(next);stopRoute();setStatus(TOOLS.find(t=>t.id===next)!.hint);if(next==="test"){setAvatar(doc.spawn??firstWalkable(doc.grid));position.current=doc.spawn??firstWalkable(doc.grid);}}
+ function fit(){if(viewport.current){zoomAnchor.current=null;setZoom(Math.max(.1,Math.min(1,(viewport.current.clientWidth-40)/doc.image.width,(viewport.current.clientHeight-40)/doc.image.height)));viewport.current.scrollLeft=0;viewport.current.scrollTop=0;}}
+ function zoomAt(factor:number,x?:number,y?:number){
+   if(stroke.current||pan.current)return;
+   const el=canvas.current,view=viewport.current;if(!el||!view)return;
+   const r=el.getBoundingClientRect(),vr=view.getBoundingClientRect(),px=x??(vr.left+vr.width/2),py=y??(vr.top+vr.height/2);
+   const next=Math.max(.1,Math.min(4,zoomValue.current*factor));
+   if(next===zoomValue.current)return;
+   zoomAnchor.current={x:px,y:py,u:(px-r.left)/r.width,v:(py-r.top)/r.height};zoomValue.current=next;setZoom(next);
+ }
+ useLayoutEffect(()=>{
+   const anchor=zoomAnchor.current,el=canvas.current,view=viewport.current;
+   if(!anchor||!el||!view)return;
+   const r=el.getBoundingClientRect();view.scrollLeft+=r.left+r.width*anchor.u-anchor.x;view.scrollTop+=r.top+r.height*anchor.v-anchor.y;zoomAnchor.current=null;
+ },[zoom]);
+ useEffect(()=>{
+   const view=viewport.current;if(!view)return;
+   function wheel(e:WheelEvent){if(e.deltaY===0)return;e.preventDefault();zoomAt(e.deltaY<0?1.18:1/1.18,e.clientX,e.clientY);}
+   view.addEventListener("wheel",wheel,{passive:false});return()=>view.removeEventListener("wheel",wheel);
+ },[]);
+ function applyPolygon(){
+   try{apply(editPolygon(actual.current.present,layer,vertices,clear));setVertices([]);setStatus(clear?"Área jogável liberada.":"Área bloqueada.");}
+   catch(e){setStatus((e as Error).message);}
+ }
+ function editAll(mode:"block"|"clear"|"invert"){
+   if(stroke.current||busy||calibrating)return;
+   const label=mode==="block"?"Bloquear":mode==="clear"?"Liberar":"Inverter";
+   if(!window.confirm(label+" toda a camada selecionada? Você pode desfazer."))return;
+   setVertices([]);stopRoute();apply(editWholeLayer(actual.current.present,layer,mode));
+   if(mode==="block"){setClear(true);setTool("rectangle");setStatus("Camada bloqueada. Arraste para liberar salas e corredores.");}
+   else setStatus(mode==="invert"?"Camada invertida.":"Camada liberada.");
+ }
  useEffect(()=>{setAlignment(state.present.alignment);stopRoute();setAvatar(state.present.spawn??firstWalkable(state.present.grid));onDocumentChange?.(state.present);},[state.present]);
  useEffect(()=>{let cancelled=false;setBitmap(null);if(doc.image.kind==="raster")decodeMapImage(doc.image.dataUrl).then(img=>{if(!cancelled){if(img.naturalWidth!==doc.image.width||img.naturalHeight!==doc.image.height)setStatus("Dimensões da imagem incompatíveis.");else setBitmap(img);}}).catch(()=>{if(!cancelled)setStatus("Imagem inválida.");});return()=>{cancelled=true;};},[doc.image]);
  useEffect(()=>{fit();},[doc.image.width,doc.image.height]);
  useEffect(()=>{if(canvas.current){
-   drawMap(canvas.current,doc,bitmap,showGrid&&!calibrating,showMovement&&!calibrating,showSight&&!calibrating,calibrating?null:avatar,path,calibrating?null:hover,tool==="test"||calibrating);
+   drawMap(canvas.current,doc,bitmap,showGrid&&!calibrating,showMovement&&!calibrating,showSight&&!calibrating,calibrating?null:avatar,path,calibrating?null:hover,tool==="test"||calibrating,tool==="brush"||tool==="erase"?brushSize:1,vertices,clear,maskOpacity);
    if(calibrating&&anchor){const ctx=canvas.current.getContext("2d")!;ctx.strokeStyle="#ffce76";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(anchor.x-10,anchor.y);ctx.lineTo(anchor.x+10,anchor.y);ctx.moveTo(anchor.x,anchor.y-10);ctx.lineTo(anchor.x,anchor.y+10);ctx.stroke();}
- }},[doc,bitmap,showGrid,showMovement,showSight,avatar,path,hover,tool,calibrating,anchor]);
+ }},[doc,bitmap,showGrid,showMovement,showSight,avatar,path,hover,tool,calibrating,anchor,brushSize,vertices,clear,maskOpacity]);
  useEffect(()=>{if(tool!=="test")return;const timer=window.setInterval(()=>{
    const next=route.current.shift();if(!next)return;position.current=next;setAvatar(next);setPath([...route.current]);if(!route.current.length)setStatus("Destino alcançado.");
  },105);return()=>clearInterval(timer);},[tool]);
@@ -58,7 +95,19 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
   }catch(e){setStatus((e as Error).message);}
  }
  function down(e:PointerEvent<HTMLCanvasElement>){
-  if(e.button!==0||busy)return;if(calibrating){calibrate(e);return;}const cell=point(e);if(!cell)return;
+  if(busy||stroke.current||pan.current)return;
+  if((tool==="pan"&&e.button===0)||e.button===1){
+   const v=viewport.current;if(!v)return;
+   e.preventDefault();pan.current={pointer:e.pointerId,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};e.currentTarget.setPointerCapture(e.pointerId);return;
+  }
+  if(e.button!==0)return;if(calibrating){calibrate(e);return;}const cell=point(e);if(!cell)return;
+  if(tool==="polygon"){
+   if(vertices.length>=3&&cell.x===vertices[0]?.x&&cell.y===vertices[0]?.y){applyPolygon();return;}
+   if(vertices.some(p=>p.x===cell.x&&p.y===cell.y)){setStatus("Escolha outro ponto ou feche no primeiro vértice.");return;}
+   if(vertices.length>=MAX_POLYGON_POINTS){setStatus("Limite de 64 pontos. Aplique ou cancele o contorno.");return;}
+   setVertices(old=>[...old,cell]);setStatus("Vértice "+(vertices.length+1)+". Continue ou aplique o polígono.");return;
+  }
+  if(tool==="pan")return;
   if(tool==="test"){
    const from=position.current;if(!from){setStatus("Defina uma entrada em uma célula livre.");return;}
    const next=testPath(doc,from,cell);if(!next){stopRoute();setStatus("Destino bloqueado ou inacessível.");return;}
@@ -67,22 +116,25 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
   if(tool==="spawn"){if(!canWalk(doc.grid,cell)){setStatus("A entrada precisa estar numa célula livre.");return;}apply({...doc,spawn:cell});setStatus("Entrada definida.");return;}
   if(tool==="fill"){apply(editCells(doc,tool,layer,cell,cell,clear));setStatus(clear?"Região liberada.":"Região preenchida.");return;}
   const base=actual.current.present;
-  const next=editCells(base,tool,layer,cell,cell,clear);
-  stroke.current={base,draft:next,first:cell,last:cell,pointer:e.pointerId,tool,layer,clear};setDraft(next);e.currentTarget.setPointerCapture(e.pointerId);
+  const next=editCells(base,tool,layer,cell,cell,clear,brushSize);
+  stroke.current={base,draft:next,first:cell,last:cell,pointer:e.pointerId,tool,layer,clear,size:brushSize};setDraft(next);e.currentTarget.setPointerCapture(e.pointerId);
  }
  function move(e:PointerEvent<HTMLCanvasElement>){
+  const p=pan.current;
+  if(p&&p.pointer===e.pointerId){const v=viewport.current;if(v){v.scrollLeft=p.left-(e.clientX-p.x);v.scrollTop=p.top-(e.clientY-p.y);}return;}
   const cell=point(e);setHover(cell??null);const active=stroke.current;if(!active||!cell||active.pointer!==e.pointerId)return;
   if(cell.x===active.last.x&&cell.y===active.last.y)return;
-  active.draft=active.tool==="rectangle"?editCells(active.base,active.tool,active.layer,active.first,cell,active.clear):editCells(active.draft,active.tool,active.layer,active.last,cell,active.clear);
+  active.draft=active.tool==="rectangle"?editCells(active.base,active.tool,active.layer,active.first,cell,active.clear):editCells(active.draft,active.tool,active.layer,active.last,cell,active.clear,active.size);
   active.last=cell;setDraft(active.draft);
  }
  function finish(e:PointerEvent<HTMLCanvasElement>,cancel=false){
+  if(pan.current?.pointer===e.pointerId){pan.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);return;}
   const active=stroke.current;if(!active||active.pointer!==e.pointerId)return;
   stroke.current=null;setDraft(null);if(!cancel){apply(active.draft);setStatus("Colisão atualizada.");}
   if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
  }
  function applyAlignment(){
-  try{const next=realign(state.present,alignment);if(next!==state.present){apply(next);setStatus("Grade realinhada. As colisões foram reiniciadas; use Desfazer para recuperar.");}else setStatus("A grade já está alinhada.");}
+  try{setVertices([]);const next=realign(state.present,alignment);if(next!==state.present){apply(next);setStatus("Grade realinhada. As colisões foram reiniciadas; use Desfazer para recuperar.");}else setStatus("A grade já está alinhada.");}
   catch(e){setStatus((e as Error).message);}
  }
  async function loadImage(file:File|undefined){
@@ -123,14 +175,18 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
     <h2>Ferramentas</h2>
     <div className="map-tools">{TOOLS.map(t=><button key={t.id} data-testid={`tool-${t.id}`} aria-pressed={tool===t.id} onClick={()=>chooseTool(t.id)} title={t.hint}><span>{t.symbol}</span>{t.label}</button>)}</div>
     <div className="map-rule"/><h3>Camada de edição</h3>
-    <div className="map-layers">{([{id:3,name:"Parede completa",cls:"both"},{id:1,name:"Movimento",cls:"movement"},{id:2,name:"Visão",cls:"sight"}] as const).map(l=><button key={l.id} data-testid={`layer-${l.id}`} aria-pressed={layer===l.id} onClick={()=>setLayer(l.id)}><i className={l.cls}/>{l.name}</button>)}</div>
-    <label className="map-check"><input type="checkbox" checked={clear} onChange={e=>setClear(e.target.checked)}/> Remover bloqueio</label>
-    <div className="map-rule"/><div className="map-history"><button disabled={!state.past.length||!!draft} onClick={()=>setState(undo)} title="Desfazer">↶ Desfazer</button><button disabled={!state.future.length||!!draft} onClick={()=>setState(redo)} title="Refazer">↷ Refazer</button></div>
+    <div className="map-layers">{([{id:3,name:"Parede completa",cls:"both"},{id:1,name:"Movimento",cls:"movement"},{id:2,name:"Visão",cls:"sight"}] as const).map(l=><button key={l.id} data-testid={`layer-${l.id}`} aria-pressed={layer===l.id} disabled={!!draft||vertices.length>0} onClick={()=>setLayer(l.id)}><i className={l.cls}/>{l.name}</button>)}</div>
+    <div className="map-edit-modes" role="group" aria-label="Operação da máscara"><button aria-pressed={!clear} disabled={!!draft||vertices.length>0} onClick={()=>setClear(false)}>Bloquear</button><button aria-pressed={clear} disabled={!!draft||vertices.length>0} onClick={()=>setClear(true)}>Liberar</button></div>
+    {(tool==="brush"||tool==="erase")&&<label>Espessura do pincel<select aria-label="Espessura do pincel" value={brushSize} disabled={!!draft} onChange={e=>setBrushSize(Number(e.target.value) as BrushSize)}>{BRUSH_SIZES.map(size=><option key={size} value={size}>{size} × {size} células</option>)}</select></label>}
+    {tool==="polygon"&&<div className="map-polygon"><small>{vertices.length} vértices</small><button className="map-primary" disabled={vertices.length<3} onClick={applyPolygon}>Aplicar polígono</button><button disabled={!vertices.length} onClick={()=>setVertices(p=>p.slice(0,-1))}>Remover último ponto</button><button disabled={!vertices.length} onClick={()=>{setVertices([]);setStatus("Contorno cancelado.");}}>Cancelar contorno</button></div>}
+    <div className="map-rule"/><h3>Preparar região</h3><button className="map-primary" disabled={!!draft||busy||calibrating} onClick={()=>editAll("block")}>Bloquear tudo e escavar</button>
+    <div className="map-edit-modes"><button disabled={!!draft||busy||calibrating} onClick={()=>editAll("clear")}>Liberar tudo</button><button disabled={!!draft||busy||calibrating} onClick={()=>editAll("invert")}>Inverter</button></div><p className="map-help">A operação afeta apenas a camada selecionada.</p>
+    <div className="map-rule"/><div className="map-history"><button disabled={!state.past.length||!!draft} onClick={()=>{setVertices([]);setState(undo);}} title="Desfazer">↶ Desfazer</button><button disabled={!state.future.length||!!draft} onClick={()=>{setVertices([]);setState(redo);}} title="Refazer">↷ Refazer</button></div>
     <p className="map-help">{TOOLS.find(t=>t.id===tool)?.hint}</p>
    </aside>
    <section className="map-stage">
-    <div className="map-stage-bar"><div><strong>{doc.title}</strong><small data-testid="map-dimensions">{doc.grid.width} × {doc.grid.height} células · {doc.alignment.cellSize}px</small></div><div className="map-zoom"><button onClick={()=>setZoom(v=>Math.max(.1,v-.1))} aria-label="Diminuir zoom">−</button><span>{Math.round(zoom*100)}%</span><button onClick={()=>setZoom(v=>Math.min(2,v+.1))} aria-label="Aumentar zoom">+</button><button onClick={fit}>Enquadrar</button></div></div>
-    <div className="map-viewport" ref={viewport}><div className="map-canvas-frame" style={{width:doc.image.width*zoom,height:doc.image.height*zoom}}><canvas ref={canvas} data-testid="map-canvas" aria-label="Mapa editável por clique" style={{width:"100%",height:"100%"}} onPointerDown={down} onPointerMove={move} onPointerUp={finish} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)} onPointerLeave={()=>setHover(null)}/></div></div>
+    <div className="map-stage-bar"><div><strong>{doc.title}</strong><small data-testid="map-dimensions">{doc.grid.width} × {doc.grid.height} células · {doc.alignment.cellSize}px</small></div><div className="map-zoom"><button onClick={()=>zoomAt(1/1.18)} aria-label="Diminuir zoom">−</button><span>{Math.round(zoom*100)}%</span><button onClick={()=>zoomAt(1.18)} aria-label="Aumentar zoom">+</button><button onClick={fit}>Enquadrar</button></div></div>
+    <div className="map-viewport" ref={viewport} data-testid="map-viewport"><div className="map-canvas-frame" style={{width:doc.image.width*zoom,height:doc.image.height*zoom}}><canvas ref={canvas} data-testid="map-canvas" aria-label="Mapa editável por clique" style={{width:"100%",height:"100%",cursor:tool==="pan"?"grab":undefined}} onPointerDown={down} onPointerMove={move} onPointerUp={finish} onPointerCancel={e=>finish(e,true)} onLostPointerCapture={e=>finish(e,true)} onPointerLeave={()=>setHover(null)}/></div></div>
     <div className="map-stage-footer"><span>{tool==="test"?"Modo teste de movimento":"Modo edição"} · {hover?`Célula ${hover.x+1}, ${hover.y+1}`:"Clique no mapa"}</span><span data-testid="map-avatar" data-position={avatar?`${avatar.x},${avatar.y}`:""}>{tool==="test"&&avatar?`Aventureiro: ${avatar.x+1}, ${avatar.y+1}`:"Crie e teste suas colisões"}</span></div>
    </section>
    <aside className="map-right">
@@ -139,11 +195,12 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
     <label>Tamanho da célula (px)<input type="number" min={4} max={512} value={alignment.cellSize} onChange={e=>setAlignment({...alignment,cellSize:Number(e.target.value)})}/></label>
     <div className="map-origin"><label>Origem X<input type="number" min={0} value={alignment.originX} onChange={e=>setAlignment({...alignment,originX:Number(e.target.value)})}/></label><label>Origem Y<input type="number" min={0} value={alignment.originY} onChange={e=>setAlignment({...alignment,originY:Number(e.target.value)})}/></label></div>
     <button onClick={applyAlignment} disabled={!!draft||calibrating}>Aplicar grade</button>
-    <button aria-pressed={calibrating} disabled={!!draft||busy} onClick={()=>{setCalibrating(!calibrating);setAnchor(null);stopRoute();setStatus(calibrating?"Alinhamento cancelado.":"Clique em um cruzamento da grade desenhada na imagem.");}}>{calibrating?"Cancelar alinhamento":"Alinhar com o mouse"}</button><p className="map-help">O realinhamento reinicia as colisões. É possível desfazer.</p>
+    <button aria-pressed={calibrating} disabled={!!draft||busy} onClick={()=>{setVertices([]);setCalibrating(!calibrating);setAnchor(null);stopRoute();setStatus(calibrating?"Alinhamento cancelado.":"Clique em um cruzamento da grade desenhada na imagem.");}}>{calibrating?"Cancelar alinhamento":"Alinhar com o mouse"}</button><p className="map-help">O realinhamento reinicia as colisões. É possível desfazer.</p>
     <div className="map-rule"/><h3>Visualização</h3>
     <label className="map-check"><input type="checkbox" checked={showGrid} onChange={e=>setShowGrid(e.target.checked)}/> Mostrar grade</label>
     <label className="map-check"><input type="checkbox" checked={showMovement} onChange={e=>setShowMovement(e.target.checked)}/> Bloqueio de movimento</label>
     <label className="map-check"><input type="checkbox" checked={showSight} onChange={e=>setShowSight(e.target.checked)}/> Bloqueio de visão</label>
+    <label>Opacidade das colisões <span className="map-opacity"><input type="range" min={10} max={80} value={Math.round(maskOpacity*100)} aria-label="Opacidade das colisões" onChange={e=>setMaskOpacity(Number(e.target.value)/100)}/><span aria-hidden="true">{Math.round(maskOpacity*100)}%</span></span></label>
     <div className="map-rule"/><h3>Colisões</h3><div className="map-stat"><i className="movement"/> Movimento <strong data-testid="map-move-count">{moveCount}</strong></div><div className="map-stat"><i className="sight"/> Visão <strong data-testid="map-sight-count">{sightCount}</strong></div>
     <div className="map-rule"/><p className="map-status" role="status">{status}</p>{doc.generation&&<small className="map-generation-info" title={doc.generation.seed}>Semente: {doc.generation.seed}</small>}<small className="map-local">Editor local · sem publicação na mesa</small>
    </aside>
