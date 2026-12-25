@@ -40,3 +40,11 @@
 
 ## Transferência
 - PR #17 e branch acima publicados, confirme head remoto recente e os comentários; não force push. Sessão liberada após publicação final.
+
+
+## RULES-03 #38 — combate, primeiro checkpoint
+- Branch `work/rules/38-combat` sobre PR #17, base `8cca69338bb37b1bb2456e2880ca38fe5b12a963`. Sessão RULES-20261225-COMBAT, LIBERADA após publicação; EM REVISÃO. CORE #19 e dados globais #37 independentes.
+- Domínio `packages/rules/src/combat/encounter.ts`: PV/temporários, mitigação por tipo, cura, Bloodied, iniciativa, turnos, recursos, condições com imunidade/expiração e consumíveis. Sem RNG próprio; custos/efeitos já resolvidos e validados pelo chamador.
+- Ver README do domínio e changelog #38 para fronteiras e critérios. Esta entrega não implementa ficha completa, barras no mapa, dano autoritativo, replay, concentração, salvamentos, regras especiais ou estado de morte. Não é multiplayer.
+- Testes: `node --test packages/rules/test/*.test.ts` 11/11 (6 combate); typecheck e build aprovados (aviso preexistente de chunk); pnpm test raiz 13/13. A suíte raiz ainda não inclui RULES; CORE atualizará runner. Sem E2E de UI nova (não há UI nesta etapa).
+- Próxima sessão: implementar painel local de combate com fixtures, usando esse domínio, exibindo vida/recursos/condições/consumíveis, ajustes GM e logs. Dados #37 têm paths distintos e preferência global, coordenar integração no CORE só depois da revisão. Não repetir motor.
