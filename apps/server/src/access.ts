@@ -3,6 +3,6 @@ import type { TableCommand } from "@gnobos/protocol";
 /** Only an admitted, connected server-side session may act. */
 export function mayExecute(command: TableCommand, sessionId: string, hostId: string | undefined, connected: boolean): boolean {
   if (!connected) return false;
-  const open = ["move", "scene:get", "appearance:set", "sprite:set", "sprite:get", "spell:cast", "poi:get", "poi:interact"];
+  const open = ["move", "scene:get", "appearance:set", "sprite:set", "sprite:get", "spell:cast", "poi:get", "poi:interact", "dice:roll", "dice:get"];
   return open.includes(command.type) || sessionId === hostId;
 }

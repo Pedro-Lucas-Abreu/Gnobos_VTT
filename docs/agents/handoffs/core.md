@@ -79,3 +79,9 @@
 - Revisão por agente separado (sobre 5b1f6c8); os seis achados principais foram corrigidos. As correções não passaram por nova revisão independente.
 - Testes (Node 24): typecheck, `pnpm test` 55/55, build e `pnpm test:e2e --workers=1` 4/4.
 - Pendências: `tests/core-map-uvtt.spec.ts` não adicionado; sem persistência no servidor; porta aberta não muda colisão; `poi:save` sem revisão (edições muito rápidas podem se sobrepor); teste em celular real não feito.
+
+## Dados na mesa — 25/12/2026
+- PR #40 (19a8ce7) incorporado e ligado à sala (`dice:roll`, `dice:get`). Sessão CORE-20261225-DICE LIBERADA após push.
+- Testes (Node 24): typecheck, `pnpm test` 64/64, build e e2e 5/5. Sem revisão independente nesta etapa; arraste do dado em toque não testado.
+- Prontos para integrar e ainda fora da candidata: combate #39, MAP #28–#36, UX #26.
+- Próximo passo exato: revisar e incorporar o combate (#39) usando o mesmo `RollLedger`, com turno, recursos e inimigos privados validados no servidor.

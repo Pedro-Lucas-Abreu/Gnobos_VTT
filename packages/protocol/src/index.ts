@@ -35,6 +35,8 @@ export type TableCommand =
   | { type: "pause"; paused: boolean }
   | { type: "appearance:set"; appearanceId: string }
   | { type: "gm:context:get" }
+  | { type: "dice:roll"; id: string; expression: string; advantage: string; purpose: string; visibility: string }
+  | { type: "dice:get" }
   | { type: "sprite:set"; sprite: unknown }
   | { type: "sprite:get"; id: string }
   | { type: "spell:cast"; spell: SpellCast }
@@ -93,6 +95,15 @@ const uint = (v: unknown, max = 0xffffffff): v is number => typeof v === "number
 
 function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | undefined {
   if (type === "poi:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "dice:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "dice:roll") {
+    const d = exact(payload, ["id", "expression", "advantage", "purpose", "visibility"]);
+    // Shape only: the dice engine validates the meaning of each field.
+    const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+    if (d && text(d.id, 64) && text(d.expression, 120) && text(d.advantage, 16) && text(d.purpose, 16) && text(d.visibility, 16))
+      return { type, id: d.id, expression: d.expression, advantage: d.advantage, purpose: d.purpose, visibility: d.visibility };
+    return;
+  }
   if (type === "sprite:set") return { type, sprite: payload };
   if (type === "poi:save") return { type, scene: payload };
   if (type === "sprite:get") {
@@ -119,3 +130,5 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (d && operation && typeof d.poiId === "string" && d.poiId.length <= 64 && uint(d.expectedRevision)) return { type, poiId: d.poiId, operation, expectedRevision: d.expectedRevision };
   }
 }
+
+export const DICE_ROLL = "dice:roll", DICE_GET = "dice:get", DICE_RESULT = "dice:result", DICE_HISTORY = "dice:history";

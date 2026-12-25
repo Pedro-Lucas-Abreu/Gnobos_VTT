@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Client, Room } from "@colyseus/core";
 import {
-  NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
+  DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, type SpellEffect, type TableCommand,
 } from "@gnobos/protocol";
@@ -10,6 +10,7 @@ import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/worl
 import { validatePoiScene } from "@gnobos/world/interactions/validate";
 import type { PoiScene, PoiState, TrustedActor } from "@gnobos/world/interactions/model";
 import type { Grid } from "@gnobos/world/terrain";
+import { RollLedger, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
 import { mayExecute } from "./access.ts";
 import { validatePublishedPng } from "./png.ts";
 
@@ -29,12 +30,31 @@ export class TableFeatures {
   private scene = emptyScene();
   private poi: PoiState = initialPoiState(emptyScene());
   private last = new Map<string, number>();
+  private ledger = new RollLedger();
+  // Kept per roll, so history still reads well after the roller leaves.
+  private rollers = new Map<string, string>();
   private room: Room;
   private host: Host;
 
   constructor(room: Room, host: Host) { this.room = room; this.host = host; }
 
   register() {
+    this.on(DICE_ROLL, 500, (client, actor, command) => {
+      try {
+        // Identity comes from the session; the prefix keeps one player's ids from colliding with another's.
+        const record = this.ledger.resolve({
+          id: `${client.sessionId}_${command.id}`, actorId: client.sessionId, expression: command.expression,
+          advantage: command.advantage, purpose: command.purpose, visibility: command.visibility,
+        } as RollRequest);
+        this.rollers.set(record.id, actor.name);
+        const visible = this.ledger.get(record.id, this.viewer(client));
+        client.send(DICE_RESULT, { id: command.id, ...(visible ? { record: this.named(visible) } : {}) });
+        for (const other of this.room.clients) this.sendDice(other);
+      } catch (error) {
+        client.send(DICE_RESULT, { id: command.id, error: error instanceof Error ? error.message : "Rolagem inválida." });
+      }
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante para rolar de novo.") });
+    this.on(DICE_GET, 200, client => this.sendDice(client));
     this.on(SPRITE_SET, 3000, (client, actor, command) => {
       try {
         const value = validateAppearance(command.sprite);
@@ -154,6 +174,11 @@ export class TableFeatures {
   }
   private trusted(id: string, actor: Actor): TrustedActor {
     return { id, role: id === this.host.hostId() ? "gm" : "player", position: { x: actor.x, y: actor.y } };
+  }
+  private viewer(client: Client) { return { actorId: client.sessionId, isGM: client.sessionId === this.host.hostId() }; }
+  private named(record: RollRecord) { return { ...record, actorName: this.rollers.get(record.id) ?? "Aventureiro" }; }
+  private sendDice(client: Client) {
+    client.send(DICE_HISTORY, this.ledger.history(this.viewer(client), 30).map(record => this.named(record)));
   }
   private notice(client: Client, ok: boolean, text: string) { client.send(NOTICE, { ok, text }); }
   /** Each client gets only its own projection; the full scene goes to the host alone. */

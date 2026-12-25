@@ -9,6 +9,7 @@ import {SPELL_CAST} from "@gnobos/protocol";
 import {SpellCatalog} from "./features/rules/SpellCatalog.tsx";
 import type {Spell} from "../../../packages/rules/src/spells.ts";
 import {PoiManager} from "./core/poi-manager.tsx";
+import {DiceScreen} from "./core/dice-screen.tsx";
 import {loadSavedAppearance} from "./core/appearance-store.ts";
 import "./features/interactions/poi.css";
 import {MapEditor} from "./features/maps/MapEditor.tsx";
@@ -17,7 +18,7 @@ import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
 
 function LiveTable({session}:{session:TableSession}){
-  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"points">("table");
+  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"points"|"dice">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -26,7 +27,8 @@ function LiveTable({session}:{session:TableSession}){
     if(!error)setScreen("table");
   }
   const tools=<><button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
-    <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}>Grimório</button></>;
+    <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}>Grimório</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("dice")}>Dados</button></>;
   function castAt(cell:{x:number;y:number}){
     const {width,height}=session.published.scene.grid;
     if(!casting||cell.x<0||cell.y<0||cell.x>=width||cell.y>=height)return;
@@ -67,6 +69,7 @@ function LiveTable({session}:{session:TableSession}){
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
     <SpellCatalog onCast={spell=>{setCasting(spell);setScreen("table");}}/>
   </main>;
+  if(screen==="dice")return <DiceScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="points"&&session.gm)return <PoiManager session={session} onClose={()=>setScreen("table")}/>;
   return view;
 }
