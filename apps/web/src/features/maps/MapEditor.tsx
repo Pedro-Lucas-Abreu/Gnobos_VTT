@@ -1,9 +1,10 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type PointerEvent} from "react";
-import {effectiveGrid,applyManualFog,maskHiddenMemory,paintFog,canToggleDoor,MAX_DOORS,sameCell,type Door,type FogMode} from "../../../../../packages/world/src/maps/scene-controls.ts";
+import {effectiveGrid,paintFog,canToggleDoor,MAX_DOORS,sameCell,type Door,type FogMode} from "../../../../../packages/world/src/maps/scene-controls.ts";
 import {blocksSight,canWalk,type Cell,type Grid} from "@gnobos/world/terrain";
 import {createDemoMap,createRasterMap,firstWalkable,MAX_DOCUMENT_CHARS,pixelToCell,realign,restoreMap,serializeMap,type MapDocumentV1,type GridAlignment} from "../../../../../packages/world/src/maps/document.ts";
 import {BRUSH_SIZES,MAX_POLYGON_POINTS,commit,strokeCells,editCells,editPolygon,editWholeLayer,history,redo,testPath,undo,type BrushSize,type History,type Layer,type Tool} from "../../../../../packages/world/src/maps/editor.ts";
-import {computeIllumination,computeVision,DEFAULT_LIGHTING,MAX_LIGHTS,rememberVisible,validateLighting,type LightingConfig} from "../../../../../packages/world/src/maps/lighting.ts";
+import {computeIllumination,DEFAULT_LIGHTING,MAX_LIGHTS,validateLighting,type LightingConfig} from "../../../../../packages/world/src/maps/lighting.ts";
+import {computePartyVision,partyPerspective,updatePartyMemory,type PartyObserver} from "../../../../../packages/world/src/maps/party-vision.ts";
 import {LightingPanel} from "./LightingPanel.tsx";
 import {importUvtt} from "../../../../../packages/world/src/maps/uvtt.ts";
 import {alignmentFromAnchors} from "../../../../../packages/world/src/maps/alignment.ts";
@@ -39,23 +40,26 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
  const doors=visionPreview?(previewDoors??doc.doors??NO_DOORS):doc.doors??NO_DOORS;
  const grid=useMemo(()=>effectiveGrid(doc.grid,doors),[doc.grid,doors]);
  const [sight,setSight]=useState(12),[darkvision,setDarkvision]=useState(0),[torch,setTorch]=useState(6);
- const exploredRef=useRef<{grid:Grid;mask:Uint8Array}|null>(null),[memoryRevision,setMemoryRevision]=useState(0);
+ const exploredRef=useRef<{grid:Grid;memory:Map<string,Uint8Array>}|null>(null),[memoryRevision,setMemoryRevision]=useState(0);
+ const [activeObserver,setActiveObserver]=useState("a"),[companion,setCompanion]=useState<PartyObserver|null>(null),[sharedVision,setSharedVision]=useState(false);
  const [phase,setPhase]=useState(0);
  const [visionCounts,setVisionCounts]=useState({visible:0,explored:0});
  const lighting=doc.lighting??DEFAULT_LIGHTING;
  const staticLight=useMemo(()=>tool==="light"||visionPreview?computeIllumination(grid,lighting):null,[grid,lighting,tool,visionPreview]);
  useEffect(()=>{
-   if(!((visionPreview&&torch>0)||((visionPreview||tool==="light")&&showLights&&lighting.lights.some(l=>l.enabled&&l.flicker))))return;
+   if(!((visionPreview&&(torch>0||(companion?.torch??0)>0))||((visionPreview||tool==="light")&&showLights&&lighting.lights.some(l=>l.enabled&&l.flicker))))return;
    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
    const timer=window.setInterval(()=>setPhase(n=>(n+1)%10000),180);
    return()=>clearInterval(timer);
- },[visionPreview,torch,tool,showLights,lighting]);
+ },[visionPreview,torch,companion?.torch,tool,showLights,lighting]);
  const [maskOpacity,setMaskOpacity]=useState(.35);
  const [showGrid,setShowGrid]=useState(true),[showMovement,setShowMovement]=useState(true),[showSight,setShowSight]=useState(true);
  const [zoom,setZoom]=useState(1),[hover,setHover]=useState<Cell|null>(null),[status,setStatus]=useState("Selecione uma ferramenta e edite a grade.");
  const [calibrating,setCalibrating]=useState(false),[anchor,setAnchor]=useState<{x:number;y:number}|null>(null);
  const [alignment,setAlignment]=useState<GridAlignment>(doc.alignment),[avatar,setAvatar]=useState<Cell|null>(doc.spawn),[path,setPath]=useState<Cell[]>([]);
- const vision=useMemo(()=>visionPreview&&staticLight&&avatar?applyManualFog(computeVision(grid,staticLight,{cell:avatar,sight,darkvision,torch}),doc.fog):null,[visionPreview,staticLight,grid,avatar,sight,darkvision,torch,doc.fog]);
+ const frames=useMemo(()=>visionPreview&&staticLight&&avatar?computePartyVision(grid,staticLight,[{id:activeObserver,cell:avatar,sight,darkvision,torch},...(companion?[companion]:[])],doc.fog):null,[visionPreview,staticLight,grid,avatar,sight,darkvision,torch,activeObserver,companion,doc.fog]);
+ const observerVision=frames?.get(activeObserver);
+ const vision=useMemo(()=>frames?partyPerspective(frames,new Map(),sharedVision&&companion?[activeObserver,companion.id]:[activeObserver]).field:null,[frames,sharedVision,companion,activeObserver]);
  const [bitmap,setBitmap]=useState<HTMLImageElement|null>(null),[busy,setBusy]=useState(false),[showGenerator,setShowGenerator]=useState(false);
  const canvas=useRef<HTMLCanvasElement>(null),viewport=useRef<HTMLDivElement>(null),imageInput=useRef<HTMLInputElement>(null),jsonInput=useRef<HTMLInputElement>(null),uvttInput=useRef<HTMLInputElement>(null);
  const pan=useRef<{pointer:number;x:number;y:number;left:number;top:number}|null>(null);
@@ -65,13 +69,34 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
  actual.current=state;position.current=avatar;
  const stopRoute=()=>{route.current=[];setPath([]);};
  function apply(next:MapDocumentV1){setState(old=>commit(old,next));}
- function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return false;stroke.current=null;setDraft(null);setVertices([]);setVisionPreview(false);setSelectedLight("");setSelectedDoor("");setPreviewDoors(null);exploredRef.current=null;setCalibrating(false);setAnchor(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");return true;}
+ function replace(next:MapDocumentV1){if(actual.current.present!==saved.current&&!window.confirm("Substituir o mapa atual? As alterações não exportadas serão perdidas."))return false;stroke.current=null;setDraft(null);setVertices([]);setVisionPreview(false);setSelectedLight("");setSelectedDoor("");setPreviewDoors(null);setCompanion(null);setActiveObserver("a");setSharedVision(false);exploredRef.current=null;setCalibrating(false);setAnchor(null);stopRoute();saved.current=next;setState(history(next));setStatus("Mapa carregado.");return true;}
  function chooseTool(next:Tool){if(stroke.current||pan.current)return;setVisionPreview(false);setVertices([]);setCalibrating(false);setAnchor(null);setTool(next);stopRoute();setStatus(TOOLS.find(t=>t.id===next)!.hint);if(next==="test"){setAvatar(doc.spawn??firstWalkable(grid));position.current=doc.spawn??firstWalkable(grid);}}
  function toggleVision(){
-   if(visionPreview){setVisionPreview(false);setTool("test");stopRoute();setStatus("Prévia do jogador encerrada.");return;}
-   chooseTool("test");setPreviewDoors(doc.doors??NO_DOORS);setVisionPreview(true);setStatus("Visão local do jogador: clique em uma célula visível para explorar.");
+   if(visionPreview){if(activeObserver==="b"&&companion){setSight(companion.sight);setDarkvision(companion.darkvision);setTorch(companion.torch);}setVisionPreview(false);setTool("test");stopRoute();setStatus("Prévia do jogador encerrada.");return;}
+   chooseTool("test");setPreviewDoors(doc.doors??NO_DOORS);setCompanion(null);setActiveObserver("a");setSharedVision(false);setVisionPreview(true);setStatus("Visão local do jogador: clique em uma célula visível para explorar.");
  }
- function forgetExploration(){exploredRef.current=null;setMemoryRevision(n=>n+1);}
+ function forgetExploration(){
+   if(exploredRef.current){
+     if(sharedVision)exploredRef.current.memory.clear();
+     else exploredRef.current.memory.delete(activeObserver);
+   }
+   setMemoryRevision(n=>n+1);
+ }
+ function addCompanion(){
+   const from=position.current;if(!from)return;
+   const neighbor=[{x:from.x+1,y:from.y},{x:from.x-1,y:from.y},{x:from.x,y:from.y+1},{x:from.x,y:from.y-1}].find(c=>canWalk(grid,c));
+   if(!neighbor){setStatus("Não há uma célula livre adjacente.");return;}
+   setCompanion({id:"b",cell:neighbor,sight:12,darkvision:0,torch:0});
+   setStatus("Segundo personagem adicionado à prévia.");
+ }
+ function switchObserver(){
+   const from=position.current;if(!from||!companion)return;
+   stopRoute();
+   setCompanion({id:activeObserver,cell:from,sight,darkvision,torch});
+   setActiveObserver(companion.id);position.current=companion.cell;setAvatar(companion.cell);
+   setSight(companion.sight);setDarkvision(companion.darkvision);setTorch(companion.torch);
+   setStatus("Controlando aventureiro "+(companion.id==="a"?"1":"2")+".");
+ }
  function editLighting(config:LightingConfig){
    try{const current=actual.current.present;const safe=validateLighting(config,current.grid);apply({...current,lighting:safe});}
    catch(e){setStatus((e as Error).message);}
@@ -142,18 +167,19 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
    if(visionPreview&&staticLight){
      // If no valid spawn exists, the player preview is entirely hidden.
      const frame=vision??{visible:new Uint8Array(doc.grid.cells.length),illumination:staticLight,brightness:new Uint8Array(doc.grid.cells.length)};
-     const previous=exploredRef.current?.grid===doc.grid?exploredRef.current.mask:new Uint8Array(doc.grid.cells.length);
-     const explored=maskHiddenMemory(rememberVisible(previous,frame.visible,lighting.remember),doc.fog);
-     exploredRef.current={grid:doc.grid,mask:explored};
+     const previous=exploredRef.current?.grid===doc.grid?exploredRef.current.memory:new Map<string,Uint8Array>();
+     const memory=frames?updatePartyMemory(frames,previous,lighting.remember,doc.fog):new Map<string,Uint8Array>();
+     exploredRef.current={grid:doc.grid,memory};
+     const explored=frames?partyPerspective(frames,memory,sharedVision&&companion?[activeObserver,companion.id]:[activeObserver]).memory:new Uint8Array(doc.grid.cells.length);
      const visibleCount=frame.visible.reduce((a,b)=>a+b,0),exploredCount=explored.reduce((a,b)=>a+b,0);
      setVisionCounts(old=>old.visible===visibleCount&&old.explored===exploredCount?old:{visible:visibleCount,explored:exploredCount});
      overlay={field:frame.illumination,player:{vision:frame,explored},phase};
    }else if(tool==="light"&&staticLight){
      overlay={field:showLights?staticLight:{levels:new Uint8Array(doc.grid.cells.length).fill(255),colors:new Uint32Array(doc.grid.cells.length).fill(0xffffff)},selected:selectedLight,phase};
    }
-   drawMap(canvas.current,{...doc,grid,doors},bitmap,showGrid&&!calibrating,showMovement&&!calibrating&&tool!=="light",showSight&&!calibrating&&tool!=="light",calibrating?null:avatar,path,calibrating?null:hover,tool==="test"||visionPreview||calibrating,tool==="brush"||tool==="erase"||tool==="fog"?brushSize:1,vertices,clear,maskOpacity,overlay,tool==="fog"&&!visionPreview,selectedDoor);
+   drawMap(canvas.current,{...doc,grid,doors},bitmap,showGrid&&!calibrating,showMovement&&!calibrating&&tool!=="light",showSight&&!calibrating&&tool!=="light",calibrating?null:avatar,path,calibrating?null:hover,tool==="test"||visionPreview||calibrating,tool==="brush"||tool==="erase"||tool==="fog"?brushSize:1,vertices,clear,maskOpacity,overlay,tool==="fog"&&!visionPreview,selectedDoor,visionPreview?companion:undefined);
    if(calibrating&&anchor){const ctx=canvas.current.getContext("2d")!;ctx.strokeStyle="#ffce76";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(anchor.x-10,anchor.y);ctx.lineTo(anchor.x+10,anchor.y);ctx.moveTo(anchor.x,anchor.y-10);ctx.lineTo(anchor.x,anchor.y+10);ctx.stroke();}
- }},[doc,bitmap,showGrid,showMovement,showSight,avatar,path,hover,tool,calibrating,anchor,brushSize,vertices,clear,maskOpacity,visionPreview,vision,staticLight,lighting,selectedLight,showLights,memoryRevision,grid,doors,selectedDoor,phase]);
+ }},[doc,bitmap,showGrid,showMovement,showSight,avatar,path,hover,tool,calibrating,anchor,brushSize,vertices,clear,maskOpacity,visionPreview,vision,staticLight,lighting,selectedLight,showLights,memoryRevision,grid,doors,selectedDoor,phase,frames,companion,sharedVision,activeObserver]);
  useEffect(()=>{if(tool!=="test")return;const timer=window.setInterval(()=>{
    const next=route.current.shift();if(!next)return;if(!canWalk(grid,next)){stopRoute();return;}position.current=next;setAvatar(next);setPath([...route.current]);if(!route.current.length)setStatus("Destino alcançado.");
  },105);return()=>clearInterval(timer);},[tool,grid]);
@@ -189,7 +215,8 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
    const from=position.current;if(!from){setStatus("Defina uma entrada em uma célula livre.");return;}
    if(visionPreview&&!vision?.visible[cell.y*doc.grid.width+cell.x]){stopRoute();setStatus("Destino fora da visão. Explore uma célula visível.");return;}
    const door=doors.find(d=>sameCell(d.cell,cell));
-   if(visionPreview&&door&&vision&&canToggleDoor(door,from,vision.visible,grid)){
+   if(visionPreview&&door&&observerVision&&canToggleDoor(door,from,observerVision.visible,grid)){
+     if(door.open&&companion&&sameCell(companion.cell,door.cell)){setStatus("Outro aventureiro ocupa a porta.");return;}
      stopRoute();setPreviewDoors(doors.map(d=>d.id===door.id?{...d,open:!d.open}:d));setStatus(door.open?"Porta fechada.":"Porta aberta.");return;
    }
    const next=testPath({...doc,doors},from,cell);if(!next){stopRoute();setStatus("Destino bloqueado ou inacessível.");return;}
@@ -257,6 +284,7 @@ export function MapEditor({initialDocument,onDocumentChange}:MapEditorProps){
    <aside className="map-left">
     <h2>{visionPreview?"Exploração":"Ferramentas"}</h2>
     {visionPreview?<div className="map-preview-tools" role="group" aria-label="Ferramentas de exploração"><button aria-pressed={tool==="test"} onClick={()=>{setTool("test");stopRoute();setStatus("Clique em uma célula visível para caminhar; clique em uma porta adjacente para abrir ou fechar.");}}>Explorar</button><button aria-pressed={tool==="pan"} onClick={()=>{setTool("pan");stopRoute();setStatus("Arraste o mapa para navegar.");}}>Mover mapa</button></div>:<div className="map-tools">{TOOLS.map(t=><button key={t.id} data-testid={`tool-${t.id}`} aria-pressed={tool===t.id} onClick={()=>chooseTool(t.id)} title={t.hint}><span>{t.symbol}</span>{t.label}</button>)}</div>}
+    {visionPreview&&<section className="map-light-panel" aria-label="Grupo de teste"><h3>Grupo de teste</h3><p className="map-help">Controlando <strong data-testid="active-observer">Aventureiro {activeObserver==="a"?1:2}</strong></p>{companion?<><button onClick={switchObserver}>Alternar personagem</button><label className="map-check"><input type="checkbox" checked={sharedVision} onChange={e=>{setSharedVision(e.target.checked);stopRoute();}}/> Compartilhar visão do grupo</label><small>{sharedVision?"Visão conjunta":"Visão individual"} · memórias independentes</small></>:<button onClick={addCompanion} disabled={!avatar}>Adicionar segundo personagem</button>}</section>}
     {(tool==="light"||visionPreview)?<LightingPanel config={lighting} selected={lighting.lights.find(l=>l.id===selectedLight)} preview={visionPreview} showLights={showLights} sight={sight} darkvision={darkvision} torch={torch} onSight={setSight} onDarkvision={setDarkvision} onTorch={setTorch} onConfig={editLighting} onSelect={setSelectedLight} onShow={setShowLights} onForget={forgetExploration} visible={visionCounts.visible} explored={visionCounts.explored} total={doc.grid.cells.length}/>:tool==="fog"?<section className="map-light-panel"><h3>Neblina manual</h3><div className="map-layers">{([[1,"Ocultar"],[2,"Revelar"],[0,"Automático"]] as const).map(([id,label])=><button key={id} aria-pressed={fogMode===id} disabled={!!draft} onClick={()=>setFogMode(id)}>{label}</button>)}</div><label>Espessura do pincel<select aria-label="Espessura da neblina" value={brushSize} disabled={!!draft} onChange={e=>setBrushSize(Number(e.target.value) as BrushSize)}>{BRUSH_SIZES.map(n=><option key={n} value={n}>{n} × {n}</option>)}</select></label><p className="map-help">Roxo: oculto, verde: revelado. Automático respeita paredes, luz e visão. As áreas ocultas não aparecem na memória.</p><button disabled={!!draft} onClick={()=>setAllFog(1)}>Ocultar mapa inteiro</button><button disabled={!!draft} onClick={()=>setAllFog(0)}>Restaurar visão automática</button><button disabled={!!draft} onClick={()=>setAllFog(2)}>Revelar mapa inteiro</button></section>:tool==="door"?<section className="map-light-panel"><h3>Portas interativas</h3><p className="map-help">Uma porta substitui os bloqueios da célula. Ao remover, a colisão pintada volta.</p><div className="map-light-list">{doors.map((d,i)=><button key={d.id} aria-pressed={selectedDoor===d.id} onClick={()=>setSelectedDoor(d.id)}>Porta {i+1} · {d.open?"Aberta":"Fechada"}</button>)}</div>{currentDoor&&<><button onClick={()=>editDoors(doors.map(d=>d.id===currentDoor.id?{...d,open:!d.open}:d))}>{currentDoor.open?"Fechar porta":"Abrir porta"}</button><label>Orientação<select aria-label="Orientação da porta" value={currentDoor.axis} onChange={e=>editDoors(doors.map(d=>d.id===currentDoor.id?{...d,axis:e.target.value as Door["axis"]}:d))}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label><button onClick={()=>{editDoors(doors.filter(d=>d.id!==currentDoor.id));setSelectedDoor("");}}>Remover porta</button></>}</section>:<>
     <div className="map-rule"/><h3>Camada de edição</h3>
     <div className="map-layers">{([{id:3,name:"Parede completa",cls:"both"},{id:1,name:"Movimento",cls:"movement"},{id:2,name:"Visão",cls:"sight"}] as const).map(l=><button key={l.id} data-testid={`layer-${l.id}`} aria-pressed={layer===l.id} disabled={!!draft||vertices.length>0} onClick={()=>setLayer(l.id)}><i className={l.cls}/>{l.name}</button>)}</div>

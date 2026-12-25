@@ -76,6 +76,17 @@ export function computeIllumination(grid:Grid,config:LightingConfig):Illuminatio
   for(const light of safe.lights)illuminate(grid,field,light);
   return field;
 }
+/** All authorized light emitters illuminate the world, regardless of vision sharing. */
+export function withCarriedLights(grid:Grid,base:Illumination,observers:readonly Observer[]):Illumination{
+  const n=grid.width*grid.height;
+  if(base.levels.length!==n||base.colors.length!==n||observers.length>16)throw new Error("Campo de luz ou grupo inválido.");
+  const field={levels:base.levels.slice(),colors:base.colors.slice(),flicker:base.flicker?.slice()??new Uint8Array(n)};
+  for(const observer of observers){
+    const radius=integer(observer.torch,0,MAX_LIGHT_RANGE);
+    if(radius>0&&inBounds(grid,observer.cell))illuminate(grid,field,{id:"torch",cell:observer.cell,radius,color:"#ffd18a",enabled:true,flicker:true});
+  }
+  return field;
+}
 /** Static lighting may be cached by the caller; only the carried source and the observer's view need recomputation. */
 export function computeVision(grid:Grid,staticLight:Illumination,observer:Observer):VisionField{
   const n=grid.width*grid.height;
