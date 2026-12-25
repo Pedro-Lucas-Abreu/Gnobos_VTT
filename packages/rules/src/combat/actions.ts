@@ -2,11 +2,12 @@
 // The caller authorizes source/target, turn, cost, and binds records from its ledger.
 import {deriveSheet,signed,type Sheet} from '../sheets/sheet.ts';
 import {parseExpression,type Advantage,type RollRecord,type Purpose,type Sides} from '../dice/roller.ts';
+import {castProfile,type BookEntry} from '../spellbook.ts';
 import type {DamageType} from './encounter.ts';
 export const ACTIONS=['strike','spellAttack','saveHalf','saveNone'] as const;
 export type ActionKind=typeof ACTIONS[number];
 export type ActionPlan=Readonly<{
- kind:ActionKind;sourceId:string;targetId:string;checkPurpose:'attack'|'save';
+ kind:ActionKind|'catalogSpell';spellId?:string;spellName?:string;sourceId:string;targetId:string;checkPurpose:'attack'|'save';
  checkExpression:string;threshold:number;damage:Readonly<{count:number;sides:Sides;flat:number;type:DamageType}>;
  successEffect:'half'|'none';
 }>;
@@ -24,6 +25,14 @@ export function planAction(kind:ActionKind,source:Sheet,target:Sheet):ActionPlan
   else result={kind,sourceId:source.actorId,targetId:target.actorId,checkPurpose:'save',checkExpression:formula(1,20,t.saves.dex),threshold:s.spell.dc,damage:{count:2,sides:6,flat:0,type:'cold'},successEffect:kind==='saveHalf'?'half':'none'};
  }
  return Object.freeze({...result,damage:Object.freeze(result.damage)});
+}
+export function planSpellAction(entry:BookEntry,source:Sheet,target:Sheet):ActionPlan {
+ const s=deriveSheet(source),t=deriveSheet(target),profile=castProfile(entry,source.level);
+ if(source.actorId===target.actorId||!s.spell||!profile)throw new Error('Magia exige resolução manual ou atributo de conjuração.');
+ const attack=profile.kind==='attack';
+ return Object.freeze({kind:'catalogSpell',spellId:entry.spell.id,spellName:entry.spell.name,sourceId:source.actorId,targetId:target.actorId,
+  checkPurpose:attack?'attack':'save',checkExpression:formula(1,20,attack?s.spell.attack:t.saves[profile.ability!]),
+  threshold:attack?target.armorClass:s.spell.dc,damage:Object.freeze({count:profile.count,sides:profile.sides,flat:profile.flat,type:profile.type}),successEffect:profile.success});
 }
 export function assertRoll(record:RollRecord,purpose:Purpose,expression:string,advantage:Advantage):void{
  if(record.purpose!==purpose||record.result.canonical!==parseExpression(expression,advantage).canonical)throw new Error('Rolagem incompatível com esta etapa.');

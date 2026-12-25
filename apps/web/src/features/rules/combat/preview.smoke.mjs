@@ -117,6 +117,41 @@ try{
   await page.getByRole('button',{name:'Confirmar dano da ação (11)'}).click();
   assert.match(await page.getByRole('log').innerText(),/11 → 11 de dano/);
   assert.equal(await page.getByRole('combobox',{name:'Rolagem para aplicar'}).locator('option').count(),1);
+  // Actual per-character spellbook; add a catalog item and cast the reviewed cantrip.
+  await page.reload();
+  await page.getByRole('button',{name:/Encerrar turno/}).click();
+  await page.getByRole('button',{name:/Encerrar turno/}).click();
+  await page.getByRole('button',{name:'Conjurar do grimório'}).click();
+  const book=page.getByRole('dialog',{name:'Grimório do personagem'});
+  await book.getByRole('button',{name:'Buscar no catálogo'}).click();
+  await book.getByRole('searchbox',{name:'Buscar magia'}).fill('Véu do Carvalhal');
+  await book.getByRole('button',{name:'+ Adicionar ao grimório',exact:true}).click();
+  assert.equal(await book.getByRole('button',{name:'No grimório',exact:true}).isDisabled(),true);
+  await book.getByRole('button',{name:/Minhas magias/}).click();
+  await book.getByRole('button',{name:/Véu do Carvalhal/}).click();
+  assert.equal(await book.getByText('Resolução manual',{exact:true}).count(),1);
+  await book.getByRole('button',{name:/Raio de Fogo/}).click();
+  await book.getByRole('combobox',{name:'Alvo da magia'}).selectOption('foe');
+  await book.getByRole('button',{name:'Preparar conjuração'}).click();
+  await page.getByRole('button',{name:'Rolar ataque',exact:true}).click();
+  assert.equal(await dialog.locator('#gd-expression').inputValue(),'1d20+5');
+  await dialog.getByRole('button',{name:'Instantânea Resultado direto'}).click();
+  await dialog.getByRole('button',{name:'Rolar agora',exact:true}).click();
+  await dialog.locator('.gd-total b').waitFor();
+  await dialog.getByRole('button',{name:'Voltar ao combate'}).click();
+  // GM also has manual damage shortcut, select guided action within its panel.
+  await page.getByRole('region',{name:'Ações de combate'}).getByRole('button',{name:'Rolar dano',exact:true}).click();
+  assert.equal(await dialog.locator('#gd-expression').inputValue(),'2d10');
+  await dialog.getByRole('button',{name:'Rolar agora',exact:true}).click();
+  await dialog.locator('.gd-total b').waitFor();
+  await dialog.getByRole('button',{name:'Voltar ao combate'}).click();
+  await page.getByRole('button',{name:'Confirmar dano da ação (20)'}).click();
+  assert.match(await page.getByRole('log').innerText(),/20 → 10 de dano/);
+  await page.reload();
+  await page.getByRole('button',{name:'Selecionar Lyria'}).click();
+  await page.getByRole('button',{name:/Grimório de Lyria/}).click();
+  assert.equal(await book.getByRole('button',{name:/Véu do Carvalhal/}).count(),1);
+  await book.getByRole('button',{name:'Voltar ao combate'}).click();
   assert.deepEqual(errors,[]);
   console.log('Combat panel smoke OK');
 }finally{await browser.close();}
