@@ -70,11 +70,12 @@ function SpellEditor({initial,onSave,onCancel}:{initial:Spell|null;onSave:(draft
   </form>;
 }
 
-function SpellDetail({spell,onEdit}:{spell:Spell;onEdit:()=>void}){
+function SpellDetail({spell,onEdit,onCast}:{spell:Spell;onEdit:()=>void;onCast?:(spell:Spell)=>void}){
   const {resolution:r}=spell;
   return <article className="rules-detail">
     <div className="rules-detail-title"><div><p className="rules-meta">{levelLabel(spell.level)} · {SCHOOLS[spell.school]} · {spell.edition==="5e-2014"?"2014":"2024"}</p><h2>{spell.name}</h2><p>{spell.aliases.join(" / ")}</p></div><EffectPreview visual={spell.visual}/></div>
     <div className="rules-source">{sourceLabel(spell.source)}{spell.source.kind==="homebrew"&&<button onClick={onEdit}>Editar</button>}</div>
+    {onCast&&<p><button type="button" className="rules-primary" onClick={()=>onCast(spell)}>Conjurar na mesa</button></p>}
     <dl className="rules-stats">{[
       ["Conjuração",spell.castingTime],["Alcance",spell.range],["Duração",spell.duration],
       ["Área",spell.area],["Alvo",spell.target],["Componentes",spell.components],
@@ -90,7 +91,7 @@ function SpellDetail({spell,onEdit}:{spell:Spell;onEdit:()=>void}){
 }
 
 /** Local prototype. CORE must supply campaign persistence and server authorization before multiplayer. */
-export function SpellCatalog(){
+export function SpellCatalog({onCast}:{onCast?:(spell:Spell)=>void}={}){
   const storage=useMemo(memoryStorage,[]);
   const [catalog,setCatalog]=useState<CatalogResult>(()=>getOfflineCatalog(storage)),[home,setHome]=useState(()=>readHome(storage));
   const [filters,setFilters]=useState<SpellFilters>({}),[selected,setSelected]=useState<string|null>(null);
@@ -135,7 +136,7 @@ export function SpellCatalog(){
         </button>)}</div>
         {filtered.length===0&&<p className="rules-empty">Nenhuma magia encontrada.</p>}
       </aside>
-      <main className="rules-main">{editing!==undefined?<SpellEditor key={editing?.id??"new"} initial={editing} onSave={save} onCancel={()=>setEditing(undefined)}/>:current?<SpellDetail spell={current} onEdit={()=>setEditing(current)}/>:<p className="rules-empty">Ajuste os filtros ou crie uma magia.</p>}</main>
+      <main className="rules-main">{editing!==undefined?<SpellEditor key={editing?.id??"new"} initial={editing} onSave={save} onCancel={()=>setEditing(undefined)}/>:current?<SpellDetail spell={current} onEdit={()=>setEditing(current)} onCast={onCast}/>:<p className="rules-empty">Ajuste os filtros ou crie uma magia.</p>}</main>
     </div>
   </section>;
 }
