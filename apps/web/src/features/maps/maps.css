@@ -15,3 +15,20 @@
 .map-generator-canvas canvas{max-width:100%;max-height:340px;width:auto;height:auto;image-rendering:pixelated;object-fit:contain;box-shadow:0 4px 24px #0007}
 .map-generator-footer{display:flex;justify-content:flex-end;gap:9px;padding:15px 24px;border-top:1px solid var(--map-line)}.map-generator-error{color:#f4b5a3;padding:15px;background:#432e2a;border-radius:4px}.map-generation-info{color:#aebba6;overflow-wrap:anywhere;font-size:10px}
 @media(max-width:720px){.map-generator-body{grid-template-columns:1fr;padding:15px;gap:14px}.map-generator-canvas{min-height:160px}.map-generator-head,.map-generator-footer{padding:14px}}
+
+/* Fast floor carving and view-only navigation. */
+.map-editor .map-edit-modes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.map-editor .map-edit-modes button{padding:9px 5px;min-width:0;white-space:normal}
+.map-editor .map-left select{width:100%;min-height:36px;background:#17201c;border:1px solid #526350;color:#f3ead8;border-radius:4px;padding:7px;font:inherit}
+.map-editor .map-polygon{display:grid;gap:6px;padding:8px;background:#1a2720;border:1px solid #526350;border-radius:6px}
+.map-editor .map-polygon small{color:var(--map-muted)}
+.map-editor .map-tools button{min-height:48px}
+.map-editor .map-tools button span{line-height:1}
+.map-editor .map-left>button{white-space:normal}
+.map-editor .map-stage-bar{flex-wrap:wrap}
+.map-editor .map-viewport{overscroll-behavior:contain}
+@media(max-width:720px){.map-editor .map-left button{min-height:44px}.map-editor .map-zoom button{min-height:36px}.map-editor .map-top-actions button{white-space:normal}}
+
+.map-editor .map-opacity{display:flex;align-items:center;gap:8px}
+.map-editor .map-opacity input{accent-color:var(--map-gold);flex:1;min-width:0}
+.map-editor .map-opacity>span{font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
