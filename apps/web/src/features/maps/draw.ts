@@ -19,7 +19,7 @@ function demo(ctx:CanvasRenderingContext2D){
     ctx.fillStyle="#d49b52";ctx.fillRect(x!*32+13,y!*32+7,6,11);ctx.fillStyle="#ffe1a0";ctx.fillRect(x!*32+15,y!*32+5,3,7);
   }
 }
-export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean,brushSize=1,polygon:readonly Cell[]=[],clear=false,opacity=.35,lighting?:LightOverlay,showFog=false,selectedDoor=""){
+export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean,brushSize=1,polygon:readonly Cell[]=[],clear=false,opacity=.35,lighting?:LightOverlay,showFog=false,selectedDoor="",companion?:{cell:Cell;id:string}|null){
   const ctx=canvas.getContext("2d");if(!ctx)return;
   const {width,height}=doc.image;
   if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
@@ -61,6 +61,12 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
   }
   if(doc.spawn&&!testing){
     const p=cellCenter(doc,doc.spawn);ctx.fillStyle="#bce7a9";ctx.beginPath();ctx.arc(p.x,p.y,s*.16,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#293b2d";ctx.stroke();
+  }
+  if(companion&&lighting?.player?.vision.visible[companion.cell.y*grid.width+companion.cell.x]){
+    const p=cellCenter(doc,companion.cell);
+    ctx.fillStyle="#172520";ctx.fillRect(p.x-s*.26,p.y-s*.3,s*.52,s*.61);
+    ctx.fillStyle="#deb88c";ctx.fillRect(p.x-s*.18,p.y-s*.28,s*.36,s*.25);
+    ctx.fillStyle="#9e9ed9";ctx.fillRect(p.x-s*.24,p.y,s*.48,s*.25);
   }
   if(avatar&&testing){
     const p=cellCenter(doc,avatar);ctx.fillStyle="#172520";ctx.fillRect(p.x-s*.26,p.y-s*.3,s*.52,s*.61);
