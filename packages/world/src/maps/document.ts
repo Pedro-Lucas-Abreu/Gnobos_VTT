@@ -1,4 +1,5 @@
 import { canWalk, makeGrid, type Cell, type Grid, type Terrain } from "../terrain.ts";
+import {validateLighting,type LightingConfig} from "./lighting.ts";
 import { demoTerrain } from "../demo.ts";
 import { GENERATOR_TILE, validateGenerationSpec, type GenerationSpec } from "./generator.ts";
 
@@ -15,6 +16,7 @@ export type MapDocumentV1 = Readonly<{
   schemaVersion:1; id:string; title:string; image:MapImage;
   alignment:GridAlignment; grid:Grid; spawn:Cell|null;
   generation?:GenerationSpec;
+  lighting?:LightingConfig;
 }>;
 
 function object(value:unknown):Record<string,unknown> {
@@ -84,7 +86,7 @@ export function realign(doc:MapDocumentV1,alignment:GridAlignment):MapDocumentV1
   const {width,height}=dimensions(doc.image,alignment);
   if(doc.alignment.cellSize===alignment.cellSize&&doc.alignment.originX===alignment.originX&&doc.alignment.originY===alignment.originY)return doc;
   const grid=makeGrid(width,height);
-  return {...doc,alignment:{...alignment},grid,spawn:firstWalkable(grid)};
+  return {...doc,alignment:{...alignment},grid,spawn:firstWalkable(grid),...(doc.lighting?{lighting:{...doc.lighting,lights:[]}}:{})};
 }
 export function createDemoMap():MapDocumentV1 {
   return {schemaVersion:1,id:"demo-crypt",title:"Cripta dos viajantes",image:{kind:"demo",width:832,height:544},alignment:{cellSize:32,originX:0,originY:0},grid:demoTerrain(),spawn:{x:3,y:14}};
@@ -114,7 +116,8 @@ export function validateDocument(value:unknown):MapDocumentV1 {
   }
   const generation=doc.generation===undefined?undefined:validateGenerationSpec(doc.generation);
   if(generation&&(image.kind!=="raster"||generation.width*GENERATOR_TILE!==image.width||generation.height*GENERATOR_TILE!==image.height))throw new Error("As dimensões da geração não correspondem à imagem.");
-  return {schemaVersion:1,id:text(doc.id,128),title:text(doc.title,120),image,alignment,grid:safeGrid,spawn,...(generation?{generation}:{})};
+  const lighting=doc.lighting===undefined?undefined:validateLighting(doc.lighting,safeGrid);
+  return {schemaVersion:1,id:text(doc.id,128),title:text(doc.title,120),image,alignment,grid:safeGrid,spawn,...(generation?{generation}:{}),...(lighting?{lighting}:{})};
 }
 export function serializeMap(doc:MapDocumentV1):string {return JSON.stringify(validateDocument(doc));}
 export function restoreMap(json:string):MapDocumentV1 {
