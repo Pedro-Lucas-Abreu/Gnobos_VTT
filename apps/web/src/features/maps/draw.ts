@@ -19,7 +19,7 @@ function demo(ctx:CanvasRenderingContext2D){
     ctx.fillStyle="#d49b52";ctx.fillRect(x!*32+13,y!*32+7,6,11);ctx.fillStyle="#ffe1a0";ctx.fillRect(x!*32+15,y!*32+5,3,7);
   }
 }
-export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean,brushSize=1,polygon:readonly Cell[]=[],clear=false,opacity=.35,lighting?:LightOverlay){
+export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLImageElement|null,showGrid:boolean,showMovement:boolean,showSight:boolean,avatar:Cell|null,path:readonly Cell[],hover:Cell|null,testing:boolean,brushSize=1,polygon:readonly Cell[]=[],clear=false,opacity=.35,lighting?:LightOverlay,showFog=false,selectedDoor=""){
   const ctx=canvas.getContext("2d");if(!ctx)return;
   const {width,height}=doc.image;
   if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
@@ -44,6 +44,15 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
     for(let y=0;y<=grid.height;y++){ctx.moveTo(ox,oy+y*s+.5);ctx.lineTo(ox+grid.width*s,oy+y*s+.5);}
     ctx.stroke();
   }
+  for(const door of doc.doors??[]){
+    if(lighting?.player&&!lighting.player.vision.visible[door.cell.y*grid.width+door.cell.x])continue;
+    const p=cellCenter(doc,door.cell),w=door.axis==="horizontal"?s*.86:s*.23,h=door.axis==="horizontal"?s*.23:s*.86;
+    ctx.fillStyle=door.open?"#596e56":"#a67447";
+    ctx.fillRect(p.x-w/2,p.y-h/2,w,h);
+    ctx.strokeStyle=door.id===selectedDoor&&!lighting?.player?"#ffdf8e":"#30291e";ctx.lineWidth=Math.max(1,s*.06);ctx.strokeRect(p.x-w/2,p.y-h/2,w,h);
+    if(door.open){ctx.fillStyle="#9fcb92";ctx.fillRect(p.x-s*.08,p.y-s*.08,s*.16,s*.16);}
+  }
+  if(showFog&&doc.fog){doc.fog.cells.forEach((mode,i)=>{if(!mode)return;ctx.fillStyle=mode===1?"rgba(100,65,154,.65)":"rgba(78,180,112,.48)";ctx.fillRect(ox+i%grid.width*s,oy+Math.floor(i/grid.width)*s,s,s);});}
   if(lighting)drawLighting(ctx,doc,lighting);
   if(path.length&&avatar&&!lighting?.player){
     const start=cellCenter(doc,avatar);ctx.beginPath();ctx.moveTo(start.x,start.y);
