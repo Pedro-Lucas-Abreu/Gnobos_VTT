@@ -1,8 +1,14 @@
-import {useMemo,useState,type CSSProperties} from 'react';
+import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {active,atZero,bloodied,DAMAGE_TYPES,getCombatant,type Combatant,type DamageType} from '../../../../../../packages/rules/src/combat/encounter.ts';
 import {canWalk,type Cell} from '../../../../../../packages/world/src/terrain.ts';
 import {BOARD,dispatchDemo,initialDemo,movementRoute,PLAYER_ID,PORTRAITS,conditionLabel,conditionNames,type Command,type Role} from './demo.ts';
+import {RollLedger,type RollRequest,type Purpose} from '../../../../../../packages/rules/src/dice/roller.ts';
+import {DiceTray,PURPOSE_LABELS} from '../dice/DiceTray.tsx';
+import {ACTORS,readPreferences,savePreferences,getViewer,resolveDemo} from '../dice/demo.ts';
+import {applyRolledEffect,isApplicableRoll} from './rollEffects.ts';
 import './combat.css';
+
+function storage(){try{return window.localStorage;}catch{return undefined;}}
 
 const damageNames:Record<DamageType,string>={acid:'Ácido',bludgeoning:'Contundente',cold:'Frio',fire:'Fogo',force:'Energia',lightning:'Elétrico',necrotic:'Necrótico',piercing:'Perfurante',poison:'Veneno',psychic:'Psíquico',radiant:'Radiante',slashing:'Cortante',thunder:'Trovejante'};
 const same=(a:Cell,b:Cell)=>a.x===b.x&&a.y===b.y;
@@ -22,12 +28,24 @@ function statusClass(c:Combatant){return atZero(c)?'zero':bloodied(c)?'bloodied'
 export function CombatPanel(){
   const [demo,setDemo]=useState(initialDemo),[role,setRole]=useState<Role>('gm'),[selectedId,setSelectedId]=useState(PLAYER_ID);
   const [hover,setHover]=useState<Cell|null>(null),[damage,setDamage]=useState('8'),[damageType,setDamageType]=useState<DamageType>('fire'),[condition,setCondition]=useState('poisoned'),[duration,setDuration]=useState('2');
+  const [ledger,setLedger]=useState(()=>new RollLedger()),[prefs,setPrefs]=useState(()=>readPreferences(storage())),[,setRevision]=useState(0);
+  const [diceOpen,setDiceOpen]=useState(false),[dicePurpose,setDicePurpose]=useState<Purpose>('free'),[diceKey,setDiceKey]=useState(0),[rollId,setRollId]=useState(''),[prefsError,setPrefsError]=useState(false);
+  const diceDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(diceOpen&&diceDialog.current&&!diceDialog.current.open)diceDialog.current.showModal();},[diceOpen]);
   const {present:s,error}=demo,e=s.encounter,turn=active(e),gm=role==='gm',selected=getCombatant(e,selectedId);
   const mine=getCombatant(e,PLAYER_ID), detail=gm?selected:mine, isTurn=detail.id===turn.id, canControlTurn=gm||turn.id===PLAYER_ID;
+  const profile=gm?ACTORS[2]:ACTORS[0];
+  const rolls=ledger.history(getViewer(profile));
+  const availableRolls=gm?rolls.filter(r=>isApplicableRoll(r,demo.consumedRollIds)):[];
+  const chosenRoll=availableRolls.find(r=>r.id===rollId);
+  const openDice=(purpose:Purpose='free')=>{setDicePurpose(purpose);setDiceKey(n=>n+1);setDiceOpen(true);};
+  const onRoll=(req:RollRequest)=>{const receipt=resolveDemo(ledger,profile,req);setRevision(n=>n+1);return receipt;};
   const route=useMemo(()=>hover&&canControlTurn&&!s.paused?movementRoute(s,hover):undefined,[s,hover,canControlTurn]);
-  const send=(cmd:Command)=>{setDemo(old=>dispatchDemo(old,role,cmd));setHover(null);};
+  const send=(cmd:Command)=>{setDemo(old=>dispatchDemo(old,role,cmd));setHover(null);
+    if(cmd.kind==='reset'&&gm){setLedger(new RollLedger());setRollId('');setDiceOpen(false);}
+  };
   const select=(id:string)=>{setSelectedId(id);setHover(null);};
-  const switchRole=(r:Role)=>{setRole(r);setSelectedId(PLAYER_ID);setHover(null);};
+  const switchRole=(r:Role)=>{setRole(r);setSelectedId(PLAYER_ID);setHover(null);setRollId('');setDiceOpen(false);};
   const onTile=(cell:Cell)=>{const occupant=Object.entries(s.positions).find(([,p])=>same(cell,p));if(occupant){select(occupant[0]);return;}if(canControlTurn&&!s.paused)send({kind:'move',to:cell});};
   const invalidAmount=damage.trim()===''||!Number.isInteger(Number(damage))||Number(damage)<0||Number(damage)>1000000;
   const invalidDuration=duration.trim()===''||!Number.isInteger(Number(duration))||Number(duration)<0||Number(duration)>1000;
@@ -36,7 +54,7 @@ export function CombatPanel(){
     <header className="cb-top">
       <div className="cb-brand"><span className="cb-mark">G</span><div><strong>GNOBOS</strong><span> / Combate</span></div></div>
       <div className="cb-role" aria-label="Perspectiva de teste"><button aria-pressed={gm} onClick={()=>switchRole('gm')}>Mestre</button><button aria-pressed={!gm} onClick={()=>switchRole('player')}>Jogador</button></div>
-      <div className="cb-top-meta"><span className="cb-local"><i/> Prévia local</span>{gm&&<button className="cb-secondary" onClick={()=>send({kind:'reset'})}>Reiniciar</button>}</div>
+      <div className="cb-top-meta"><span className="cb-local"><i/> Prévia local</span><button className="cb-secondary" aria-expanded={diceOpen} onClick={()=>diceOpen?setDiceOpen(false):openDice()}>Dados da mesa</button>{gm&&<button className="cb-secondary" onClick={()=>send({kind:'reset'})}>Reiniciar</button>}</div>
     </header>
     <main className="cb-main">
       <section className="cb-title"><div><span className="cb-eyebrow">ENCONTRO DE TESTE</span><h1>Cripta da sentinela</h1><p>{gm?'Resolva o encontro e controle a iniciativa.':'Controle Aren e acompanhe o combate.'}</p></div><div className="cb-round"><span>RODADA</span><strong>{String(e.round).padStart(2,'0')}</strong></div></section>
@@ -87,7 +105,11 @@ export function CombatPanel(){
               {([['Resistente',detail.resistance],['Vulnerável',detail.vulnerability],['Imune',detail.immunity]] as const).map(([label,list])=>list.length?<span key={label}>{label}: {list.map(t=>damageNames[t]).join(', ')}</span>:null)}
               {!!detail.conditionImmunity.length&&<span>Imune a: {detail.conditionImmunity.map(conditionLabel).join(', ')}</span>}
             </div><div className="cb-duo"><label>Valor<input aria-label="Valor resolvido" type="number" min="0" value={damage} onChange={ev=>setDamage(ev.target.value)}/></label><label>Tipo<select aria-label="Tipo de dano" value={damageType} onChange={ev=>setDamageType(ev.target.value as DamageType)}>{DAMAGE_TYPES.map(t=><option key={t} value={t}>{damageNames[t]}</option>)}</select></label></div>
-            <div className="cb-three"><button className="cb-damage" disabled={invalidAmount} onClick={()=>send({kind:'damage',id:detail.id,amount:Number(damage),type:damageType})}>Dano</button><button className="cb-secondary" disabled={invalidAmount} onClick={()=>send({kind:'heal',id:detail.id,amount:Number(damage)})}>Cura</button><button className="cb-secondary" disabled={invalidAmount} onClick={()=>send({kind:'temp',id:detail.id,amount:Number(damage)})}>PV temp.</button></div><p className="cb-hint">Insira valores já resolvidos; dados e ataque automático serão ligados ao serviço global.</p>
+            <div className="cb-three"><button className="cb-damage" disabled={invalidAmount} onClick={()=>send({kind:'damage',id:detail.id,amount:Number(damage),type:damageType})}>Dano</button><button className="cb-secondary" disabled={invalidAmount} onClick={()=>send({kind:'heal',id:detail.id,amount:Number(damage)})}>Cura</button><button className="cb-secondary" disabled={invalidAmount} onClick={()=>send({kind:'temp',id:detail.id,amount:Number(damage)})}>PV temp.</button></div><p className="cb-hint">Insira valores já resolvidos ou use uma rolagem da mesa.</p>
+            <div className="cb-two"><button className="cb-secondary" onClick={()=>openDice('damage')}>Rolar dano</button><button className="cb-secondary" onClick={()=>openDice('healing')}>Rolar cura</button></div>
+            <div className="cb-roll-apply"><label>Rolagem para {detail.name}<select aria-label="Rolagem para aplicar" value={chosenRoll?.id??''} onChange={ev=>setRollId(ev.target.value)}><option value="">Selecione um resultado</option>{availableRolls.map(r=><option key={r.id} value={r.id}>{PURPOSE_LABELS[r.purpose]} · {r.result.canonical} = {r.result.total} · {ACTORS.find(a=>a.id===r.actorId)?.name??r.actorId}</option>)}</select></label>
+            <button className="cb-primary" disabled={!chosenRoll||diceOpen} onClick={()=>{setDemo(old=>applyRolledEffect(old,role,ledger,rollId,detail.id,damageType));setHover(null);}}>Confirmar {chosenRoll?.purpose==='healing'?'cura':'dano'} em {detail.name}</button>
+            <p className="cb-hint">O mestre confirma após fechar os dados. Cada resultado só pode ser utilizado uma vez, inclusive após desfazer.</p></div>
           </section>}
           <section className="cb-section"><div className="cb-section-title"><h3>Condições</h3><span>{detail.conditions.length}</span></div>
             <div className="cb-conditions">{bloodied(detail)&&!atZero(detail)&&<span className="cb-pill red">Bloodied</span>}{atZero(detail)&&<span className="cb-pill red">0 PV</span>}
@@ -98,6 +120,11 @@ export function CombatPanel(){
 
         </aside>
       </div>
+      {diceOpen&&<dialog ref={diceDialog} className="cb-dice-panel gd-shell" aria-label="Dados do combate" onCancel={ev=>{ev.preventDefault();setDiceOpen(false);}}>
+        <div className="cb-dice-header"><div><h2>Dados da mesa</h2><p>Resultados de dano ou cura ficam disponíveis para confirmação do mestre.</p></div><button className="cb-secondary" onClick={()=>setDiceOpen(false)}>Voltar ao combate</button></div>
+        <DiceTray key={profile.id+'-'+diceKey} actorId={profile.id} actorName={profile.name} mode={prefs[profile.id]} onMode={mode=>{const next={...prefs,[profile.id]:mode};setPrefs(next);setPrefsError(!savePreferences(storage(),next));}} onRoll={onRoll} history={rolls} actorNameFor={id=>ACTORS.find(a=>a.id===id)?.name??id} initialPurpose={dicePurpose} initialExpression={dicePurpose==='damage'?'2d6':dicePurpose==='healing'?'1d8+2':'1d20+3'}/>
+        {prefsError&&<p role="alert">Não foi possível salvar a preferência de dados neste navegador.</p>}
+      </dialog>}
       {error&&<div className="cb-error" role="alert">{error}<button onClick={()=>setDemo(old=>({...old,error:null}))} aria-label="Fechar aviso">×</button></div>}
       <footer className="cb-bottom">Prévia com três personagens fictícios · alternância de perspectiva local, sem multiplayer.</footer>
     </main>
