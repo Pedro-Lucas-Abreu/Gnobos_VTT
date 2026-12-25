@@ -1,6 +1,6 @@
 {
   "name":"gnobos-vtt","version":"0.1.0","private":true,"type":"module","license":"MIT",
   "packageManager":"pnpm@11.25.0","engines":{"node":">=24"},
-  "scripts":{"dev":"pnpm --parallel --filter @gnobos/server --filter @gnobos/web dev","build":"pnpm --filter @gnobos/web build","typecheck":"tsc -p tsconfig.json","test":"node --test packages/world/test/*.test.ts packages/rules/test/*.test.ts apps/server/test/*.test.ts","test:e2e":"playwright test"},
+  "scripts":{"dev":"pnpm --parallel --filter @gnobos/server --filter @gnobos/web dev","build":"pnpm --filter @gnobos/web build","start":"NODE_ENV=production node apps/server/src/main.ts","typecheck":"tsc -p tsconfig.json","test":"node --test packages/world/test/*.test.ts packages/rules/test/*.test.ts apps/server/test/*.test.ts","test:e2e":"playwright test"},
   "devDependencies":{"typescript":"5.9.3","@types/node":"24.19.2","@playwright/test":"1.66.1"}
 }

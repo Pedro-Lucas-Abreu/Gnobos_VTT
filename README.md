@@ -2,7 +2,7 @@
 
 Ambiente web multiplayer de RPG de mesa com exploração 2D em pixel art, voltado inicialmente à quinta edição. O mestre prepara e improvisa o mundo sem programar; os jogadores exploram, interagem e combatem com personagens personalizados.
 
-**Estado:** protótipo 0.1 de exploração multiplayer (em desenvolvimento). Mapa demonstrativo, salas efêmeras, interfaces de mestre e jogador e movimentação por clique. Sem persistência, contas, importação de mapas, magias ou deploy.
+**Estado:** protótipo 0.1 de exploração multiplayer (em desenvolvimento). Mapas, personagens, pontos de interesse, dados e mesas salvas em disco. Sem contas e sem deploy público ainda.
 
 ## Princípios
 
@@ -23,6 +23,26 @@ A [central de desenvolvimento paralelo](docs/agents/README.md) contém sete fren
 - [Referências e assets](docs/ASSETS.md)
 - [Instruções de contribuição](AGENTS.md)
 - [Changelog](CHANGELOG.md)
+
+## Jogar com amigos
+
+Um único processo serve o site e o multiplayer na mesma porta.
+
+**No seu computador, com um túnel** (grátis, só funciona enquanto o computador estiver ligado). Instale Node.js 24, pnpm 11 e o [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm start
+# em outro terminal
+cloudflared tunnel --url http://localhost:2567
+```
+
+Envie aos amigos o endereço `https://….trycloudflare.com` e o código da mesa. O endereço muda a cada execução, e a lista “suas mesas” do navegador é por endereço: com um endereço novo, quem criou a mesa não consegue retomá-la como mestre. Para campanhas longas, use um endereço fixo.
+
+**Em um servidor.** O `Dockerfile` na raiz gera a imagem. Variáveis: `PORT`, `HOST`, `DATA_DIR`. Monte um volume persistente em `DATA_DIR`; sem ele as mesas somem quando o servidor é recriado. Rode uma única instância e use HTTPS.
+
+**Mesas salvas.** Mapa, pontos de interesse, personagens, posições, itens e rolagens são gravados em `data/`. A identidade de cada pessoa é uma chave guardada no navegador dela: quem limpa os dados do navegador ou troca de aparelho entra como jogador novo, inclusive o mestre. Quem já participa pode reabrir uma mesa fechada.
 
 ## Desenvolvimento local
 
@@ -45,6 +65,6 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-O servidor atribui o papel de mestre ao criador e valida cada passo; a sala é efêmera e não é indicada para sessões reais ainda. A desconexão possui janela de 30 segundos para reconexão automática, sem recuperação após reiniciar o servidor. O desenvolvimento local não fica exposto à internet. Configure `VITE_SERVER_URL` antes de um futuro build para hospedagem.
+O servidor atribui o papel de mestre ao criador e valida cada passo; a desconexão tem janela de 30 segundos para reconexão automática. O desenvolvimento local não fica exposto à internet. `VITE_SERVER_URL` só é necessário se o site for hospedado separado do servidor.
 
 O template da Infinite Lousa está preservado no histórico e na branch `archive/infinite-lousa-template`. A licença MIT original permanece; assets de terceiros terão seus próprios termos.

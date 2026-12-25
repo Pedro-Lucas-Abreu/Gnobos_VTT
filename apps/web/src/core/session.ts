@@ -6,11 +6,13 @@ import {toAppearanceRef} from "@gnobos/world/characters/ref";
 import {validateAppearance,type Appearance} from "@gnobos/world/characters/appearance";
 import {loadSavedAppearance,normalizeSprite,saveAppearance} from "./appearance-store.ts";
 import {useTableFeatures} from "./use-features.ts";
+import {listTables,newToken,rememberTable} from "./table-store.ts";
 import {DEMO_SCENE} from "./scene.ts";
 import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import type {Cell} from "@gnobos/world/terrain";
 
-const endpoint=import.meta.env.VITE_SERVER_URL ?? `${location.protocol==="https:"?"wss":"ws"}://${location.hostname}:2567`;
+// A production build is served by the game server itself; in development the two ports differ.
+const endpoint=import.meta.env.VITE_SERVER_URL ?? `${location.protocol==="https:"?"wss":"ws"}://${import.meta.env.PROD?location.host:`${location.hostname}:2567`}`;
 const client=new Client(endpoint);
 type WireState={toJSON:()=>TableView};
 type GameRoom=Room<WireState>;
@@ -49,10 +51,28 @@ export function useTableSession(){
     r.onReconnect(()=>{if(active.current===r){setOnline(true);setStatus("");update();r.send(SCENE_GET,null);}});
     r.onLeave(()=>{if(active.current===r){active.current=null;setRoom(null);setView(blank);latest.current=blank;resetScene();finishPublish({ok:false,error:"Você saiu da mesa."});stop();pending.current=null;setStatus("Você saiu da mesa.");}});
   }
-  async function connect(create:boolean){
+  async function connect(create:boolean,wanted=code.trim()){
     if(busy)return;setBusy(true);setStatus("");
-    try{const r=create?await client.create<WireState>(ROOM,{name}):await client.joinById<WireState>(code.trim(),{name});attach(r);}
-    catch{setStatus("Não foi possível entrar. Confira o código e se o servidor está online.");}
+    const saved=create?undefined:listTables().find(t=>t.code===wanted);
+    const token=saved?.token??newToken();
+    const who=name.trim()||saved?.name||"";
+    const options={...(who?{name:who}:{}),token};
+    try{
+      let r:GameRoom;
+      if(create)r=await client.create<WireState>(ROOM,options);
+      else{
+        try{r=await client.joinById<WireState>(wanted,options);}
+        catch(error){
+          if(!saved)throw error;
+          // The table is asleep: reopen it, or join if someone else just did.
+          try{r=await client.create<WireState>(ROOM,{...options,campaign:wanted});}
+          catch{r=await client.joinById<WireState>(wanted,options);}
+        }
+      }
+      rememberTable({code:r.roomId,token,name:who,gm:create||!!saved?.gm,used:Date.now()});
+      attach(r);
+    }
+    catch{setStatus("Não foi possível entrar. Confira o código. Se a mesa estiver fechada, peça a quem já participa para abri-la.");}
     finally{setBusy(false);}
   }
   function choose(cell:Cell){

@@ -27,7 +27,8 @@ test("dice: the server rolls, identity comes from the session and hidden rolls s
     await delay(600);a.send(DICE_ROLL,roll);
     await until(()=>history.b?.length===1);
     const first=history.b![0];
-    assert.equal(first.actorName,"A");assert.equal(first.actorId,a.sessionId);
+    // The author is the server-side identity of A, not the forged field.
+    assert.equal(first.actorName,"A");assert.match(first.actorId,/^[0-9a-f]{16}$/);
     assert.ok(first.result.total>=4&&first.result.total<=23);
     // Replaying the same id returns the same result without a second entry.
     await delay(600);a.send(DICE_ROLL,roll);

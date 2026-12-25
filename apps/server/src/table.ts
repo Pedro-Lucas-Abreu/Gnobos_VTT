@@ -1,37 +1,60 @@
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID } from "node:crypto";
-import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, parseTableCommand, playerName, type GmContextV1 } from "@gnobos/protocol";
+import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
-import { canWalk } from "@gnobos/world/terrain";
+import { canWalk, type Cell } from "@gnobos/world/terrain";
 import {decodeAppearanceId} from "@gnobos/world/characters/ref";
 import {sceneCooldown} from "./png.ts";
 import {initialScene,prepareScene,entryCells} from "./scene.ts";
 import {TableFeatures} from "./features.ts";
+import { CAMPAIGN_CODE, PLAYER_TOKEN, hashToken, newMemberId, type Campaign, type CampaignStore, type Member } from "./store.ts";
 import { AvatarState, TableState } from "./state.ts";
 
 const colors = ["#e3b56a", "#7bbba8", "#b59ad9", "#d8887d", "#88a9d7", "#d7bf85", "#83aec5", "#b0bf77"];
+const MAX_MEMBERS = 32;
+/** Live campaign codes, so one saved table is never open twice. */
+const openCodes = new Set<string>();
+const MAX_OPEN_TABLES = 40;
+
+type JoinOptions = { name?: unknown; token?: unknown; campaign?: unknown };
+/** A session in the room. Only members with a token are remembered after leaving. */
+type Seat = { memberId: string; tokenHash?: string };
 
 export class TableRoom extends Room {
   state = new TableState();
   maxClients = 8;
-  private published = initialScene;
-  private entries = [...spawnCells];
+  maxMessagesPerSecond = 60;
+  private store: CampaignStore | undefined;
+  private published: PublishedSceneV1 = initialScene;
+  private entries: Cell[] = [...spawnCells];
   private lastPublish=0;
   private lastSceneRequest=new Map<string,number>();
+  private gmId: string | undefined;
   private hostId: string | undefined;
+  private seats = new Map<string, Seat>();
+  private members = new Map<string, Member>();
+  private dirty = false;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private lastMove = new Map<string, number>();
   private lastAppearance = new Map<string, number>();
   private features = new TableFeatures(this, {
     state: () => this.state, hostId: () => this.hostId, grid: () => this.published.scene.grid,
+    memberOf: sessionId => this.seats.get(sessionId)?.memberId ?? sessionId,
+    changed: () => this.touch(),
   });
   // Internal preparation reference; never attach private data to the broadcast schema.
   private readonly gmContext: GmContextV1 = { schemaVersion: 1, preparationId: randomUUID() };
 
-  async onCreate() {
-    await this.setPrivate(true);
+  async onCreate(options: JoinOptions & { store?: CampaignStore } = {}) {
+    // Server definition options override anything a client sends under the same key.
+    this.store = options.store;
+    if (openCodes.size >= MAX_OPEN_TABLES) throw new Error("Servidor cheio.");
     this.state.paused = false;
     this.state.sceneRevision=0;
+    if (options.campaign !== undefined) this.resume(options);
+    openCodes.add(this.roomId);
+    await this.setPrivate(true);
     this.onMessage("move", (client, message: unknown) => {
       const command = parseTableCommand("move", message);
       const actor = this.state.players.get(client.sessionId);
@@ -48,11 +71,13 @@ export class TableRoom extends Room {
       actor.x = next.x;
       actor.y = next.y;
       actor.moves++;
+      this.touch();
     });
     this.onMessage("pause", (client, message: unknown) => {
       const command = parseTableCommand("pause", message);
       if (command?.type === "pause" && mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) {
         this.state.paused = command.paused;
+        this.touch();
       }
     });
     this.onMessage(APPEARANCE_SET, (client, message: unknown) => {
@@ -66,6 +91,7 @@ export class TableRoom extends Room {
       try { decodeAppearanceId(command.appearanceId); } catch { return; }
       this.features.forgetSprite(client.sessionId);
       actor.appearanceId = command.appearanceId;
+      this.touch();
     });
     this.onMessage(SCENE_GET,(client,message:unknown)=>{
       const command=parseTableCommand(SCENE_GET,message);
@@ -91,10 +117,13 @@ export class TableRoom extends Room {
           const spot=entries[index++]??entries[0]!;
           actor.x=spot.x;actor.y=spot.y;actor.direction="up";actor.moves++;
         }
+        // Positions remembered for absent members belong to the old map.
+        for(const member of this.members.values()){delete member.x;delete member.y;}
         this.state.sceneRevision=next.revision;
         this.broadcast(SCENE_UPDATE,next);
         this.features.resetScene();
         client.send(SCENE_RESULT,{ok:true,revision:next.revision});
+        this.touch();
       }catch(error){client.send(SCENE_RESULT,{ok:false,error:error instanceof Error?error.message:"Mapa inválido."});}
     });
     this.onMessage(GM_CONTEXT_REQUEST, (client, message: unknown) => {
@@ -107,17 +136,53 @@ export class TableRoom extends Room {
     this.features.register();
   }
 
-  onJoin(client: Client, options: { name?: unknown } = {}) {
-    const index = [...this.state.players.values()].length;
-    const spot = this.entries.find(p => ![...this.state.players.values()].some(a => a.x === p.x && a.y === p.y)) ?? this.entries[0]!;
-    if (!this.hostId) this.hostId = client.sessionId;
+  /** Reopens a saved table. Only someone who already belongs to it may wake it. */
+  private resume(options: JoinOptions) {
+    const { campaign: code, token } = options;
+    const denied = new Error("Mesa indisponível.");
+    if (typeof code !== "string" || !CAMPAIGN_CODE.test(code) || typeof token !== "string" || !PLAYER_TOKEN.test(token)) throw denied;
+    if (openCodes.has(code)) throw denied;
+    const saved = this.store?.load(code);
+    if (!saved || !Object.hasOwn(saved.members, hashToken(token))) throw denied;
+    this.roomId = code;
+    this.gmId = saved.gmId;
+    this.published = saved.published;
+    this.entries = saved.published.revision ? entryCells(saved.published) : [...spawnCells];
+    this.members = new Map(Object.entries(saved.members));
+    this.state.paused = saved.paused;
+    this.state.sceneRevision = saved.published.revision;
+    this.features.restore(saved.features);
+  }
+
+  onJoin(client: Client, options: JoinOptions = {}) {
+    const token = typeof options.token === "string" && PLAYER_TOKEN.test(options.token) ? options.token : undefined;
+    let tokenHash = token ? hashToken(token) : undefined;
+    let member = tokenHash ? this.members.get(tokenHash) : undefined;
+    // A second tab with the same token joins as a guest instead of sharing the seat.
+    if (member && [...this.seats.values()].some(seat => seat.tokenHash === tokenHash)) { member = undefined; tokenHash = undefined; }
+    const returning = member !== undefined;
+    if (!member) {
+      if (tokenHash && this.members.size >= MAX_MEMBERS) tokenHash = undefined;
+      member = { id: newMemberId(), name: "", color: colors[(this.members.size || this.seats.size) % colors.length]!, appearanceId: "", direction: "up" };
+      if (tokenHash) this.members.set(tokenHash, member);
+    }
+    this.seats.set(client.sessionId, { memberId: member.id, tokenHash });
+    // The role comes from who created the table, never from anything the client claims.
+    this.gmId ??= member.id;
+    const gm = this.gmId === member.id;
+    if (gm) this.hostId = client.sessionId;
     const actor = new AvatarState();
-    actor.name = playerName(options?.name);
-    actor.role = this.hostId === client.sessionId ? "gm" : "player";
-    actor.x = spot.x; actor.y = spot.y; actor.direction = "up";
-    actor.color = colors[index % colors.length]!;
-    actor.connected = true; actor.moves = 0; actor.appearanceId = "";
+    member.name = returning && typeof options.name !== "string" ? member.name : playerName(options.name);
+    actor.name = member.name;
+    actor.role = gm ? "gm" : "player";
+    const free = (p: Cell) => ![...this.state.players.values()].some(a => a.x === p.x && a.y === p.y);
+    const kept = member.x !== undefined && member.y !== undefined ? { x: member.x, y: member.y } : undefined;
+    const spot = kept && canWalk(this.published.scene.grid, kept) && free(kept) ? kept : this.entries.find(free) ?? this.entries[0]!;
+    actor.x = spot.x; actor.y = spot.y; actor.direction = member.direction as Direction;
+    actor.color = member.color;
+    actor.connected = true; actor.moves = 0; actor.appearanceId = member.appearanceId;
     this.state.players.set(client.sessionId, actor);
+    this.touch();
   }
 
   async onDrop(client: Client) {
@@ -136,13 +201,52 @@ export class TableRoom extends Room {
     this.removePlayer(client.sessionId);
   }
 
+  onDispose() {
+    clearTimeout(this.saveTimer);
+    this.flush();
+    openCodes.delete(this.roomId);
+  }
+
   private removePlayer(id: string) {
+    const seat = this.seats.get(id);
+    if (!seat) return;
+    this.remember(id);
+    this.features.remove(id, seat.tokenHash !== undefined);
+    this.seats.delete(id);
     this.state.players.delete(id);
     this.lastMove.delete(id);
     this.lastAppearance.delete(id);
     this.lastSceneRequest.delete(id);
-    this.features.remove(id);
     // The host isn't silently reassigned to a joining player.
     if (id === this.hostId) this.state.paused = false;
+    this.touch();
+  }
+
+  private remember(sessionId: string) {
+    const hash = this.seats.get(sessionId)?.tokenHash, actor = this.state.players.get(sessionId);
+    const member = hash ? this.members.get(hash) : undefined;
+    if (member && actor) Object.assign(member, { x: actor.x, y: actor.y, direction: actor.direction, appearanceId: actor.appearanceId });
+  }
+
+  /** Saves shortly after a change, grouping bursts such as walking. */
+  private touch() {
+    if (!this.store) return;
+    this.dirty = true;
+    this.saveTimer ??= setTimeout(() => this.flush(), 1500);
+  }
+
+  private flush() {
+    this.saveTimer = undefined;
+    // A table whose creator kept no token could never be resumed, so it is not written.
+    if (!this.dirty || !this.store || !CAMPAIGN_CODE.test(this.roomId) || !this.members.size) return;
+    this.dirty = false;
+    for (const sessionId of this.seats.keys()) this.remember(sessionId);
+    const campaign: Campaign = {
+      version: 1, code: this.roomId, gmId: this.gmId!, paused: this.state.paused,
+      members: Object.fromEntries(this.members), published: this.published,
+      features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
+    };
+    try { this.store.save(campaign); }
+    catch (error) { this.dirty = true; console.error("Could not save table", this.roomId, error); }
   }
 }

@@ -2,6 +2,7 @@ node_modules/
 dist/
 .pnpm-store/
 coverage/
+data/
 test-results/
 playwright-report/
 .env

@@ -10,7 +10,7 @@ import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/worl
 import { validatePoiScene } from "@gnobos/world/interactions/validate";
 import type { PoiScene, PoiState, TrustedActor } from "@gnobos/world/interactions/model";
 import type { Grid } from "@gnobos/world/terrain";
-import { RollLedger, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
+import { RollLedger, canView, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
 import { mayExecute } from "./access.ts";
 import { validatePublishedPng } from "./png.ts";
 
@@ -19,12 +19,20 @@ type Host = {
   state: () => { players: { get(id: string): Actor | undefined }; paused: boolean };
   hostId: () => string | undefined;
   grid: () => Grid;
+  /** Stable identity of a session, which survives leaving and coming back. */
+  memberOf: (sessionId: string) => string;
+  changed: () => void;
+};
+type NamedRoll = RollRecord & { actorName: string };
+export type FeatureSnapshot = {
+  sprites: [string, { id: string; sprite: SpriteAppearance }][];
+  scene: PoiScene; poi: PoiState; rolls: NamedRoll[];
 };
 type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
 
 const emptyScene = (): PoiScene => ({ schemaVersion: 1, id: "mesa", points: [] });
 
-/** Sprites, spell announcements and points of interest. All state lives in the room's memory. */
+/** Sprites, spell announcements and points of interest. State is handed to the room to be saved. */
 export class TableFeatures {
   private sprites = new Map<string, { id: string; sprite: SpriteAppearance }>();
   private scene = emptyScene();
@@ -33,6 +41,8 @@ export class TableFeatures {
   private ledger = new RollLedger();
   // Kept per roll, so history still reads well after the roller leaves.
   private rollers = new Map<string, string>();
+  /** Rolls made before this table was reopened, newest first. */
+  private past: NamedRoll[] = [];
   private room: Room;
   private host: Host;
 
@@ -43,13 +53,14 @@ export class TableFeatures {
       try {
         // Identity comes from the session; the prefix keeps one player's ids from colliding with another's.
         const record = this.ledger.resolve({
-          id: `${client.sessionId}_${command.id}`, actorId: client.sessionId, expression: command.expression,
+          id: `${this.host.memberOf(client.sessionId)}_${command.id}`, actorId: this.host.memberOf(client.sessionId), expression: command.expression,
           advantage: command.advantage, purpose: command.purpose, visibility: command.visibility,
         } as RollRequest);
         this.rollers.set(record.id, actor.name);
         const visible = this.ledger.get(record.id, this.viewer(client));
         client.send(DICE_RESULT, { id: command.id, ...(visible ? { record: this.named(visible) } : {}) });
         for (const other of this.room.clients) this.sendDice(other);
+        this.host.changed();
       } catch (error) {
         client.send(DICE_RESULT, { id: command.id, error: error instanceof Error ? error.message : "Rolagem inválida." });
       }
@@ -62,8 +73,9 @@ export class TableFeatures {
         const dataUrl = validatePublishedPng(value.image.dataUrl, value.image.width, value.image.height);
         const sprite = { ...value, image: { ...value.image, dataUrl } };
         const id = "sprite:" + createHash("sha256").update(JSON.stringify(sprite)).digest("hex").slice(0, 32);
-        this.sprites.set(client.sessionId, { id, sprite });
+        this.sprites.set(this.host.memberOf(client.sessionId), { id, sprite });
         actor.appearanceId = id;
+        this.host.changed();
         client.send(SPRITE_RESULT, { ok: true });
       } catch (error) {
         client.send(SPRITE_RESULT, { ok: false, error: error instanceof Error ? error.message : "Sprite inválido." });
@@ -105,6 +117,7 @@ export class TableFeatures {
         this.scene = next;
         this.poi = { ...this.poi, revision: this.poi.revision + 1, points };
         this.publishPoi();
+        this.host.changed();
         this.notice(client, true, "Pontos de interesse salvos.");
       } catch (error) {
         this.notice(client, false, error instanceof Error ? error.message : "Pontos inválidos.");
@@ -119,6 +132,7 @@ export class TableFeatures {
       }
       this.poi = result.state;
       this.publishPoi();
+      this.host.changed();
       this.notice(client, true, result.messages.join(" ") || "Feito.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(POI_OVERRIDE, 200, (client, actor, command) => {
@@ -126,24 +140,41 @@ export class TableFeatures {
       if (!result.ok) { this.sendPoi(client); return this.notice(client, false, "Operação indisponível."); }
       this.poi = result.state;
       this.publishPoi();
+      this.host.changed();
     });
   }
 
-  forgetSprite(sessionId: string) { this.sprites.delete(sessionId); }
-  remove(sessionId: string) {
-    this.sprites.delete(sessionId);
-    this.returnItems(sessionId);
+  forgetSprite(sessionId: string) { this.sprites.delete(this.host.memberOf(sessionId)); }
+  /** A remembered member keeps sprite and items for next time; a guest does not. */
+  remove(sessionId: string, remembered: boolean) {
+    if (!remembered) {
+      this.forgetSprite(sessionId);
+      this.returnItems(this.host.memberOf(sessionId));
+    }
     for (const key of this.last.keys()) if (key.startsWith(sessionId + " ")) this.last.delete(key);
   }
-  /** There are no accounts, so a player who leaves cannot come back to the same inventory:
+  snapshot(members: ReadonlySet<string>): FeatureSnapshot {
+    const rolls = this.ledger.history({ actorId: "", isGM: true }, 100).map(record => this.named(record));
+    return {
+      sprites: [...this.sprites].filter(([id]) => members.has(id)),
+      scene: this.scene, poi: this.poi, rolls: [...rolls, ...this.past].slice(0, 100),
+    };
+  }
+  restore(saved: FeatureSnapshot) {
+    this.sprites = new Map(saved.sprites);
+    this.scene = validatePoiScene(saved.scene);
+    this.poi = saved.poi;
+    this.past = saved.rolls;
+  }
+  /** A guest cannot come back to the same inventory, so
    *  their items go back to the points that granted them. */
-  private returnItems(sessionId: string) {
-    const items = this.poi.inventories.find(i => i.actorId === sessionId)?.items;
+  private returnItems(memberId: string) {
+    const items = this.poi.inventories.find(i => i.actorId === memberId)?.items;
     if (!items?.length) return;
     const sources = new Set(this.scene.points.filter(p => p.actions.some(a => a.type === "grantItem" && items.includes(a.itemId))).map(p => p.id));
     this.poi = {
       ...this.poi, revision: this.poi.revision + 1,
-      inventories: this.poi.inventories.filter(i => i.actorId !== sessionId),
+      inventories: this.poi.inventories.filter(i => i.actorId !== memberId),
       points: this.poi.points.map(r => sources.has(r.id) ? { ...r, used: false } : r),
     };
     this.publishPoi();
@@ -173,17 +204,19 @@ export class TableFeatures {
     });
   }
   private trusted(id: string, actor: Actor): TrustedActor {
-    return { id, role: id === this.host.hostId() ? "gm" : "player", position: { x: actor.x, y: actor.y } };
+    return { id: this.host.memberOf(id), role: id === this.host.hostId() ? "gm" : "player", position: { x: actor.x, y: actor.y } };
   }
-  private viewer(client: Client) { return { actorId: client.sessionId, isGM: client.sessionId === this.host.hostId() }; }
-  private named(record: RollRecord) { return { ...record, actorName: this.rollers.get(record.id) ?? "Aventureiro" }; }
+  private viewer(client: Client) { return { actorId: this.host.memberOf(client.sessionId), isGM: client.sessionId === this.host.hostId() }; }
+  private named(record: RollRecord) { return { ...record, actorName: this.rollers.get(record.id) ?? "Aventureiro" } as NamedRoll; }
   private sendDice(client: Client) {
-    client.send(DICE_HISTORY, this.ledger.history(this.viewer(client), 30).map(record => this.named(record)));
+    const viewer = this.viewer(client);
+    const rolls = [...this.ledger.history(viewer, 30).map(record => this.named(record)), ...this.past.filter(record => canView(record, viewer))];
+    client.send(DICE_HISTORY, rolls.slice(0, 30));
   }
   private notice(client: Client, ok: boolean, text: string) { client.send(NOTICE, { ok, text }); }
   /** Each client gets only its own projection; the full scene goes to the host alone. */
   private sendPoi(client: Client) {
-    client.send(POI_VIEW, projectPoi(this.scene, this.poi, client.sessionId));
+    client.send(POI_VIEW, projectPoi(this.scene, this.poi, this.host.memberOf(client.sessionId)));
     if (client.sessionId === this.host.hostId()) client.send(POI_GM, { scene: this.scene, state: this.poi });
   }
   private publishPoi() { for (const client of this.room.clients) this.sendPoi(client); }
