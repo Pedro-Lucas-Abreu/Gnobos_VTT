@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {chromium} from '@playwright/test';
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+try{
+ const page=await browser.newPage({viewport:{width:1366,height:900}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(process.env.DICE_PREVIEW_URL??'http://127.0.0.1:5173/src/features/rules/dice/preview.html');
+ await page.getByRole('heading',{name:'Dados da mesa'}).waitFor();
+ await page.getByRole('button',{name:'Vantagem',exact:true}).click();
+ const tray=page.getByRole('button',{name:'Lançar dados no tabuleiro'});const box=await tray.boundingBox();
+ assert.ok(box);await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+65,box.y+box.height/2-35,{steps:8});await page.mouse.up();
+ await page.getByText('TOTAL',{exact:true}).waitFor();
+ assert.equal(await page.locator('.gd-history-card').count(),1);
+ assert.equal(await page.locator('.gd-values .discarded').count(),1);
+ await page.getByRole('button',{name:'Instantânea Resultado direto'}).click();
+ await page.getByRole('combobox',{name:'Visibilidade'}).selectOption('gm-only');
+ await page.getByRole('button',{name:'Rolar agora',exact:true}).click();
+ await page.getByRole('heading',{name:'Resultado reservado ao mestre'}).waitFor();
+ assert.equal(await page.locator('.gd-history-card').count(),1);
+ await page.getByRole('button',{name:'Lyria',exact:true}).click();
+ assert.equal(await page.locator('.gd-history-card').count(),1);
+ await page.getByRole('button',{name:'Mestre',exact:true}).click();
+ assert.equal(await page.locator('.gd-history-card').count(),2);
+ await page.getByRole('button',{name:'Aren',exact:true}).click();
+ await page.reload();
+ assert.equal(await page.getByRole('button',{name:'Instantânea Resultado direto'}).getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('.gd-history-card').count(),0);
+ assert.deepEqual(errors,[]);
+ console.log('Dice preview smoke OK');
+}finally{await browser.close();}
