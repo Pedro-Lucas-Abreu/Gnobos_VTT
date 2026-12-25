@@ -50,7 +50,7 @@ export function PoiPlayerPanel({view,position,onMove,onInteract}:{view:PublicVie
   </>;
 }
 
-function PoiEditor({point,points,onSave,onOverride}:{point:Poi;points:readonly Poi[];onSave:(p:Poi)=>boolean;onOverride:(id:string,operation:"reveal"|"open"|"close")=>void}) {
+export function PoiEditor({point,points,onSave,onOverride,maxX=7,maxY=5,saveLabel="Salvar alteração e reiniciar teste"}:{point:Poi;points:readonly Poi[];onSave:(p:Poi)=>void;onOverride:(id:string,operation:"reveal"|"open"|"close")=>void;maxX?:number;maxY?:number;saveLabel?:string}) {
   const [draft,setDraft]=useState(point);
   const c=draft.condition,ct=c?.type==="all"||c?.type==="any"?"complex":c?.type??"none";
   function update(p:Partial<Poi>){setDraft(old=>({...old,...p}));}
@@ -66,8 +66,8 @@ function PoiEditor({point,points,onSave,onOverride}:{point:Poi;points:readonly P
     <div className="poi-columns"><label>Tipo<select value={draft.kind} onChange={e=>update({kind:e.target.value as Poi["kind"]})}>
       {Object.entries(TYPES).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
       <label>Visibilidade<select value={draft.visibility} onChange={e=>update({visibility:e.target.value as Poi["visibility"]})}><option value="public">Visível</option><option value="hidden">Oculto</option></select></label></div>
-    <div className="poi-columns"><label>X<input type="number" min={0} max={7} value={draft.position.x} onChange={e=>update({position:{...draft.position,x:Number(e.target.value)}})}/></label>
-      <label>Y<input type="number" min={0} max={5} value={draft.position.y} onChange={e=>update({position:{...draft.position,y:Number(e.target.value)}})}/></label>
+    <div className="poi-columns"><label>X<input type="number" min={0} max={maxX} value={draft.position.x} onChange={e=>update({position:{...draft.position,x:Number(e.target.value)}})}/></label>
+      <label>Y<input type="number" min={0} max={maxY} value={draft.position.y} onChange={e=>update({position:{...draft.position,y:Number(e.target.value)}})}/></label>
       <label>Alcance<input type="number" min={0} max={20} value={draft.range} onChange={e=>update({range:Number(e.target.value)})}/></label></div>
     <label>Texto público<textarea value={draft.publicText} maxLength={512} onChange={e=>update({publicText:e.target.value})}/></label>
     <label className="poi-private">Notas privadas do mestre<textarea value={draft.gmNotes} maxLength={4096} onChange={e=>update({gmNotes:e.target.value})}/></label>
@@ -85,7 +85,7 @@ function PoiEditor({point,points,onSave,onOverride}:{point:Poi;points:readonly P
       <button aria-label={`Remover ação ${i+1}`} onClick={()=>update({actions:draft.actions.filter((_,j)=>i!==j)})}>×</button>
     </div>)}
     <label className="poi-checkbox"><input type="checkbox" checked={draft.once} onChange={e=>update({once:e.target.checked})}/> Usar uma única vez</label>
-    <button className="poi-primary" onClick={()=>onSave(draft)}>Salvar alteração e reiniciar teste</button>
+    <button className="poi-primary" onClick={()=>onSave(draft)}>{saveLabel}</button>
     <div className="poi-overrides"><button onClick={()=>onOverride(point.id,"reveal")}>Revelar agora</button>
       {point.kind==="door"&&<><button onClick={()=>onOverride(point.id,"open")}>Abrir agora</button><button onClick={()=>onOverride(point.id,"close")}>Fechar agora</button></>}</div>
   </div>;
