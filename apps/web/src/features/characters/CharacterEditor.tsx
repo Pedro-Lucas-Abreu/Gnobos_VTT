@@ -35,7 +35,7 @@ function readPng(file:File):Promise<string>{
   });
 }
 const errorMessage=(e:unknown)=>e instanceof Error?e.message:"Arquivo inválido.";
-export function CharacterEditor({onChange}:{onChange?:(value:Appearance)=>void}){
+export function CharacterEditor({onChange,statusText="Configuração local; nenhum dado é publicado na mesa."}:{onChange?:(value:Appearance)=>void;statusText?:string}){
   const [appearance,setAppearance]=useState<Appearance>(DEFAULT_APPEARANCE);
   const [modular,setModular]=useState<ModularAppearance>(DEFAULT_APPEARANCE);
   const [direction,setDirection]=useState<Direction>("south");
@@ -139,6 +139,6 @@ export function CharacterEditor({onChange}:{onChange?:(value:Appearance)=>void})
         </div>}
       </div>
     </div>
-    <div className="char-footer"><div role="status">{busy?"Carregando…":error?<span className="char-error">{error}</span>:"Configuração local; nenhum dado é publicado na mesa."}</div><div className="char-actions"><label className="char-file">Restaurar JSON<input type="file" accept=".json,application/json" aria-label="Restaurar JSON" onChange={e=>selectFile(e,true)}/></label><button className="char-primary" type="button" disabled={busy} onClick={()=>{try{saveFile(writeAppearance(appearance),"gnobos-personagem.json","application/json");setError("");}catch(e){setError(errorMessage(e));}}}>Salvar aparência</button></div></div>
+    <div className="char-footer"><div role="status">{busy?"Carregando…":error?<span className="char-error">{error}</span>:statusText}</div><div className="char-actions"><label className="char-file">Restaurar JSON<input type="file" accept=".json,application/json" aria-label="Restaurar JSON" onChange={e=>selectFile(e,true)}/></label><button className="char-primary" type="button" disabled={busy} onClick={()=>{try{saveFile(writeAppearance(appearance),"gnobos-personagem.json","application/json");setError("");}catch(e){setError(errorMessage(e));}}}>Salvar aparência</button></div></div>
   </section>;
 }
