@@ -1,6 +1,7 @@
 // Local orchestration. CORE must transact these operations and store action IDs on server.
 import {active,getCombatant,spend} from '../../../../../../packages/rules/src/combat/encounter.ts';
-import {planAction,evaluateCheck,actionDamageExpression,resolveActionDamage,type ActionKind,type ActionPlan,type Outcome} from '../../../../../../packages/rules/src/combat/actions.ts';
+import {planAction,planSpellAction,evaluateCheck,actionDamageExpression,resolveActionDamage,type ActionKind,type ActionPlan,type Outcome} from '../../../../../../packages/rules/src/combat/actions.ts';
+import type {Spellbook} from '../../../../../../packages/rules/src/spellbook.ts';
 import type {Sheet} from '../../../../../../packages/rules/src/sheets/sheet.ts';
 import {type RollLedger,type RollRequest,type Purpose,type Advantage} from '../../../../../../packages/rules/src/dice/roller.ts';
 import {PLAYER_ID,dispatchDemo,type Demo,type Role} from './demo.ts';
@@ -25,6 +26,18 @@ export function beginAction(d:Demo,role:Role,sheets:Record<string,Sheet>,targetI
  const p:PendingAction={id,plan:planAction(kind,sheets[source.id]!,sheets[targetId]!),round:e.round,turn:e.turn,stage:'check'};
  authorize(d,role,p);
  spend(e,source.id,'action'); // Verify resource without mutation until first roll.
+ return p;
+}
+export function beginSpellAction(d:Demo,role:Role,sheets:Record<string,Sheet>,books:Record<string,Spellbook>,targetId:string,spellId:string,id:string):PendingAction {
+ const e=d.present.encounter,source=active(e);
+ getCombatant(e,targetId);
+ const book=books[source.id],sheet=sheets[source.id],target=sheets[targetId];
+ if(!book||book.actorId!==source.id||sheet?.actorId!==source.id||target?.actorId!==targetId)throw new Error('Ficha ou grimório indisponível.');
+ const entry=book.entries.find(x=>x.spell.id===spellId);
+ if(!entry)throw new Error('Adicione a magia ao grimório antes de conjurar.');
+ if(!/^[-_a-zA-Z0-9]{1,96}$/.test(id))throw new Error('Identidade inválida da ação.');
+ const p:PendingAction={id,plan:planSpellAction(entry,sheet,target),round:e.round,turn:e.turn,stage:'check'};
+ authorize(d,role,p);spend(e,source.id,'action');
  return p;
 }
 export function actionContext(p:PendingAction):{expression:string;purpose:Purpose}|undefined {
@@ -53,7 +66,7 @@ export function rollAction(d:Demo,p:PendingAction,role:Role,ledger:RollLedger,re
   const outcome=evaluateCheck(p.plan,record,request.advantage);
   pending={...p,outcome,checkAdvantage:request.advantage,checkId:record.id,stage:outcome.factor?'damage':'finished'};
   const text=outcome.kind==='critical'?'acerto crítico':outcome.kind==='hit'?'acerto':outcome.kind==='miss'?'erro':outcome.kind==='saved'?'salvamento bem-sucedido':'salvamento falhou';
-  const names=getCombatant(next.present.encounter,p.plan.sourceId).name+' → '+getCombatant(next.present.encounter,p.plan.targetId).name;
+  const names=(p.plan.spellName?p.plan.spellName+' · ':'')+getCombatant(next.present.encounter,p.plan.sourceId).name+' → '+getCombatant(next.present.encounter,p.plan.targetId).name;
   next={...next,present:{...next.present,log:[...next.present.log,{gm:names+' · '+text+' ('+outcome.total+' vs '+p.plan.threshold+', natural '+outcome.natural+')',public:names+' · '+text+'.'}].slice(-100)}};
  }else{
   const amount=resolveActionDamage(p.plan,p.outcome!,record);

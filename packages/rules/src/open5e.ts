@@ -112,3 +112,23 @@ export async function loadSrdCatalog({fetcher=fetch,storage,force=false,now=Date
     return {...fallback,message:`Não foi possível atualizar. ${fallback.message}`};
   }
 }
+
+/** Name lookup, inspired by the Obsidian sheet workflow. Never writes partial results into the full SRD cache. */
+export async function searchSrdSpells(query:string,{fetcher=fetch,signal}:{fetcher?:Fetcher;signal?:AbortSignal}={}):Promise<Spell[]>{
+ const q=query.trim();
+ if(q.length<2||q.length>120)throw new Error("Digite entre 2 e 120 caracteres.");
+ // Translate known local aliases for this explicit API query only.
+ const local=OFFLINE_SPELLS.find(s=>s.source.kind==="srd"&&normalizeSearch(s.name)===normalizeSearch(q));
+ const name=local?.aliases[0]??q;
+ const params=new URLSearchParams({document__key:SOURCE_DOCUMENT,name__icontains:name,limit:"50",ordering:"name"});
+ const deadline=AbortSignal.timeout(12_000);
+ const response=await fetcher(API_ROOT+"?"+params,{signal:signal?AbortSignal.any([signal,deadline]):deadline,credentials:"omit",redirect:"error",headers:{Accept:"application/json"}});
+ if(!response.ok)throw new Error("Open5e indisponível.");
+ const raw=await response.text();
+ if(raw.length>4_000_000)throw new Error("Resposta excede limite.");
+ const data=object(JSON.parse(raw));
+ if(!Array.isArray(data.results)||data.results.length>50||typeof data.count!=="number"||!Number.isInteger(data.count)||data.count<0||data.count<data.results.length)throw new Error("Busca Open5e inválida.");
+ const results=data.results.map(parseOpen5eSpell);
+ if(new Set(results.map(s=>s.id)).size!==results.length)throw new Error("Resposta duplicada.");
+ return results; // At most 50 matches; refine query for more.
+}

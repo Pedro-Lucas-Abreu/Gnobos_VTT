@@ -10,8 +10,11 @@ import {SheetPanel} from '../sheets/SheetPanel.tsx';
 import {initialSheets,updateSheet} from '../sheets/demo.ts';
 import {deriveSheet,type CheckRoll,type Sheet} from '../../../../../../packages/rules/src/sheets/sheet.ts';
 import {ActionPanel} from './ActionPanel.tsx';
-import {beginAction,actionContext,rollAction,confirmAction,type PendingAction} from './actionDemo.ts';
+import {beginAction,beginSpellAction,actionContext,rollAction,confirmAction,type PendingAction} from './actionDemo.ts';
 import type {ActionKind} from '../../../../../../packages/rules/src/combat/actions.ts';
+import {SpellbookPanel} from '../spellbook/SpellbookPanel.tsx';
+import {readBooks,saveBooks,updateBook} from '../spellbook/demo.ts';
+import type {Spellbook} from '../../../../../../packages/rules/src/spellbook.ts';
 import './combat.css';
 
 function storage(){try{return window.localStorage;}catch{return undefined;}}
@@ -37,9 +40,11 @@ export function CombatPanel(){
   const [ledger,setLedger]=useState(()=>new RollLedger()),[prefs,setPrefs]=useState(()=>readPreferences(storage())),[,setRevision]=useState(0);
   const [diceOpen,setDiceOpen]=useState(false),[dicePurpose,setDicePurpose]=useState<Purpose>('free'),[diceKey,setDiceKey]=useState(0),[rollId,setRollId]=useState(''),[prefsError,setPrefsError]=useState(false);
   const [sheets,setSheets]=useState(initialSheets),[sheetOpen,setSheetOpen]=useState(false),[sheetError,setSheetError]=useState('');
+  const [books,setBooks]=useState(()=>readBooks(storage())),[bookOpen,setBookOpen]=useState(false),[bookNotice,setBookNotice]=useState("");
   const [pending,setPending]=useState<PendingAction|null>(null),[actionRollOpen,setActionRollOpen]=useState(false);
   const [lockedCheck,setLockedCheck]=useState<{expression:string;purpose:Purpose;label:string}|undefined>();
-  const diceDialog=useRef<HTMLDialogElement>(null),sheetDialog=useRef<HTMLDialogElement>(null);
+  const diceDialog=useRef<HTMLDialogElement>(null),sheetDialog=useRef<HTMLDialogElement>(null),bookDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{if(bookOpen&&bookDialog.current&&!bookDialog.current.open)bookDialog.current.showModal();},[bookOpen]);
   useEffect(()=>{if(sheetOpen&&sheetDialog.current&&!sheetDialog.current.open)sheetDialog.current.showModal();},[sheetOpen]);
   useEffect(()=>{if(diceOpen&&diceDialog.current&&!diceDialog.current.open)diceDialog.current.showModal();},[diceOpen]);
   const {present:s,error}=demo,e=s.encounter,turn=active(e),gm=role==='gm',selected=getCombatant(e,selectedId);
@@ -58,13 +63,15 @@ export function CombatPanel(){
   const start=(kind:ActionKind)=>{try{if(pending)throw new Error('Já existe uma ação pendente.');setPending(beginAction(demo,role,sheets,actionTarget,kind,crypto.randomUUID()));}catch(err){actionError(err);}};
   const openActionRoll=()=>{if(!pending||!canResolveAction)return;const ctx=actionContext(pending);if(!ctx)return;setActionRollOpen(true);setLockedCheck({...ctx,label:ctx.purpose==='damage'?'Dano da ação':ctx.purpose==='save'?'Salvamento do alvo':'Ataque contra CA'});setDicePurpose(ctx.purpose);setDiceKey(n=>n+1);setDiceOpen(true);};
   const applyAction=()=>{if(!pending)return;try{setDemo(confirmAction(demo,pending,role,ledger));setPending(null);}catch(err){actionError(err);}};
+  const changeBook=(book:Spellbook)=>{const next=updateBook(books,role,detail.id,book);setBooks(next);setBookNotice(saveBooks(storage(),next)?"Grimório salvo neste navegador.":"Grimório salvo apenas nesta sessão.");};
+  const castFromBook=(spellId:string,targetId:string)=>{try{if(pending||detail.id!==turn.id)throw new Error('Aguarde seu turno e conclua a ação anterior.');setPending(beginSpellAction(demo,role,sheets,books,targetId,spellId,crypto.randomUUID()));setSelectedId(targetId);setBookOpen(false);}catch(err){setBookNotice(err instanceof Error?err.message:'Não foi possível conjurar.');}};
   const onRoll=(req:RollRequest)=>{if(actionRollOpen){if(!pending)throw new Error('Ação não encontrada.');const next=rollAction(demo,pending,role,ledger,req);setDemo(next.demo);setPending(next.pending);setRevision(n=>n+1);return next.receipt;}if(lockedCheck&&(req.expression!==lockedCheck.expression||req.purpose!==lockedCheck.purpose))throw new Error('A fórmula deste teste vem da ficha.');const receipt=resolveDemo(ledger,profile,req);setRevision(n=>n+1);return receipt;};
   const route=useMemo(()=>hover&&canControlTurn&&!s.paused?movementRoute(s,hover):undefined,[s,hover,canControlTurn]);
   const send=(cmd:Command)=>{if(pending&&cmd.kind!=='reset'&&cmd.kind!=='pause'){actionError(new Error('Conclua ou descarte a ação pendente primeiro.'));return;}setDemo(old=>dispatchDemo(old,role,cmd));setHover(null);
-    if(cmd.kind==='reset'&&gm){setLedger(new RollLedger());setPending(null);setActionRollOpen(false);setRollId('');setDiceOpen(false);setSheets(initialSheets());setSheetOpen(false);setLockedCheck(undefined);setSheetError('');}
+    if(cmd.kind==='reset'&&gm){setLedger(new RollLedger());setPending(null);setBookOpen(false);setActionRollOpen(false);setRollId('');setDiceOpen(false);setSheets(initialSheets());setSheetOpen(false);setLockedCheck(undefined);setSheetError('');}
   };
   const select=(id:string)=>{setSelectedId(id);setHover(null);};
-  const switchRole=(r:Role)=>{setRole(r);setActionRollOpen(false);setSelectedId(PLAYER_ID);setHover(null);setRollId('');setDiceOpen(false);setSheetOpen(false);setLockedCheck(undefined);setSheetError('');};
+  const switchRole=(r:Role)=>{setRole(r);setBookOpen(false);setActionRollOpen(false);setSelectedId(PLAYER_ID);setHover(null);setRollId('');setDiceOpen(false);setSheetOpen(false);setLockedCheck(undefined);setSheetError('');};
   const onTile=(cell:Cell)=>{const occupant=Object.entries(s.positions).find(([,p])=>same(cell,p));if(occupant){select(occupant[0]);return;}if(canControlTurn&&!s.paused)send({kind:'move',to:cell});};
   const invalidAmount=damage.trim()===''||!Number.isInteger(Number(damage))||Number(damage)<0||Number(damage)>1000000;
   const invalidDuration=duration.trim()===''||!Number.isInteger(Number(duration))||Number(duration)<0||Number(duration)>1000;
@@ -107,14 +114,14 @@ export function CombatPanel(){
             })}
           </div>
           <div className="cb-board-bottom"><span className="cb-map-legend"><i className="ally"/> Aliado <i className="foe"/> Inimigo</span><span>{route?(route.cost+' pés · '+(route.affordable?'trajeto disponível':'movimento insuficiente')):'Clique em um token para selecionar.'}</span></div>
-          <ActionPanel sourceName={turn.name} targetId={actionTarget} targets={e.combatants.filter(c=>c.id!==turn.id).map(c=>({id:c.id,name:c.name}))} spell={sheets[turn.id]!.spellAbility!==null} gm={gm} canStart={canControlTurn&&!s.paused&&turn.resources.action>0&&!atZero(turn)} canResolve={canResolveAction} pending={pending} onTarget={select} onStart={start} onRoll={openActionRoll} onConfirm={applyAction} onCancel={()=>{if(canResolveAction)setPending(null);}}/>
+          <ActionPanel sourceName={turn.name} targetId={actionTarget} targets={e.combatants.filter(c=>c.id!==turn.id).map(c=>({id:c.id,name:c.name}))} spell={sheets[turn.id]!.spellAbility!==null} gm={gm} canStart={canControlTurn&&!s.paused&&turn.resources.action>0&&!atZero(turn)} canResolve={canResolveAction} pending={pending} onTarget={select} onStart={start} onRoll={openActionRoll} onConfirm={applyAction} onCancel={()=>{if(canResolveAction)setPending(null);}} onBook={()=>{select(turn.id);setBookNotice("");setBookOpen(true);}}/>
           <section className="cb-log"><div className="cb-section-title"><h2>Registro de combate</h2><span>{s.log.length}</span></div><div className="cb-log-items" role="log" aria-label="Registro de combate">{[...s.log].reverse().map((x,i)=><p key={i}><span>·</span>{gm?x.gm:x.public}</p>)}</div></section>
         </section>
         <aside className="cb-details cb-panel">
           <div className="cb-character-head"><div className="cb-portrait"><Sprite id={detail.id}/></div><div><small>{PORTRAITS[detail.id]!.role}</small><h2>{detail.name}</h2><span className="cb-character-badge">{isTurn?'Turno atual':gm?'Selecionado':'Seu personagem'}</span></div></div>
           {!gm&&selected.id!==PLAYER_ID&&<div className="cb-target-label">Alvo selecionado: <strong>{selected.name}</strong> · {atZero(selected)?'0 PV':bloodied(selected)?'Bloodied':'De pé'}</div>}
           <Health c={detail} exact/>
-          <section className="cb-section"><div className="cb-section-title"><h3>Ficha mecânica</h3><span>Nível {sheets[detail.id]!.level}</span></div><div className="cb-duo"><span>CA <strong>{sheets[detail.id]!.armorClass}</strong></span><span>Prof. <strong>+{deriveSheet(sheets[detail.id]!).proficiency}</strong></span></div><button className="cb-secondary cb-full" onClick={()=>{setSheetError('');setSheetOpen(true);}}>Abrir ficha de {detail.name}</button></section>
+          <section className="cb-section"><div className="cb-section-title"><h3>Ficha mecânica</h3><span>Nível {sheets[detail.id]!.level}</span></div><div className="cb-duo"><span>CA <strong>{sheets[detail.id]!.armorClass}</strong></span><span>Prof. <strong>+{deriveSheet(sheets[detail.id]!).proficiency}</strong></span></div><button className="cb-secondary cb-full" onClick={()=>{setBookNotice("");setBookOpen(true);}}>Grimório de {detail.name} ({books[detail.id]!.entries.length})</button><button className="cb-secondary cb-full" onClick={()=>{setSheetError('');setSheetOpen(true);}}>Abrir ficha de {detail.name}</button></section>
           <section className="cb-section"><div className="cb-section-title"><h3>Recursos do turno</h3><span>{isTurn?'Ativo':'Fora do turno'}</span></div>
             <div className="cb-movement"><span>Movimento</span><strong>{detail.resources.movement} <small>/ {detail.speed} pés</small></strong></div>
             <div className="cb-move-track"><i style={{width:Math.min(100,100*detail.resources.movement/Math.max(1,detail.speed))+'%'}}/></div>
@@ -141,6 +148,11 @@ export function CombatPanel(){
 
         </aside>
       </div>
+      {bookOpen&&<dialog ref={bookDialog} className="cb-dice-panel gd-shell" aria-label="Grimório do personagem" onCancel={ev=>{ev.preventDefault();setBookOpen(false);}}>
+        <div className="cb-dice-header"><div><h2>Grimório de {detail.name}</h2><p>Magias conhecidas · busca Open5e e homebrew</p></div><button className="cb-secondary" onClick={()=>setBookOpen(false)}>Voltar ao combate</button></div>
+        {bookNotice&&<p role="status">{bookNotice}</p>}
+        <SpellbookPanel key={detail.id} book={books[detail.id]!} level={sheets[detail.id]!.level} gm={gm} canCast={detail.id===turn.id&&canControlTurn&&!pending&&!s.paused&&turn.resources.action>0&&sheets[detail.id]!.spellAbility!==null} targets={e.combatants.filter(c=>c.id!==detail.id).map(c=>({id:c.id,name:c.name}))} onChange={changeBook} onCast={castFromBook} onManual={()=>{setBookOpen(false);openDice();}}/>
+      </dialog>}
       {sheetOpen&&<dialog ref={sheetDialog} className="cb-dice-panel gd-shell" aria-label="Ficha mecânica" onCancel={ev=>{ev.preventDefault();setSheetOpen(false);}}>
         <div className="cb-dice-header"><div><h2>Ficha de {detail.name}</h2><p>Atributos, proficiências e testes · dados da mesma mesa.</p></div><button className="cb-secondary" onClick={()=>setSheetOpen(false)}>Voltar ao combate</button></div>
         <SheetPanel sheet={sheets[detail.id]!} name={detail.name} onChange={changeSheet} onCheck={openCheck}/>
