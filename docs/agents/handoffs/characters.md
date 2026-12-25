@@ -1,34 +1,33 @@
 # Handoff — CHAR
 - Issue: [#3](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/issues/3)
 - Branch: `work/characters/3-creator`
-- PR: [#15](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/15) (rascunho, revisão independente pendente)
+- PR: [#15](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/15) (rascunho)
 - Estado: EM REVISÃO
-- Sessão: CHAR-20261224-C / LIBERADO após checkpoint desta etapa
+- Sessão: CHAR-20261224-D / LIBERADO após push
 - Atualizado: 2026-12-24 (America/Sao_Paulo)
-- Base: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`
-- Checkpoint inicial remoto: `c3b96f3f7b0114ea71ca068a047ec29f25e671b0`; novo checkpoint de UI/testes é a head desta branch.
-- Arquivos: packages/world/src/characters, packages/world/test/characters-appearance.test.ts, apps/web/src/features/characters, documentação CHAR.
+- Base: `0b4e83f1923d1179d3779a662e3d4b43dc4dcb58`; retomada a partir de `c6223da`. O checkpoint novo é a head desta branch.
+- Arquivos: packages/world/src/characters, packages/world/test/characters-*.test.ts, apps/web/src/features/characters, documentação CHAR.
 
-## Feito
-- Aparência cosmética versionada, seis espécies visuais, quatro cabelos, quatro vestimentas, cinco armas, quatro acessórios, quatro cores. Composição original determinística 32x32 e idle/walk em quatro direções.
-- Manifesto de PNG estático ou grade; template de linhas e LPC clássico; valida estrutura PNG, dimensões, quadros/FPS e créditos. Decodificação real no browser. Exportação/restore JSON.
-- React/Canvas isolado com prévia animada, controles PT-BR e importação. Inventário de origem em README da feature; catálogo original MIT, ligação ao LPC externo com créditos sem incorporação de código/arte de terceiros.
-- Não há sincronização, persistência ou efeito mecânico de equipamentos.
+## Feito e decisões
+- Entrega anterior (editor, composição 32x32, importação PNG, JSON) revisada pelo QA no head `c6223da`, sem bloqueadores (comentário no PR #15).
+- `ref.ts`: `appearanceId` canônico no formato de `AppearanceRefV1`, sem mudar o contrato do CORE. `cache.ts`: cache LRU de quadros compostos.
+- Sugestão do QA resolvida: nova seleção descarta a importação pendente. Tempo não finito cai no primeiro quadro.
 
-## Testes executados
-- `node --test packages/world/test/characters-appearance.test.ts`: 7/7 aprovados.
-- `pnpm test`: 20/20 locais (scratch continha também 3 testes CORE de trabalho anterior; estes arquivos CORE não foram publicados no PR CHAR; artefato do CHAR tem 7 testes novos).
-- `pnpm typecheck`: aprovado; `pnpm build`: aprovado (aviso de tamanho de chunk já existente).
-- `pnpm --filter @gnobos/web exec vite build --config src/features/characters/vite.preview.config.ts`: aprovado.
-- Vite local 5191 + `CHROMIUM_PATH=/tmp/chromium node apps/web/src/features/characters/preview-test.mjs`: aprovado, preview renderizado, espécie/arma exportadas, restauração JSON, PNG real, créditos e rejeição de PNG inválido, sem erros de página. Primeiro ensaio falhou pela ausência do executável Chromium; o CORE recuperou o binário temporário e um teste revelou label não exata, corrigida antes da verificação bem-sucedida.
-- `pnpm test:e2e` da mesa: não executado neste checkpoint isolado; Playwright independente do CHAR executado. Revisor deve rodar CI/E2E completo na branch exata.
+## Testes executados (Node 24.24.0)
+- `pnpm test`: 22/22 em três execuções seguidas. A primeira execução do dia falhou em 1 teste de `apps/server/test/table.test.ts` (sintoma compatível com #20, correção no PR #21, ausente nesta branch).
+- `pnpm typecheck`, `pnpm build` (aviso de chunk já existente) e build da prévia: aprovados.
+- `preview-test.mjs` com Chromium: aprovado, incluindo o novo caso de importação descartada.
+- `pnpm test:e2e`: 1/1 aprovado.
 
 ## Pendências / riscos
-- Prévia não é entrada da mesa: não há integração de avatar com Colyseus/Phaser. Domínio permite importar dados PNG de usuário, não os autoriza/licencia; preservar créditos e responsabilidade por direitos de uso. Servidor futuro deve validar tipo real e dimensões/limites e limitar armazenamento.
-- LPC clássico limitado a quadros 64×64 e direção idle a quadro inicial; folhas não padronizadas exigem preparação externa. Nenhum sprite LPC bundled e nenhuma garantia de toda a variedade externa.
+- A candidata #19 (`dc9ad40`) contém o CHAR até `c6223da`; falta incluir este checkpoint.
+- Aparência ainda não aparece na mesa. Sprites importados não são compartilháveis.
+- A revisão do QA não cobre este checkpoint.
 
 ## Próximo passo exato
-- Revisão independente por QA em PR #15: conferir diff e CI; rodar pnpm install/test/typecheck/build, prévia e script Playwright conforme README, e E2E de mesa. Depois abrir tarefa de integração CORE-CHAR usando AppearanceRef e identidade autenticada, publicar apenas aparência autorizada no estado da sala e renderizar animado sem alterar regras. CORE será responsável pela ligação a avatares.
+- CORE (#19): incorporar a head desta branch e ligar `fromAppearanceRef` ao avatar da sessão (ver README da feature). Aceite: só o dono altera; novo cliente e reconexão recebem a aparência; duas janelas; render animado por direção e idle.
+- QA: revisar `c6223da..head`.
+- CHAR depois disso: item 4 do guia (efeitos visuais) com RULES e CORE; ainda não iniciado.
 
 ## Transferência
-- Retome na branch acima e consulte a head no GitHub. A sessão anterior foi interrompida, checkpoint local recuperado e publicado pela sessão C. Session slot liberado após publicação. Sem merge em main.
+- Retome na branch acima e confira a head no GitHub. Sem merge na main.

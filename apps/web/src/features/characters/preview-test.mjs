@@ -31,8 +31,12 @@ try{
   await page.getByText("Sprite importado ·", {exact:false}).waitFor();
   const imported=JSON.parse(await download());assert.equal(imported.kind,"sprite");
   assert.equal(imported.credits,"Fixture original");assert.equal(imported.clips.south.walk.frames.length,2);
+  const apply=page.getByRole("button",{name:"Usar sprite"});
+  await page.getByLabel("Carregar PNG").setInputFiles({name:"sprite.png",mimeType:"image/png",buffer:png});
+  await apply.waitFor();
   await page.getByLabel("Carregar PNG").setInputFiles({name:"bad.png",mimeType:"image/png",buffer:Buffer.from("not a PNG")});
   await page.getByRole("status").filter({hasText:"PNG"}).waitFor();
+  assert.equal(await apply.count(),0,"a failed selection must discard the older pending import");
   assert.equal(JSON.parse(await download()).kind,"sprite");
   if(process.env.CHAR_SCREENSHOT)await page.screenshot({path:process.env.CHAR_SCREENSHOT,fullPage:true});
   assert.deepEqual(errors,[]);
