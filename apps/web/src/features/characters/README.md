@@ -21,3 +21,9 @@ Teste: com servidor de prévia ativo, `node apps/web/src/features/characters/pre
 | [Roll20, imagens de personagem/token](https://help.roll20.net/) | Benchmark conceitual: selecionar/atribuir imagem. | Não incorporado. Interface própria. |
 
 Sem arquivos PNG de terceiros, sem dependência adicional e sem cópia de estética de outro VTT. Testes geram fixtures originais.
+
+## Para a integração CORE (proposta)
+- `packages/world/src/characters/ref.ts`: `toAppearanceRef` / `fromAppearanceRef` produzem e validam `{schemaVersion: 1, appearanceId}`, o mesmo formato de `AppearanceRefV1` da candidata #19. O id leva só opções do catálogo e cores (até 96 caracteres).
+- Servidor: receber o ref do próprio jogador, validar com `fromAppearanceRef`, gravar no avatar da sessão autenticada e publicar somente o id canônico. Ignorar identidade enviada pelo cliente.
+- Cliente: `createCompositionCache().frame(aparência, direção, movimento, tempo)` devolve os retângulos 32x32 do quadro, reaproveitados entre avatares iguais.
+- Sprites PNG importados ficam fora: exigem decodificação e limites no servidor, além de armazenamento.

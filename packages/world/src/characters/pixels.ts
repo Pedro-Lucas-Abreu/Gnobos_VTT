@@ -1,9 +1,16 @@
 import type {ModularAppearance,Direction,Motion} from "./appearance.ts";
 export const TOKEN_SIZE=32;
 export type PixelRect={x:number;y:number;width:number;height:number;color:string};
+export const FRAME_MS={walk:125,idle:600} as const;
+export const FRAME_COUNT={walk:4,idle:2} as const;
+/** Index of the visible frame; non-finite or negative times fall back to the first one. */
+export function animationFrame(motion:Motion,timeMs:number):number{
+  const at=Number.isFinite(timeMs)?Math.max(0,timeMs):0;
+  return Math.floor(at/FRAME_MS[motion])%FRAME_COUNT[motion];
+}
 /** Deterministic original 32x32 modular pixel art, independent of Canvas and Phaser. */
 export function composeCharacter(a:ModularAppearance,direction:Direction,motion:Motion,timeMs:number):PixelRect[]{
-  const frame=motion==="walk"?Math.floor(Math.max(0,timeMs)/125)%4:Math.floor(Math.max(0,timeMs)/600)%2;
+  const frame=animationFrame(motion,timeMs);
   const swing=motion==="walk"?[0,2,0,-2][frame]!:0;
   const bob=motion==="walk"?frame%2:frame;
   const short=a.species==="dwarf"||a.species==="halfling"?3:0;

@@ -59,13 +59,15 @@ export function CharacterEditor({onChange}:{onChange?:(value:Appearance)=>void})
   }
   async function load(file:File,isJson=false){
     const request=++operation.current;setBusy(true);setError("");
+    // A new selection replaces any unapplied import, even if the new file turns out to be invalid.
+    setPending(null);
     try{
       if(isJson){
         if(file.size>MAX_JSON_CHARS)throw new Error("Arquivo de aparência muito grande.");
         const restored=readAppearance(await file.text());
         const img=restored.kind==="sprite"?await loadBitmap(restored.image.dataUrl):null;
         if(request!==operation.current)return;
-        setPending(null);change(restored,img);if(restored.kind==="sprite")setCredits(restored.credits);
+        change(restored,img);if(restored.kind==="sprite")setCredits(restored.credits);
       }else{
         const url=await readPng(file);const img=await loadBitmap(url);
         if(request!==operation.current)return;
