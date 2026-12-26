@@ -30,6 +30,7 @@ export function useTableSession(){
   const [name,setName]=useState("");
   const [code,setCode]=useState(new URLSearchParams(location.search).get("sala")??"");
   const [busy,setBusy]=useState(false);
+  const [password,setPassword]=useState("");
   const [status,setStatus]=useState("");
   const [online,setOnline]=useState(true);
   const [target,setTarget]=useState<Cell|null>(null);
@@ -59,7 +60,7 @@ export function useTableSession(){
     const options={...(who?{name:who}:{}),token};
     try{
       let r:GameRoom;
-      if(create)r=await client.create<WireState>(ROOM,options);
+      if(create)r=await client.create<WireState>(ROOM,{...options,...(password?{password}:{})});
       else{
         try{r=await client.joinById<WireState>(wanted,options);}
         catch(error){
@@ -72,7 +73,7 @@ export function useTableSession(){
       rememberTable({code:r.roomId,token,name:who,gm:create||!!saved?.gm,used:Date.now()});
       attach(r);
     }
-    catch{setStatus("Não foi possível entrar. Confira o código. Se a mesa estiver fechada, peça a quem já participa para abri-la.");}
+    catch{setStatus(create?"Não foi possível criar a mesa. Se o servidor pede senha, confira-a.":"Não foi possível entrar. Confira o código. Se a mesa estiver fechada, peça a quem já participa para abri-la.");}
     finally{setBusy(false);}
   }
   function choose(cell:Cell){
@@ -151,6 +152,6 @@ export function useTableSession(){
   function togglePause(){if(room&&online&&gm)room.send("pause",!latest.current.paused);}
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
-  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,target,choose,connect,share,togglePause,leave,sendAppearance,features};
+  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,leave,sendAppearance,features};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

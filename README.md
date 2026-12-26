@@ -40,7 +40,7 @@ cloudflared tunnel --url http://localhost:2567
 
 Envie aos amigos o endereço `https://….trycloudflare.com` e o código da mesa. O endereço muda a cada execução, e a lista “suas mesas” do navegador é por endereço: com um endereço novo, quem criou a mesa não consegue retomá-la como mestre. Para campanhas longas, use um endereço fixo.
 
-**Em um servidor.** O `Dockerfile` na raiz gera a imagem. Variáveis: `PORT`, `HOST`, `DATA_DIR`. Monte um volume persistente em `DATA_DIR`; sem ele as mesas somem quando o servidor é recriado. Rode uma única instância e use HTTPS.
+**Em um servidor.** O `Dockerfile` na raiz gera a imagem. Variáveis: `PORT`, `HOST`, `DATA_DIR`, `TABLE_PASSWORD` (defina em qualquer servidor público ou túnel, para estranhos não criarem mesas). Monte um volume persistente em `DATA_DIR`; sem ele as mesas somem quando o servidor é recriado. Rode uma única instância e use HTTPS.
 
 **Mesas salvas.** Mapa, pontos de interesse, personagens, posições, itens e rolagens são gravados em `data/`. A identidade de cada pessoa é uma chave guardada no navegador dela: quem limpa os dados do navegador ou troca de aparelho entra como jogador novo, inclusive o mestre. Quem já participa pode reabrir uma mesa fechada.
 

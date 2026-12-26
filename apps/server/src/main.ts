@@ -7,7 +7,7 @@ const host = process.env.HOST ?? "127.0.0.1";
 const dataDir = process.env.DATA_DIR ?? fileURLToPath(new URL("../../../data", import.meta.url));
 const built = fileURLToPath(new URL("../../web/dist", import.meta.url));
 const clientDir = process.env.NODE_ENV === "production" && existsSync(built) ? built : undefined;
-const server = createGameServer({ dataDir, clientDir });
+const server = createGameServer({ dataDir, clientDir, createPassword: process.env.TABLE_PASSWORD });
 await server.listen(port, host);
 console.log(`Gnobos VTT: http://${host}:${port}${clientDir ? "" : " (somente multiplayer)"}`);
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

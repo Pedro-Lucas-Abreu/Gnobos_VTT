@@ -153,6 +153,10 @@ export class TableFeatures {
     }
     for (const key of this.last.keys()) if (key.startsWith(sessionId + " ")) this.last.delete(key);
   }
+  forget(memberId: string) {
+    this.sprites.delete(memberId);
+    this.returnItems(memberId);
+  }
   snapshot(members: ReadonlySet<string>): FeatureSnapshot {
     const rolls = this.ledger.history({ actorId: "", isGM: true }, 100).map(record => this.named(record));
     return {

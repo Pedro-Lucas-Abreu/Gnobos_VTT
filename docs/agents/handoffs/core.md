@@ -91,3 +91,8 @@
 - Testes (Node 24): typecheck, `pnpm test` 66/66, build, e2e 6/6, `pnpm start` local respondeu. Docker sem daemon no ambiente: imagem não construída. Nenhum deploy feito.
 - **Revisão de segurança independente PENDENTE** (o agente revisor parou por limite de uso). Fazer antes de expor a mesa publicamente por longo prazo: identidade/GM, projeção após retomada, abuso anônimo.
 - Próximo: revisão acima; escolha de hospedagem pelo Pedro (precisa de disco persistente); depois combate #39, MAP #28–#36, UX #26.
+
+## Correções da revisão de segurança — 25/12/2026
+- Revisão por agente separado sobre 1d1bf19 feita. Corrigido: recarregar devolve o lugar ao dono; `TABLE_PASSWORD` para criar mesas; recusa criação com armazenamento cheio; membro ausente mais antigo dá lugar a novo; pausa preservada; arquivo danificado não vaza texto; fsync e nova tentativa de gravação.
+- Limites restantes: sem limite por IP (com senha definida, só quem a tem cria mesas); mesas antigas não são apagadas automaticamente; as correções não passaram por nova revisão.
+- Testes: typecheck, `pnpm test` 67/67, build, e2e 6/6.

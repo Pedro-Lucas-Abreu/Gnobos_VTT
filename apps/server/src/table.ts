@@ -1,5 +1,5 @@
 import { Room, type Client } from "@colyseus/core";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
@@ -8,7 +8,7 @@ import {decodeAppearanceId} from "@gnobos/world/characters/ref";
 import {sceneCooldown} from "./png.ts";
 import {initialScene,prepareScene,entryCells} from "./scene.ts";
 import {TableFeatures} from "./features.ts";
-import { CAMPAIGN_CODE, PLAYER_TOKEN, hashToken, newMemberId, type Campaign, type CampaignStore, type Member } from "./store.ts";
+import { CAMPAIGN_CODE, PLAYER_TOKEN, CampaignStore, hashToken, newMemberId, type Campaign, type Member } from "./store.ts";
 import { AvatarState, TableState } from "./state.ts";
 
 const colors = ["#e3b56a", "#7bbba8", "#b59ad9", "#d8887d", "#88a9d7", "#d7bf85", "#83aec5", "#b0bf77"];
@@ -17,7 +17,7 @@ const MAX_MEMBERS = 32;
 const openCodes = new Set<string>();
 const MAX_OPEN_TABLES = 40;
 
-type JoinOptions = { name?: unknown; token?: unknown; campaign?: unknown };
+type JoinOptions = { name?: unknown; token?: unknown; campaign?: unknown; password?: unknown };
 /** A session in the room. Only members with a token are remembered after leaving. */
 type Seat = { memberId: string; tokenHash?: string };
 
@@ -35,6 +35,9 @@ export class TableRoom extends Room {
   private seats = new Map<string, Seat>();
   private members = new Map<string, Member>();
   private dirty = false;
+  /** What the master last chose; the live flag is lifted while they are away. */
+  private pauseChoice = false;
+  private reconnections = new Map<string, ReturnType<Room["allowReconnection"]>>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private lastMove = new Map<string, number>();
   private lastAppearance = new Map<string, number>();
@@ -46,13 +49,19 @@ export class TableRoom extends Room {
   // Internal preparation reference; never attach private data to the broadcast schema.
   private readonly gmContext: GmContextV1 = { schemaVersion: 1, preparationId: randomUUID() };
 
-  async onCreate(options: JoinOptions & { store?: CampaignStore } = {}) {
+  async onCreate(options: JoinOptions & { store?: unknown; createPassword?: string } = {}) {
     // Server definition options override anything a client sends under the same key.
-    this.store = options.store;
+    this.store = options.store instanceof CampaignStore ? options.store : undefined;
     if (openCodes.size >= MAX_OPEN_TABLES) throw new Error("Servidor cheio.");
     this.state.paused = false;
     this.state.sceneRevision=0;
     if (options.campaign !== undefined) this.resume(options);
+    else {
+      // Reopening needs a member's token; only brand new tables ask for the server password.
+      const given = typeof options.password === "string" ? options.password : "";
+      if (options.createPassword && !timingSafeEqual(Buffer.from(hashToken(given)), Buffer.from(hashToken(options.createPassword)))) throw new Error("Senha para criar mesas incorreta.");
+      if (this.store?.full()) throw new Error("Limite de mesas salvas atingido.");
+    }
     openCodes.add(this.roomId);
     await this.setPrivate(true);
     this.onMessage("move", (client, message: unknown) => {
@@ -76,7 +85,7 @@ export class TableRoom extends Room {
     this.onMessage("pause", (client, message: unknown) => {
       const command = parseTableCommand("pause", message);
       if (command?.type === "pause" && mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) {
-        this.state.paused = command.paused;
+        this.state.paused = this.pauseChoice = command.paused;
         this.touch();
       }
     });
@@ -149,6 +158,7 @@ export class TableRoom extends Room {
     this.published = saved.published;
     this.entries = saved.published.revision ? entryCells(saved.published) : [...spawnCells];
     this.members = new Map(Object.entries(saved.members));
+    this.pauseChoice = saved.paused;
     this.state.paused = saved.paused;
     this.state.sceneRevision = saved.published.revision;
     this.features.restore(saved.features);
@@ -158,11 +168,16 @@ export class TableRoom extends Room {
     const token = typeof options.token === "string" && PLAYER_TOKEN.test(options.token) ? options.token : undefined;
     let tokenHash = token ? hashToken(token) : undefined;
     let member = tokenHash ? this.members.get(tokenHash) : undefined;
-    // A second tab with the same token joins as a guest instead of sharing the seat.
-    if (member && [...this.seats.values()].some(seat => seat.tokenHash === tokenHash)) { member = undefined; tokenHash = undefined; }
+    const held = member ? [...this.seats].find(([, seat]) => seat.tokenHash === tokenHash)?.[0] : undefined;
+    if (held !== undefined) {
+      // A dropped seat (reload, lost network) is handed to its owner. A live one means
+      // a second tab, which joins as a guest instead of sharing the seat.
+      if (this.state.players.get(held)?.connected) { member = undefined; tokenHash = undefined; }
+      else this.release(held);
+    }
     const returning = member !== undefined;
     if (!member) {
-      if (tokenHash && this.members.size >= MAX_MEMBERS) tokenHash = undefined;
+      if (tokenHash && this.members.size >= MAX_MEMBERS && !this.evictMember()) tokenHash = undefined;
       member = { id: newMemberId(), name: "", color: colors[(this.members.size || this.seats.size) % colors.length]!, appearanceId: "", direction: "up" };
       if (tokenHash) this.members.set(tokenHash, member);
     }
@@ -170,7 +185,7 @@ export class TableRoom extends Room {
     // The role comes from who created the table, never from anything the client claims.
     this.gmId ??= member.id;
     const gm = this.gmId === member.id;
-    if (gm) this.hostId = client.sessionId;
+    if (gm) { this.hostId = client.sessionId; this.state.paused = this.pauseChoice; }
     const actor = new AvatarState();
     member.name = returning && typeof options.name !== "string" ? member.name : playerName(options.name);
     actor.name = member.name;
@@ -188,8 +203,12 @@ export class TableRoom extends Room {
   async onDrop(client: Client) {
     const actor = this.state.players.get(client.sessionId);
     if (actor) actor.connected = false;
-    try { await this.allowReconnection(client, 30); }
-    catch { this.removePlayer(client.sessionId); }
+    try {
+      const reconnection = this.allowReconnection(client, 30);
+      this.reconnections.set(client.sessionId, reconnection);
+      await reconnection;
+    } catch { this.removePlayer(client.sessionId); }
+    finally { this.reconnections.delete(client.sessionId); }
   }
 
   onReconnect(client: Client) {
@@ -205,6 +224,24 @@ export class TableRoom extends Room {
     clearTimeout(this.saveTimer);
     this.flush();
     openCodes.delete(this.roomId);
+  }
+
+  /** Frees a dropped seat for its owner and cancels the old session's way back. */
+  private release(sessionId: string) {
+    const pending = this.reconnections.get(sessionId);
+    this.removePlayer(sessionId);
+    pending?.reject();
+  }
+
+  /** Makes room by forgetting whoever has been away longest, never the master. */
+  private evictMember(): boolean {
+    const seated = new Set([...this.seats.values()].map(seat => seat.tokenHash));
+    const away = [...this.members].filter(([hash, m]) => m.id !== this.gmId && !seated.has(hash))
+      .sort((a, b) => (a[1].seen ?? 0) - (b[1].seen ?? 0))[0];
+    if (!away) return false;
+    this.members.delete(away[0]);
+    this.features.forget(away[1].id);
+    return true;
   }
 
   private removePlayer(id: string) {
@@ -225,7 +262,7 @@ export class TableRoom extends Room {
   private remember(sessionId: string) {
     const hash = this.seats.get(sessionId)?.tokenHash, actor = this.state.players.get(sessionId);
     const member = hash ? this.members.get(hash) : undefined;
-    if (member && actor) Object.assign(member, { x: actor.x, y: actor.y, direction: actor.direction, appearanceId: actor.appearanceId });
+    if (member && actor) Object.assign(member, { x: actor.x, y: actor.y, direction: actor.direction, appearanceId: actor.appearanceId, seen: Date.now() });
   }
 
   /** Saves shortly after a change, grouping bursts such as walking. */
@@ -242,11 +279,16 @@ export class TableRoom extends Room {
     this.dirty = false;
     for (const sessionId of this.seats.keys()) this.remember(sessionId);
     const campaign: Campaign = {
-      version: 1, code: this.roomId, gmId: this.gmId!, paused: this.state.paused,
+      version: 1, code: this.roomId, gmId: this.gmId!, paused: this.pauseChoice,
       members: Object.fromEntries(this.members), published: this.published,
       features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
     };
     try { this.store.save(campaign); }
-    catch (error) { this.dirty = true; console.error("Could not save table", this.roomId, error); }
+    catch (error) {
+      console.error("Could not save table", this.roomId, error);
+      this.broadcast("table:notice", { ok: false, text: "A mesa não pôde ser salva no servidor." });
+      this.dirty = true;
+      this.saveTimer = setTimeout(() => this.flush(), 15000);
+    }
   }
 }

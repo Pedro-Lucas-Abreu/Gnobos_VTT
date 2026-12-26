@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PublishedSceneV1 } from "@gnobos/protocol";
 import type { FeatureSnapshot } from "./features.ts";
 
 export type Member = {
   id: string; name: string; color: string; appearanceId: string;
-  direction: string; x?: number; y?: number;
+  direction: string; x?: number; y?: number; seen?: number;
 };
 /** Everything a table needs to resume. Tokens are stored only as hashes. */
 export type Campaign = {
@@ -34,15 +34,25 @@ export class CampaignStore {
     if (!CAMPAIGN_CODE.test(code)) return;
     const file = join(this.directory, `${code}.json`);
     if (!existsSync(file)) return;
-    const data = JSON.parse(readFileSync(file, "utf8")) as Campaign;
-    return data.version === 1 && data.code === code ? data : undefined;
+    try {
+      const data = JSON.parse(readFileSync(file, "utf8")) as Campaign;
+      return data.version === 1 && data.code === code ? data : undefined;
+    } catch (error) {
+      // Parser messages can quote the file, so they stay in the server log.
+      console.error("Damaged table file", code, error);
+    }
+  }
+  full() {
+    return readdirSync(this.directory).filter(name => name.endsWith(".json")).length >= this.limit;
   }
   /** Written to a temporary file first, so a crash never leaves half a table. */
   save(campaign: Campaign) {
     if (!CAMPAIGN_CODE.test(campaign.code)) throw new Error("Invalid campaign code");
     const file = join(this.directory, `${campaign.code}.json`);
-    if (!existsSync(file) && readdirSync(this.directory).length >= this.limit) throw new Error("Limite de mesas salvas atingido.");
-    writeFileSync(`${file}.tmp`, JSON.stringify(campaign), { mode: 0o600 });
+    if (!existsSync(file) && this.full()) throw new Error("Limite de mesas salvas atingido.");
+    const handle = openSync(`${file}.tmp`, "w", 0o600);
+    try { writeFileSync(handle, JSON.stringify(campaign)); fsyncSync(handle); }
+    finally { closeSync(handle); }
     renameSync(`${file}.tmp`, file);
   }
 }

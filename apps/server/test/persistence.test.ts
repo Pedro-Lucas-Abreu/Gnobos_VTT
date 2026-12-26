@@ -76,3 +76,26 @@ test("a saved table resumes after a server restart, with roles and secrets intac
     await guest.leave();await master.leave();await back.leave();
   }finally{await server.gracefullyShutdown(false);rmSync(root,{recursive:true,force:true});}
 });
+
+test("a dropped seat returns to its owner, and new tables need the server password",async()=>{
+  const server=createGameServer({createPassword:"segredo"});await server.listen(2582,"127.0.0.1");
+  try{
+    const sdk=new Client("ws://127.0.0.1:2582");
+    await assert.rejects(sdk.create(ROOM,{token:gmToken}));
+    await assert.rejects(sdk.create(ROOM,{token:gmToken,password:"errada",createPassword:""}));
+    const gm=await sdk.create<State>(ROOM,{name:"Mestra",token:gmToken,password:"segredo"});
+    const p=await sdk.joinById<State>(gm.roomId,{name:"Pia",token:playerToken});
+    const code=gm.roomId,old=gm.sessionId;
+    const view=()=>p.state?.toJSON()?.players??{};
+    await until(()=>!!view()[old]);
+    // Like closing the page: the connection goes without a goodbye.
+    gm.reconnection.enabled=false;
+    void gm.leave(false);
+    await until(()=>view()[old]?.connected===false);
+    const again=await sdk.joinById<State>(code,{token:gmToken});
+    await until(()=>view()[again.sessionId]?.role==="gm"&&!view()[old]);
+    assert.equal(view()[again.sessionId]!.name,"Mestra");
+    assert.equal(Object.keys(view()).length,2);
+    await again.leave();await p.leave();
+  }finally{await server.gracefullyShutdown(false);}
+});
