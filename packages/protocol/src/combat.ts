@@ -3,6 +3,22 @@ export const COMBAT_VIEW = "combat:view" as const;
 export const COMBAT_CONDITIONS = ["prone", "poisoned", "restrained", "stunned"] as const;
 export type CombatCondition = (typeof COMBAT_CONDITIONS)[number];
 
+export const SPELL_SLOTS = 2;
+/**
+ * Reviewed single-target spells (SRD 5.1, CC BY 4.0). The server owns every number:
+ * a client only names the spell and the target. Range is in cells.
+ */
+export const COMBAT_SPELLS = [
+  { id: "fire-bolt", name: "Raio de Fogo", kind: "attack", dice: "1d10", range: 24, slot: false, bonus: false, visual: "projectile", color: "#ff8c3b" },
+  { id: "ray-of-frost", name: "Raio de Gelo", kind: "attack", dice: "1d8", range: 12, slot: false, bonus: false, visual: "beam", color: "#8fd8ff" },
+  { id: "sacred-flame", name: "Chama Sagrada", kind: "save", dice: "1d8", range: 12, slot: false, bonus: false, visual: "burst", color: "#ffe9a3" },
+  { id: "magic-missile", name: "Mísseis Mágicos", kind: "auto", dice: "3d4+3", range: 24, slot: true, bonus: false, visual: "projectile", color: "#c79bff" },
+  { id: "guiding-bolt", name: "Raio Guiador", kind: "attack", dice: "4d6", range: 24, slot: true, bonus: false, visual: "beam", color: "#fff1b8" },
+  { id: "cure-wounds", name: "Curar Ferimentos", kind: "heal", dice: "1d8+3", range: 1, slot: true, bonus: false, visual: "circle", color: "#8ee6a0" },
+  { id: "healing-word", name: "Palavra Curativa", kind: "heal", dice: "1d4+3", range: 12, slot: true, bonus: true, visual: "circle", color: "#8ee6a0" },
+] as const;
+export type CombatSpell = (typeof COMBAT_SPELLS)[number];
+
 export type StatBlock = Readonly<{
   hpMax: number; ac: number; attack: number; damage: string;
   initiative: number; speed: number; range: number;
@@ -13,6 +29,8 @@ export type CombatOp =
   | { op: "npc:move"; id: string; x: number; y: number }
   | { op: "npc:remove"; id: string }
   | { op: "attack"; target: string }
+  | { op: "cast"; spell: CombatSpell["id"]; target: string }
+  | { op: "rest" }
   | { op: "hp"; id: string; delta: number }
   | { op: "condition"; id: string; kind: CombatCondition; on: boolean }
   | { op: "start" } | { op: "end" } | { op: "next" } | { op: "dash" };
@@ -31,7 +49,7 @@ export type CombatViewV1 = Readonly<{
   order: readonly string[];
   fighters: readonly FighterViewV1[];
   /** Movement, action and dash left, for the fighter this session may control now. */
-  resources: Readonly<{ movement: number; action: number }> | null;
+  resources: Readonly<{ movement: number; action: number; bonus: number; slots: number }> | null;
   log: readonly string[];
 }>;
 
@@ -52,7 +70,11 @@ export function parseStats(value: unknown): StatBlock | undefined {
 export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
   const o = payload as Record<string, unknown>, op = o.op;
-  if (op === "start" || op === "end" || op === "next" || op === "dash") return exact(o, ["op"]) ? { op } : undefined;
+  if (op === "start" || op === "end" || op === "next" || op === "dash" || op === "rest") return exact(o, ["op"]) ? { op } : undefined;
+  if (op === "cast") {
+    const spell = COMBAT_SPELLS.find(s => s.id === o.spell);
+    return exact(o, ["op", "spell", "target"]) && spell && ident(o.target) ? { op, spell: spell.id, target: o.target } : undefined;
+  }
   if (op === "attack") return exact(o, ["op", "target"]) && ident(o.target) ? { op, target: o.target } : undefined;
   if (op === "npc:remove") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
   if (op === "npc:move") return exact(o, ["op", "id", "x", "y"]) && ident(o.id) && int(o.x, 0, 65535) && int(o.y, 0, 65535) ? { op, id: o.id, x: o.x as number, y: o.y as number } : undefined;

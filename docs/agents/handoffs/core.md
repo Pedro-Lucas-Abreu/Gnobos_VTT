@@ -120,3 +120,8 @@
 - As correções e as novidades não passaram por nova revisão. Ficha própria continua sendo definida pelo jogador, como ficha de papel.
 - Próximo passo: avaliar a pesquisa de assets (sprites de monstros, efeitos, sons) com conferência de licença; ligar fichas e magias ao combate.
 
+
+## Magias no combate — 26/12/2026
+
+- Lista fechada em `packages/protocol/src/combat.ts`; resolução em `combat.ts`. Testes locais: typecheck, 121/121, build, e2e 8/8. Sem revisão independente.
+- Simplificações: qualquer personagem pode conjurar; salvamento usa o bônus de iniciativa como Destreza; dano de magia sem tipo/resistência; cura +3 fixa; não usa o grimório nem as fichas completas de RULES.

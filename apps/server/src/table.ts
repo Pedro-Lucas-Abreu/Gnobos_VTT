@@ -1,6 +1,6 @@
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, MAP_VIEW, COMBAT, COMBAT_VIEW, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
+import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
@@ -364,6 +364,12 @@ export class TableRoom extends Room {
       }),
       grid: () => this.world.grid,
       seen: cell => this.world.sees(cell),
+      effect: (spell, caster, from, to) => {
+        const effect: SpellEffect = { name: spell.name, level: spell.slot ? 1 : 0, visual: spell.visual, color: spell.color, x: to.x, y: to.y, caster, from: { x: from.x, y: from.y } };
+        for (const client of this.clients) {
+          if (client.sessionId === this.hostId || (this.world.sees(from) && this.world.sees(to))) client.send(SPELL_EFFECT, effect);
+        }
+      },
       masterAway: () => !this.hostId || !this.state.players.get(this.hostId)?.connected,
     }, saved);
   }

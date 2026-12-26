@@ -99,3 +99,24 @@ test("sheet edits are not healing, turns never stall and hidden foes cost a step
   combat.apply(gm,{op:"hp",id:combat.viewFor("gm",true).turn!,delta:-999});
   assert.equal(combat.blocks({x:2,y:0}),false);
 });
+
+test("spells: the server owns the numbers, slots run out and rest restores them",()=>{
+  const heroes=[{id:"ana",name:"Ana",x:1,y:0}],drawn:string[]=[];
+  const combat=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true,effect:spell=>drawn.push(spell.id)});
+  const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false};
+  assert.equal(parseCombatOp({op:"cast",spell:"fire-bolt",target:"a",damage:99}),undefined);
+  assert.equal(parseCombatOp({op:"cast",spell:"wish",target:"a"}),undefined);
+  combat.apply(ana,{op:"stats",stats});
+  combat.apply(gm,{op:"npc:add",name:"Lobo",x:4,y:0,stats:{...stats,hpMax:999,initiative:-20}});
+  combat.apply(gm,{op:"start"});
+  const wolf=combat.viewFor("gm",true).fighters.find(f=>f.kind==="npc")!.id;
+  assert.match(combat.apply(ana,{op:"cast",spell:"cure-wounds",target:wolf})!,/alcance/);
+  const round=()=>{combat.apply(ana,{op:"next"});combat.apply(gm,{op:"next"});};
+  for(let i=0;i<2;i++){assert.equal(combat.apply(ana,{op:"cast",spell:"magic-missile",target:wolf}),undefined);round();}
+  assert.ok(combat.viewFor("gm",true).fighters.find(f=>f.id===wolf)!.hp!<=999-12);
+  assert.match(combat.apply(ana,{op:"cast",spell:"magic-missile",target:wolf})!,/espaços/);
+  assert.match(combat.apply(ana,{op:"rest"})!,/mestre/);
+  combat.apply(gm,{op:"end"});combat.apply(gm,{op:"rest"});combat.apply(gm,{op:"start"});
+  assert.equal(combat.viewFor("ana",false).resources!.slots,2);
+  assert.deepEqual(drawn,["magic-missile","magic-missile"]);
+});

@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {COMBAT_CONDITIONS,parseStats,type CombatCondition,type FighterViewV1,type StatBlock} from "@gnobos/protocol";
+import {COMBAT_CONDITIONS,COMBAT_SPELLS,parseStats,type CombatCondition,type FighterViewV1,type StatBlock} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
 import {BESTIARY} from "./bestiary.ts";
 import {SRD_51_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
@@ -36,11 +36,14 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   return <section className="combat-panel" aria-label="Combate">
     <div className="rule"/><h3>{combat.active?`Combate · rodada ${combat.round}`:"Combate"}</h3>
     {combat.active&&<p className="muted" data-testid="turn">Turno: <strong>{turn?turn.name:"mestre"}</strong>{combat.turn===combat.you?" (você)":""}</p>}
-    {combat.resources&&<p className="muted">Movimento: {combat.resources.movement} · Ação: {combat.resources.action?"disponível":"usada"}</p>}
+    {combat.resources&&<p className="muted">Movimento: {combat.resources.movement} · Ação: {combat.resources.action?"disponível":"usada"} · Espaços de magia: {combat.resources.slots}</p>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
       {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health]}{f.conditions.map(c=>` · ${LABELS[c]}`).join("")}</small></button>)}
     {target&&<div className="poi-card">
       {mine&&target.id!==combat.turn&&<button className="primary" disabled={!online} onClick={()=>session.fight({op:"attack",target:target.id})}>Atacar {target.name}</button>}
+      {mine&&combat.resources&&<details><summary>Magias</summary>{COMBAT_SPELLS.filter(s=>s.kind==="heal"||target.id!==combat.turn).map(s=>
+        <button className="subtle" key={s.id} disabled={!online||(s.slot&&!combat.resources!.slots)||!(s.bonus?combat.resources!.bonus:combat.resources!.action)}
+          onClick={()=>session.fight({op:"cast",spell:s.id,target:target.id})}>{s.name} <small>{s.dice}{s.slot?" · gasta espaço":""}{s.bonus?" · ação bônus":""}</small></button>)}</details>}
       {gm&&<>
         <label>Pontos de vida<input value={amount} inputMode="numeric" onChange={e=>setAmount(e.target.value)}/></label>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta:-delta})}>Causar dano</button>
@@ -54,6 +57,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {mine&&<><button className="subtle prepare-button" onClick={()=>session.fight({op:"dash"})}>Disparada</button>
       <button className="primary" onClick={()=>session.fight({op:"next"})}>Encerrar turno</button></>}
     {gm&&<><button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:combat.active?"end":"start"})}>{combat.active?"Encerrar combate":"Iniciar combate"}</button>
+      {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"rest"})}>Descansar o grupo</button>}
       <button className="subtle prepare-button" aria-expanded={adding} onClick={()=>setAdding(!adding)}>Novo inimigo</button></>}
     {gm&&adding&&<div className="poi-card"><label>Criatura pronta<select value="" onChange={e=>{const found=BESTIARY.find(c=>c.name===e.target.value);if(found){setName(found.name);setFoe(found.stats);}}}>
       <option value="">Escolher…</option>{BESTIARY.map(c=><option key={c.name} value={c.name}>{c.name} · {c.stats.hpMax} PV</option>)}</select></label><label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>

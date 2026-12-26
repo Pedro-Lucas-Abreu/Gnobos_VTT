@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { CombatCondition, CombatOp, CombatViewV1, FighterViewV1, StatBlock } from "@gnobos/protocol";
+import { COMBAT_SPELLS, SPELL_SLOTS, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -16,7 +16,7 @@ type Npc = { id: string; name: string; x: number; y: number };
 type Entry = { gm: string; player: string | null };
 export type CombatSnapshot = {
   stats: [string, StatBlock][]; hp: [string, number][]; conditions: [string, CombatCondition[]][];
-  npcs: Npc[]; encounter: Encounter | null; log: Entry[];
+  npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][];
 };
 /** A player character currently at the table. */
 export type Hero = { id: string; name: string; x: number; y: number };
@@ -27,6 +27,8 @@ export type CombatHost = {
   seen: (cell: Cell) => boolean;
   /** True when nobody is there to run the foes. */
   masterAway?: () => boolean;
+  /** Draws a spell for whoever can see both ends of it. */
+  effect?: (spell: CombatSpell, caster: string, from: Cell, to: Cell) => void;
 };
 type Actor = { id: string; gm: boolean; paused: boolean };
 
@@ -38,6 +40,8 @@ export class Combat {
   private npcs = new Map<string, Npc>();
   private encounter: Encounter | null = null;
   private log: Entry[] = [];
+  /** Level 1 spell slots spent since the last rest. */
+  private used = new Map<string, number>();
   private names = new Map<string, string>();
   private host: CombatHost;
 
@@ -45,10 +49,10 @@ export class Combat {
     this.host = host;
     if (!saved) return;
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
-    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log;
+    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log };
+    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -57,7 +61,7 @@ export class Combat {
   }
   forget(memberId: string) { this.drop(memberId); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -168,6 +172,48 @@ export class Combat {
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} atacou ${unseen(targetId, t)}: ${outcome}.`);
   }
 
+  private cast(actorId: string, spellId: string, targetId: string): string | undefined {
+    const spell = COMBAT_SPELLS.find(s => s.id === spellId)!, encounter = this.encounter;
+    if (!encounter) return "Não há combate.";
+    const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
+    const healing = spell.kind === "heal";
+    if (!from || !to || (!healing && actorId === targetId) || (this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
+    if (Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) > spell.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
+    const used = this.used.get(actorId) ?? 0;
+    if (spell.slot && used >= SPELL_SLOTS) return "Sem espaços de magia. O mestre pode conceder um descanso.";
+    try { this.encounter = spend(encounter, actorId, spell.bonus ? "bonus" : "action"); }
+    catch { return "Você não pode conjurar agora."; }
+    if (spell.slot) this.used.set(actorId, used + 1);
+    let outcome: string;
+    if (healing) {
+      const amount = rollExpression(spell.dice).total;
+      this.update(targetId, c => heal(c, amount));
+      outcome = `recuperou ${amount} PV`;
+    } else {
+      let hit = true, critical = false;
+      if (spell.kind === "attack") {
+        const die = rollExpression("1d20").total;
+        critical = die === 20;
+        hit = critical || (die !== 1 && die + stats.attack >= this.statsOf(targetId).ac);
+      } else if (spell.kind === "save") {
+        // The initiative bonus stands in for the Dexterity saving throw.
+        hit = rollExpression("1d20").total + this.statsOf(targetId).initiative < 8 + stats.attack;
+      }
+      outcome = spell.kind === "save" ? "resistiu" : "errou";
+      if (hit) {
+        const [, count, rest] = /^(\d+)(d.*)$/.exec(spell.dice)!;
+        const amount = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total;
+        this.update(targetId, c => applyDamage(c, [{ type: "force", amount }]).combatant);
+        outcome = `${amount} de dano${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+      }
+    }
+    const a = this.nameOf(actorId), t = this.nameOf(targetId);
+    const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
+    this.record(`${a} conjurou ${spell.name} em ${t}: ${outcome}.`,
+      this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} conjurou ${spell.name} em ${unseen(targetId, t)}: ${outcome}.`);
+    this.host.effect?.(spell, unseen(actorId, a), from, to);
+  }
+
   /** Applies a command already parsed. Returns a message when it is refused. */
   apply(actor: Actor, command: CombatOp): string | undefined {
     for (const hero of this.host.heroes()) this.names.set(hero.id, hero.name);
@@ -177,6 +223,7 @@ export class Combat {
     if (!actor.gm && actor.paused) return "A mesa está pausada.";
     switch (command.op) {
       case "attack": return mine ? this.attack(turn!, command.target) : "Aguarde o seu turno.";
+      case "cast": return mine ? this.cast(turn!, command.spell, command.target) : "Aguarde o seu turno.";
       case "next":
         // Without the master, anyone may pass a foe's turn so the fight is not stuck.
         if (!mine && !(turn && this.npcs.has(turn) && this.host.masterAway?.())) return "Aguarde o seu turno.";
@@ -205,6 +252,12 @@ export class Combat {
     switch (command.op) {
       case "start": return this.start() ? undefined : "Não há quem lutar.";
       case "end": this.end(); return;
+      case "rest":
+        if (this.encounter) return "Encerre o combate antes de descansar.";
+        this.used.clear();
+        for (const id of [...this.hp.keys()]) if (!this.npcs.has(id)) this.hp.delete(id);
+        this.record("O grupo descansou.");
+        return;
       case "npc:add": {
         if (this.npcs.size >= MAX_NPCS) return "Limite de inimigos.";
         if (!this.free(command)) return "Casa ocupada ou bloqueada.";
@@ -262,7 +315,9 @@ export class Combat {
       turn: turn && ids.includes(turn.id) ? turn.id : null,
       order: this.encounter?.combatants.map(c => c.id).filter(id => ids.includes(id)) ?? [],
       fighters,
-      resources: turn && (gm || turn.id === memberId) ? { movement: turn.resources.movement, action: turn.resources.action } : null,
+      resources: turn && (gm || turn.id === memberId) ? {
+        movement: turn.resources.movement, action: turn.resources.action, bonus: turn.resources.bonus, slots: SPELL_SLOTS - (this.used.get(turn.id) ?? 0),
+      } : null,
       log: this.log.flatMap(e => (gm ? e.gm : e.player) ?? []),
     };
   }
