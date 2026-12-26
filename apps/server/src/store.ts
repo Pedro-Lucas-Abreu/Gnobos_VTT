@@ -3,6 +3,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, rea
 import { join } from "node:path";
 import type { PublishedSceneV1 } from "@gnobos/protocol";
 import type { FeatureSnapshot } from "./features.ts";
+import type { CombatSnapshot } from "./combat.ts";
 import type { MapSnapshot } from "./world.ts";
 
 export type Member = {
@@ -16,6 +17,7 @@ export type Campaign = {
   published: PublishedSceneV1;
   features: FeatureSnapshot;
   map?: MapSnapshot;
+  combat?: CombatSnapshot;
 };
 
 // The code becomes a file name, so nothing outside this alphabet is ever accepted.

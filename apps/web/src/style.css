@@ -20,3 +20,6 @@
 .feature-error{color:#efa69a}
 .casting{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);background:#293b2f;border:1px solid var(--gold);padding:8px 12px;border-radius:5px;display:flex;gap:10px;align-items:center;width:max-content;max-width:94%;z-index:2}
 .customization .poi-preview{min-height:0}
+
+.stat-form label,.poi-card label{display:block;margin:6px 0}
+.stat-form input{width:100%;box-sizing:border-box}

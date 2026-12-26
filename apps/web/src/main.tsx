@@ -9,6 +9,7 @@ import {SPELL_CAST,DOOR_TOGGLE,FOG_PAINT} from "@gnobos/protocol";
 import {SpellCatalog} from "./features/rules/SpellCatalog.tsx";
 import type {Spell} from "../../../packages/rules/src/spells.ts";
 import {MasterMapTools,TOOL_HINTS,type MasterTool} from "./core/map-controls.tsx";
+import type {FoeTool} from "./core/combat-panel.tsx";
 import {PoiManager} from "./core/poi-manager.tsx";
 import {DiceScreen} from "./core/dice-screen.tsx";
 import {loadSavedAppearance} from "./core/appearance-store.ts";
@@ -55,6 +56,12 @@ function LiveTable({session}:{session:TableSession}){
     synced.current={fog:fog??synced.current.fog,doors:live};
   }
   const [tool,setTool]=useState<MasterTool|null>(null);
+  const [placing,setPlacing]=useState<FoeTool|null>(null);
+  function placeAt(cell:{x:number;y:number}){
+    if(!placing||cell.x<0||cell.y<0)return;
+    session.fight(placing.kind==="add"?{op:"npc:add",name:placing.name,stats:placing.stats,...cell}:{op:"npc:move",id:placing.id,...cell});
+    setPlacing(null);
+  }
   function useTool(cell:{x:number;y:number}){
     if(tool==="door"){
       const door=session.doors.find(d=>d.x===cell.x&&d.y===cell.y);
@@ -89,7 +96,7 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><MapEditor initialDocument={draft.current} onDocumentChange={doc=>{draft.current=doc;}}/></div>
-  </main>:<TableShell session={session} scene={session.published.scene} onCell={casting?castAt:tool?useTool:undefined} banner={casting?<div className="casting">Toque no mapa para mirar {casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+  </main>:<TableShell onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
     slots={{master:<><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>setScreen("points")}>Editar pontos de interesse</button>{tools}</>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>

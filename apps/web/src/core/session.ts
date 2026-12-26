@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, DOOR_TOGGLE, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, type CombatViewV1, type CombatOp, DOOR_TOGGLE, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {findPath} from "@gnobos/world/navigation";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
 import {validateAppearance,type Appearance} from "@gnobos/world/characters/appearance";
@@ -35,6 +35,8 @@ export function useTableSession(){
   const [status,setStatus]=useState("");
   const [online,setOnline]=useState(true);
   const [target,setTarget]=useState<Cell|null>(null);
+  const [combat,setCombat]=useState<CombatViewV1|null>(null);
+  const combatRef=useRef<CombatViewV1|null>(null);
   const latest=useRef(blank), destination=useRef<Cell|null>(null);
   const pending=useRef<{moves:number;time:number;retries:number}|null>(null);
   const active=useRef<GameRoom|null>(null);
@@ -51,6 +53,8 @@ export function useTableSession(){
     });
     memory.current=new MapMemory(()=>sceneRef.current,()=>setMapVersion(v=>v+1));
     r.onMessage(MAP_VIEW,(next:MapViewV1)=>{if(active.current===r)memory.current!.receive(next);});
+    combatRef.current=null;setCombat(null);
+    r.onMessage(COMBAT_VIEW,(next:CombatViewV1)=>{if(active.current!==r)return;combatRef.current=next;setCombat(next);if(next.active&&next.turn!==next.you&&!latest.current.players[r.sessionId]?.role?.startsWith("gm"))stop();});
     r.onMessage(SCENE_RESULT,(result:SceneResult)=>{if(active.current===r)finishPublish(result);});
     const update=()=>{if(active.current!==r||!r.state?.toJSON)return;const raw=r.state.toJSON();const next:TableView={players:raw.players??{},paused:raw.paused??false,sceneRevision:raw.sceneRevision??0};if(next.sceneRevision!==latest.current.sceneRevision){stop();pending.current=null;if(next.sceneRevision!==sceneRef.current.revision)r.send(SCENE_GET,null);}latest.current=next;setView(next);if(next.paused)stop();};
     r.onStateChange(update);update();r.send(SCENE_GET,null);
@@ -88,6 +92,12 @@ export function useTableSession(){
     if(!me)return;
     const door=memory.current!.doors(sceneRef.current).find(d=>d.x===cell.x&&d.y===cell.y&&!d.open);
     if(door&&Math.abs(me.x-cell.x)+Math.abs(me.y-cell.y)===1){stop();room.send(DOOR_TOGGLE,{id:door.id});return;}
+    const fight=combatRef.current;
+    if(fight?.active&&me.role!=="gm"){
+      if(fight.turn!==fight.you){setStatus("Aguarde o seu turno para andar.");stop();return;}
+      const steps=findPath(memory.current!.grid(sceneRef.current),me,cell)?.length??0;
+      if(steps>(fight.resources?.movement??0)){setStatus(`Movimento insuficiente: restam ${fight.resources?.movement??0} casas.`);stop();return;}
+    }
     const path=findPath(memory.current!.grid(sceneRef.current),me,cell);
     if(!path){setStatus("Esse destino não é acessível.");stop();return;}
     setStatus("");destination.current=cell;setTarget(cell);
@@ -160,9 +170,10 @@ export function useTableSession(){
   function togglePause(){if(room&&online&&gm)room.send("pause",!latest.current.paused);}
   function send(type:string,payload:unknown){if(room&&online)room.send(type,payload);}
   const doors=memory.current.doors(published),fogImage=memory.current.fogImage(published);
+  function fight(command:CombatOp){send(COMBAT,command);}
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
   const manualFog=memory.current.manualFog;
-  return {send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,leave,sendAppearance,features};
+  return {combat,fight,send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,leave,sendAppearance,features};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

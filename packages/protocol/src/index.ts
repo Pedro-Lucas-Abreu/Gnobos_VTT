@@ -28,6 +28,7 @@ export function playerName(value: unknown): string {
 
 export * from "./integration.ts";
 export * from "./map.ts";
+export * from "./combat.ts";
 
 export type TableCommand =
   | { type: "move"; direction: Direction; sceneRevision?: number; expectedMoves?: number }

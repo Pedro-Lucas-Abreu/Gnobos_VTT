@@ -36,6 +36,8 @@ export class MapWorld {
   }
 
   get fogged() { return this.secret.vision && !!this.published.raster; }
+  /** In sight right now, not merely remembered. */
+  sees(cell: Cell) { return !this.fogged || this.visible.has(cell.y * this.grid.width + cell.x); }
   explored(cell: Cell) { return !this.fogged || this.seen[cell.y * this.grid.width + cell.x]! > 0; }
   snapshot(): MapSnapshot { return { ...this.secret, seen: Buffer.from(this.seen).toString("base64") }; }
   forgetSession(sessionId: string) { this.sent.delete(sessionId); }

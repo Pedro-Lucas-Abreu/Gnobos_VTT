@@ -48,6 +48,8 @@ Envie aos amigos o endereço `https://….trycloudflare.com` e o código da mesa
 
 **Neblina de guerra.** Ao publicar um mapa, deixe **Neblina de guerra** marcada para os jogadores verem só o que o grupo explorou. Portas criadas no editor abrem e fecham na mesa, e o mestre pode revelar ou esconder áreas durante o jogo.
 
+**Combate.** O mestre cria inimigos em **Novo inimigo**, escolhe a casa no mapa e toca em **Iniciar combate**. O servidor rola a iniciativa e os ataques, controla o movimento de cada turno e desconta os pontos de vida. Cada jogador preenche a **Minha ficha de combate** antes da luta.
+
 ## Desenvolvimento local
 
 Requer Node.js 24+ e pnpm 11. A lógica de terreno e rotas é independente do motor gráfico.

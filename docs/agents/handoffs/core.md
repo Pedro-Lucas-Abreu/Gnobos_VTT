@@ -105,3 +105,11 @@
 - Limites: posição do token do mestre e das magias continua visível a todos; reenvio completo de mapas grandes (4096 px) ainda pode levar segundos na primeira vez; publicar de novo zera a área explorada; biblioteca de cenas não integrada à mesa.
 - Próximo passo: combate, fichas e conjuração (RULES #39–#48); depois UX #26.
 
+## Combate na mesa — 26/12/2026
+
+- Merge da pilha RULES #38–#47; `onCast` restaurado em `SpellCatalog`. Servidor em `apps/server/src/combat.ts`, contrato em `packages/protocol/src/combat.ts`, interface em `core/combat-panel.tsx`.
+- Testes locais: typecheck, `pnpm test` 119/119, build, e2e 8/8.
+- **Revisão independente do combate não concluída** (limite de uso). Fazer antes de tirar o PR de rascunho.
+- Limites: ficha simples própria (não usa as fichas, ações guiadas nem o grimório de RULES #43–#47); dano sempre do tipo cortante, sem resistências; um ataque por ação; magias seguem só visuais.
+- Próximo passo: revisão independente; depois ligar fichas e magias ao combate, ou UX #26.
+

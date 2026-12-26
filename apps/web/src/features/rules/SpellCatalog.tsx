@@ -90,7 +90,7 @@ export function SpellDetail({spell,onEdit,children}:{spell:Spell;onEdit?:()=>voi
 }
 
 /** Local prototype. CORE must supply campaign persistence and server authorization before multiplayer. */
-export function SpellCatalog({onPick,isPicked}:{onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean}={}){
+export function SpellCatalog({onPick,isPicked,onCast}:{onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean;onCast?:(spell:Spell)=>void}={}){
   const storage=useMemo(memoryStorage,[]);
   const [catalog,setCatalog]=useState<CatalogResult>(()=>getOfflineCatalog(storage)),[home,setHome]=useState(()=>readHome(storage));
   const [filters,setFilters]=useState<SpellFilters>({}),[selected,setSelected]=useState<string|null>(null);
@@ -145,7 +145,7 @@ export function SpellCatalog({onPick,isPicked}:{onPick?:(spell:Spell)=>void;isPi
         </button>)}</div>
         {filtered.length===0&&<p className="rules-empty">Nenhuma magia encontrada.</p>}
       </aside>
-      <main className="rules-main">{editing!==undefined?<SpellEditor key={editing?.id??"new"} initial={editing} onSave={save} onCancel={()=>setEditing(undefined)}/>:current?<SpellDetail spell={current} onEdit={()=>setEditing(current)}>{onPick&&<button className="rules-primary" disabled={isPicked?.(current)} onClick={()=>onPick(current)}>{isPicked?.(current)?"No grimório":"+ Adicionar ao grimório"}</button>}</SpellDetail>:<p className="rules-empty">Ajuste os filtros ou crie uma magia.</p>}</main>
+      <main className="rules-main">{editing!==undefined?<SpellEditor key={editing?.id??"new"} initial={editing} onSave={save} onCancel={()=>setEditing(undefined)}/>:current?<SpellDetail spell={current} onEdit={()=>setEditing(current)}>{onCast&&<p><button type="button" className="rules-primary" onClick={()=>onCast(current)}>Conjurar na mesa</button></p>}{onPick&&<button className="rules-primary" disabled={isPicked?.(current)} onClick={()=>onPick(current)}>{isPicked?.(current)?"No grimório":"+ Adicionar ao grimório"}</button>}</SpellDetail>:<p className="rules-empty">Ajuste os filtros ou crie uma magia.</p>}</main>
     </div>
   </section>;
 }
