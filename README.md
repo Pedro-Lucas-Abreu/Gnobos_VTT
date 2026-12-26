@@ -46,6 +46,8 @@ Envie aos amigos o endereço `https://….trycloudflare.com` e o código da mesa
 
 **Mesas salvas.** Mapa, pontos de interesse, personagens, posições, itens e rolagens são gravados em `data/`. A identidade de cada pessoa é uma chave guardada no navegador dela: quem limpa os dados do navegador ou troca de aparelho entra como jogador novo, inclusive o mestre. Quem já participa pode reabrir uma mesa fechada.
 
+**Neblina de guerra.** Ao publicar um mapa, deixe **Neblina de guerra** marcada para os jogadores verem só o que o grupo explorou. Portas criadas no editor abrem e fecham na mesa, e o mestre pode revelar ou esconder áreas durante o jogo.
+
 ## Desenvolvimento local
 
 Requer Node.js 24+ e pnpm 11. A lógica de terreno e rotas é independente do motor gráfico.

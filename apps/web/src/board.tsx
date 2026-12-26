@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
 import { spriteFrame } from "@gnobos/world/characters/appearance";
+import type { FogImage } from "./core/map-memory.ts";
 import type { ActiveEffect, LoadedSprite } from "./core/use-features.ts";
 import type { PublicPoi } from "@gnobos/world/interactions/model";
 import { decodeAppearanceId } from "@gnobos/world/characters/ref";
@@ -103,13 +104,14 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
   else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
 }
 
-export function Board({ points=[], effects=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const W=raster?raster.width*scale:scene.grid.width*TILE,H=raster?raster.height*scale:scene.grid.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, sprites });
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, sprites };
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, sprites, fog });
+  const fogDrawn = useRef(-1);
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, sprites, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
@@ -128,7 +130,12 @@ export function Board({ points=[], effects=[], sprites, scene, raster, renderers
         this.markers = this.add.graphics();
         this.actors = this.add.graphics();
         this.overlay = this.add.graphics().setDepth(1);
-        if(raster){
+        const covered=current.current.fog;
+        if(covered){
+          this.textures.addCanvas("fog-map",covered.canvas);
+          this.add.image(left,top,"fog-map").setOrigin(0).setScale(scale).setDepth(-1);
+          fogDrawn.current=-1;
+        }else if(raster?.dataUrl){
           const image=new Image();
           image.onload=()=>{if(!disposed&&this.sys.isActive()){
             this.textures.addImage("published-map",image);
@@ -157,6 +164,11 @@ export function Board({ points=[], effects=[], sprites, scene, raster, renderers
       }
       update(time:number, delta:number) {
         const {view, ownId, target}=current.current;
+        const covered=current.current.fog;
+        if(covered&&covered.version!==fogDrawn.current&&this.textures.exists("fog-map")){
+          (this.textures.get("fog-map") as Phaser.Textures.CanvasTexture).refresh();
+          fogDrawn.current=covered.version;
+        }
         const g=this.actors;
         g.clear();
         this.markers.clear();

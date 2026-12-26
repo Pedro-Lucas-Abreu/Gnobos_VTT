@@ -1,12 +1,13 @@
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
+import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, MAP_VIEW, DOOR_TOGGLE, FOG_PAINT, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
 import {decodeAppearanceId} from "@gnobos/world/characters/ref";
 import {sceneCooldown} from "./png.ts";
-import {initialScene,prepareScene,entryCells} from "./scene.ts";
+import {initialScene,prepareScene,prepareSecret,entryCells} from "./scene.ts";
+import {MapWorld} from "./world.ts";
 import {TableFeatures} from "./features.ts";
 import { CAMPAIGN_CODE, PLAYER_TOKEN, CampaignStore, hashToken, newMemberId, type Campaign, type Member } from "./store.ts";
 import { AvatarState, TableState } from "./state.ts";
@@ -28,6 +29,8 @@ export class TableRoom extends Room {
   private store: CampaignStore | undefined;
   private published: PublishedSceneV1 = initialScene;
   private entries: Cell[] = [...spawnCells];
+  private world = new MapWorld(initialScene);
+  private viewTimer: ReturnType<typeof setTimeout> | undefined;
   private lastPublish=0;
   private lastSceneRequest=new Map<string,number>();
   private gmId: string | undefined;
@@ -40,9 +43,11 @@ export class TableRoom extends Room {
   private reconnections = new Map<string, ReturnType<Room["allowReconnection"]>>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private lastMove = new Map<string, number>();
+  private lastDoor = new Map<string, number>();
   private lastAppearance = new Map<string, number>();
   private features = new TableFeatures(this, {
-    state: () => this.state, hostId: () => this.hostId, grid: () => this.published.scene.grid,
+    state: () => this.state, hostId: () => this.hostId, grid: () => this.world.grid,
+    explored: cell => this.world.explored(cell),
     memberOf: sessionId => this.seats.get(sessionId)?.memberId ?? sessionId,
     changed: () => this.touch(),
   });
@@ -76,10 +81,32 @@ export class TableRoom extends Room {
       actor.direction = direction;
       const [dx, dy] = DELTA[direction];
       const next = { x: actor.x + dx, y: actor.y + dy };
-      if (!canWalk(this.published.scene.grid, next)) return;
+      if (!canWalk(this.world.grid, next)) return;
       actor.x = next.x;
       actor.y = next.y;
       actor.moves++;
+      this.look();
+      this.touch();
+    });
+    this.onMessage(DOOR_TOGGLE, (client, message: unknown) => {
+      const command = parseTableCommand(DOOR_TOGGLE, message);
+      const actor = this.state.players.get(client.sessionId);
+      if (command?.type !== "door:toggle" || !actor || !mayExecute(command, client.sessionId, this.hostId, actor.connected)) return;
+      const gm = client.sessionId === this.hostId;
+      if (!gm && this.state.paused) return;
+      const now = Date.now();
+      if (now - (this.lastDoor.get(client.sessionId) ?? 0) < 250) return;
+      this.lastDoor.set(client.sessionId, now);
+      const occupied = (cell: Cell) => [...this.state.players.values()].some(a => a.x === cell.x && a.y === cell.y);
+      if (!this.world.toggleDoor(command.id, actor, gm, occupied)) return;
+      this.look();
+      this.touch();
+    });
+    this.onMessage(FOG_PAINT, (client, message: unknown) => {
+      const command = parseTableCommand(FOG_PAINT, message);
+      if (command?.type !== "fog:paint" || !mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) return;
+      if (!this.world.paint(command, command.mode)) return;
+      this.look();
       this.touch();
     });
     this.onMessage("pause", (client, message: unknown) => {
@@ -108,7 +135,9 @@ export class TableRoom extends Room {
         const now=Date.now();
         if(now-(this.lastSceneRequest.get(client.sessionId)??0)<sceneCooldown(this.published.raster?.dataUrl))return;
         this.lastSceneRequest.set(client.sessionId,now);
-        client.send(SCENE_UPDATE,this.published);
+        client.send(SCENE_UPDATE,this.world.sceneFor(client.sessionId===this.hostId));
+        if(this.observe()){this.features.publishPoi();this.touch();}
+        client.send(MAP_VIEW,this.world.viewFor(client.sessionId,client.sessionId===this.hostId,true));
       }
     });
     this.onMessage(SCENE_PUBLISH,(client,message:unknown)=>{
@@ -119,8 +148,9 @@ export class TableRoom extends Room {
       this.lastPublish=now;
       try{
         const next=prepareScene(command.document,this.published.revision+1);
-        const entries=entryCells(next);
-        this.published=next;this.entries=entries;this.lastMove.clear();
+        const world=new MapWorld(next,prepareSecret(command.document));
+        const entries=entryCells(next,world.grid);
+        this.published=next;this.world=world;this.entries=entries;this.lastMove.clear();
         let index=0;
         for(const actor of this.state.players.values()){
           const spot=entries[index++]??entries[0]!;
@@ -129,8 +159,9 @@ export class TableRoom extends Room {
         // Positions remembered for absent members belong to the old map.
         for(const member of this.members.values()){delete member.x;delete member.y;}
         this.state.sceneRevision=next.revision;
-        this.broadcast(SCENE_UPDATE,next);
         this.features.resetScene();
+        for(const other of this.clients)other.send(SCENE_UPDATE,this.world.sceneFor(other.sessionId===this.hostId));
+        this.look();
         client.send(SCENE_RESULT,{ok:true,revision:next.revision});
         this.touch();
       }catch(error){client.send(SCENE_RESULT,{ok:false,error:error instanceof Error?error.message:"Mapa inválido."});}
@@ -156,7 +187,9 @@ export class TableRoom extends Room {
     this.roomId = code;
     this.gmId = saved.gmId;
     this.published = saved.published;
-    this.entries = saved.published.revision ? entryCells(saved.published) : [...spawnCells];
+    const { seen, ...secret } = saved.map ?? { seen: "", vision: false, doors: [] };
+    this.world = new MapWorld(saved.published, secret, seen);
+    this.entries = saved.published.revision ? entryCells(saved.published, this.world.grid) : [...spawnCells];
     this.members = new Map(Object.entries(saved.members));
     this.pauseChoice = saved.paused;
     this.state.paused = saved.paused;
@@ -192,11 +225,14 @@ export class TableRoom extends Room {
     actor.role = gm ? "gm" : "player";
     const free = (p: Cell) => ![...this.state.players.values()].some(a => a.x === p.x && a.y === p.y);
     const kept = member.x !== undefined && member.y !== undefined ? { x: member.x, y: member.y } : undefined;
-    const spot = kept && canWalk(this.published.scene.grid, kept) && free(kept) ? kept : this.entries.find(free) ?? this.entries[0]!;
+    // Doors move during play, so the way in is worked out again for each arrival.
+    if (this.published.revision) this.entries = entryCells(this.published, this.world.grid);
+    const spot = kept && canWalk(this.world.grid, kept) && free(kept) ? kept : this.entries.find(free) ?? this.entries[0]!;
     actor.x = spot.x; actor.y = spot.y; actor.direction = member.direction as Direction;
     actor.color = member.color;
     actor.connected = true; actor.moves = 0; actor.appearanceId = member.appearanceId;
     this.state.players.set(client.sessionId, actor);
+    this.look();
     this.touch();
   }
 
@@ -214,6 +250,9 @@ export class TableRoom extends Room {
   onReconnect(client: Client) {
     const actor = this.state.players.get(client.sessionId);
     if (actor) actor.connected = true;
+    // Updates sent while the connection was down are lost, so send the whole view again.
+    this.world.forgetSession(client.sessionId);
+    this.look();
   }
 
   onLeave(client: Client) {
@@ -222,6 +261,7 @@ export class TableRoom extends Room {
 
   onDispose() {
     clearTimeout(this.saveTimer);
+    clearTimeout(this.viewTimer);
     this.flush();
     openCodes.delete(this.roomId);
   }
@@ -254,6 +294,9 @@ export class TableRoom extends Room {
     this.lastMove.delete(id);
     this.lastAppearance.delete(id);
     this.lastSceneRequest.delete(id);
+    this.lastDoor.delete(id);
+    this.world.forgetSession(id);
+    this.look();
     // The host isn't silently reassigned to a joining player.
     if (id === this.hostId) this.state.paused = false;
     this.touch();
@@ -263,6 +306,23 @@ export class TableRoom extends Room {
     const hash = this.seats.get(sessionId)?.tokenHash, actor = this.state.players.get(sessionId);
     const member = hash ? this.members.get(hash) : undefined;
     if (member && actor) Object.assign(member, { x: actor.x, y: actor.y, direction: actor.direction, appearanceId: actor.appearanceId, seen: Date.now() });
+  }
+
+  /** Groups bursts of steps into one update of what each session may see. */
+  private look() {
+    this.viewTimer ??= setTimeout(() => {
+      this.viewTimer = undefined;
+      try {
+        const changed = this.observe();
+        for (const client of this.clients) client.send(MAP_VIEW, this.world.viewFor(client.sessionId, client.sessionId === this.hostId, false));
+        if (changed) this.features.publishPoi();
+      } catch (error) { console.error("Could not update the map view", this.roomId, error); }
+    }, 40);
+  }
+
+  /** The master's own token does not reveal the map to the party. */
+  private observe() {
+    return this.world.observe([...this.state.players].filter(([id]) => id !== this.hostId).map(([id, a]) => ({ id, cell: { x: a.x, y: a.y } })));
   }
 
   /** Saves shortly after a change, grouping bursts such as walking. */
@@ -281,6 +341,7 @@ export class TableRoom extends Room {
     const campaign: Campaign = {
       version: 1, code: this.roomId, gmId: this.gmId!, paused: this.pauseChoice,
       members: Object.fromEntries(this.members), published: this.published,
+      map: this.world.snapshot(),
       features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
     };
     try { this.store.save(campaign); }

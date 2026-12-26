@@ -55,6 +55,10 @@ export type PublishedSceneV1 = Readonly<{
   revision: number;
   scene: SceneViewV1;
   spawn: Readonly<{x:number;y:number}>;
-  raster?: Readonly<{width:number;height:number;cellSize:number;originX:number;originY:number;dataUrl:string}>;
+  /** The image is withheld from players while the map is under fog of war. */
+  raster?: Readonly<{width:number;height:number;cellSize:number;originX:number;originY:number;dataUrl?:string}>;
+  fog?: boolean;
+  /** Preparation data, sent to the master only. */
+  prep?: Readonly<{vision:boolean;doors?:unknown;fog?:unknown;lighting?:unknown}>;
 }>;
 export type SceneResult = {ok:true;revision:number} | {ok:false;error:string};

@@ -96,3 +96,12 @@
 - Revisão por agente separado sobre 1d1bf19 feita. Corrigido: recarregar devolve o lugar ao dono; `TABLE_PASSWORD` para criar mesas; recusa criação com armazenamento cheio; membro ausente mais antigo dá lugar a novo; pausa preservada; arquivo danificado não vaza texto; fsync e nova tentativa de gravação.
 - Limites restantes: sem limite por IP (com senha definida, só quem a tem cria mesas); mesas antigas não são apagadas automaticamente; as correções não passaram por nova revisão.
 - Testes: typecheck, `pnpm test` 67/67, build, e2e 6/6.
+
+## Neblina de guerra e portas — 26/12/2026
+
+- Merge da pilha MAP #27–#35; servidor em `apps/server/src/world.ts`, contrato em `packages/protocol/src/map.ts`, cliente em `core/map-memory.ts`.
+- Visão é do grupo (todos os personagens que não são do mestre), alcance 12, tocha 6 em cena escura ou ao entardecer.
+- Testes locais: typecheck, `pnpm test` 88/88, build, e2e 7/7. Revisão independente feita; os achados foram corrigidos e as correções não passaram por nova revisão.
+- Limites: posição do token do mestre e das magias continua visível a todos; reenvio completo de mapas grandes (4096 px) ainda pode levar segundos na primeira vez; publicar de novo zera a área explorada; biblioteca de cenas não integrada à mesa.
+- Próximo passo: combate, fichas e conjuração (RULES #39–#48); depois UX #26.
+

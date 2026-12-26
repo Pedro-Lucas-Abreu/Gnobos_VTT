@@ -27,12 +27,15 @@ export function playerName(value: unknown): string {
 }
 
 export * from "./integration.ts";
+export * from "./map.ts";
 
 export type TableCommand =
   | { type: "move"; direction: Direction; sceneRevision?: number; expectedMoves?: number }
   | { type: "scene:get" }
   | { type: "scene:publish"; document: unknown }
   | { type: "pause"; paused: boolean }
+  | { type: "door:toggle"; id: string }
+  | { type: "fog:paint"; x: number; y: number; mode: 0 | 1 | 2 }
   | { type: "appearance:set"; appearanceId: string }
   | { type: "gm:context:get" }
   | { type: "dice:roll"; id: string; expression: string; advantage: string; purpose: string; visibility: string }
@@ -66,6 +69,13 @@ export function parseTableCommand(type: unknown, payload: unknown): TableCommand
     // Exactly AppearanceRefV1: a target session or role in the payload rejects the command.
     if (Object.keys(data).length !== 2 || data.schemaVersion !== 1 || typeof data.appearanceId !== "string") return;
     return { type, appearanceId: data.appearanceId };
+  }
+  if ((type === "door:toggle" || type === "fog:paint") && payload && typeof payload === "object" && !Array.isArray(payload)) {
+    const data = payload as Record<string, unknown>, keys = Object.keys(data).length;
+    if (type === "door:toggle") return keys === 1 && typeof data.id === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(data.id) ? { type, id: data.id } : undefined;
+    const { x, y, mode } = data;
+    if (keys !== 3 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y) || (x as number) < 0 || (y as number) < 0 || !(mode === 0 || mode === 1 || mode === 2)) return;
+    return { type, x: x as number, y: y as number, mode };
   }
   const feature = parseFeatureCommand(type, payload);
   if (feature) return feature;

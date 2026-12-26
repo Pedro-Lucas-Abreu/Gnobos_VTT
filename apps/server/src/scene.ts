@@ -1,4 +1,6 @@
 import type {PublishedSceneV1} from "@gnobos/protocol";
+import {effectiveGrid} from "@gnobos/world/maps/scene-controls";
+import type {MapSecret} from "./world.ts";
 import {demoTerrain,spawnCells} from "@gnobos/world/demo";
 import {canWalk,type Cell} from "@gnobos/world/terrain";
 import {firstWalkable,validateDocument} from "@gnobos/world/maps/document";
@@ -7,7 +9,7 @@ export const initialScene:PublishedSceneV1={revision:0,scene:{schemaVersion:1,id
 
 export function prepareScene(value:unknown,revision:number):PublishedSceneV1 {
   const doc=validateDocument(value);
-  const spawn=doc.spawn??firstWalkable(doc.grid);
+  const spawn=doc.spawn??firstWalkable(effectiveGrid(doc.grid,doc.doors??[]));
   if(!spawn)throw new Error("O mapa precisa de pelo menos uma célula livre.");
   const img=doc.image;
   if(img.kind!=="raster" || img.mime!=="image/png")throw new Error("Envie a imagem normalizada em PNG.");
@@ -17,8 +19,10 @@ export function prepareScene(value:unknown,revision:number):PublishedSceneV1 {
     raster:{width:img.width,height:img.height,cellSize:doc.alignment.cellSize,originX:doc.alignment.originX,originY:doc.alignment.originY,dataUrl}};
 }
 
-export function entryCells(scene:PublishedSceneV1):Cell[]{
-  const grid=scene.scene.grid, queue=[scene.spawn], seen=new Set([scene.spawn.y*grid.width+scene.spawn.x]);
+export function entryCells(scene:PublishedSceneV1,grid=scene.scene.grid):Cell[]{
+  // A door closed over the entry must not let the search spill to its other side.
+  const start=canWalk(grid,scene.spawn)?scene.spawn:firstWalkable(grid)??scene.spawn;
+  const queue=[start], seen=new Set([start.y*grid.width+start.x]);
   for(let i=0;i<queue.length&&queue.length<8;i++){
     const {x,y}=queue[i]!;
     for(const p of [{x:x+1,y},{x:x-1,y},{x,y:y+1},{x,y:y-1}]){
@@ -27,4 +31,10 @@ export function entryCells(scene:PublishedSceneV1):Cell[]{
     }
   }
   return queue;
+}
+
+/** Doors, fog and lights stay on the server. */
+export function prepareSecret(value:unknown):MapSecret{
+  const doc=validateDocument(value);
+  return {vision:(value as {vision?:unknown}).vision===true,doors:[...(doc.doors??[])],...(doc.fog?{fog:doc.fog}:{}),...(doc.lighting?{lighting:doc.lighting}:{})};
 }

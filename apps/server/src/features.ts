@@ -21,6 +21,8 @@ type Host = {
   grid: () => Grid;
   /** Stable identity of a session, which survives leaving and coming back. */
   memberOf: (sessionId: string) => string;
+  /** Players only learn about points in places the party has explored. */
+  explored: (cell: { x: number; y: number }) => boolean;
   changed: () => void;
 };
 type NamedRoll = RollRecord & { actorName: string };
@@ -124,6 +126,9 @@ export class TableFeatures {
       }
     });
     this.on(POI_INTERACT, 700, (client, actor, command) => {
+      const target = this.scene.points.find(p => p.id === command.poiId);
+      // Ids are easy to guess, so a point the party has not found cannot be used.
+      if (target && client.sessionId !== this.host.hostId() && !this.host.explored(target.position)) return this.notice(client, false, "Nada acontece.");
       if (this.host.state().paused) return this.notice(client, false, "A mesa está pausada.");
       const result = interact(this.scene, this.poi, this.trusted(client.sessionId, actor), command);
       if (!result.ok) {
@@ -220,8 +225,10 @@ export class TableFeatures {
   private notice(client: Client, ok: boolean, text: string) { client.send(NOTICE, { ok, text }); }
   /** Each client gets only its own projection; the full scene goes to the host alone. */
   private sendPoi(client: Client) {
-    client.send(POI_VIEW, projectPoi(this.scene, this.poi, this.host.memberOf(client.sessionId)));
+    const view = projectPoi(this.scene, this.poi, this.host.memberOf(client.sessionId));
+    const gm = client.sessionId === this.host.hostId();
+    client.send(POI_VIEW, gm ? view : { ...view, points: view.points.filter(p => this.host.explored(p.position)) });
     if (client.sessionId === this.host.hostId()) client.send(POI_GM, { scene: this.scene, state: this.poi });
   }
-  private publishPoi() { for (const client of this.room.clients) this.sendPoi(client); }
+  publishPoi() { for (const client of this.room.clients) this.sendPoi(client); }
 }

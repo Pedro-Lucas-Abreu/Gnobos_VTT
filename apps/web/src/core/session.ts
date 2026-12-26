@@ -1,10 +1,11 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, isSceneView, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, DOOR_TOGGLE, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {findPath} from "@gnobos/world/navigation";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
 import {validateAppearance,type Appearance} from "@gnobos/world/characters/appearance";
 import {loadSavedAppearance,normalizeSprite,saveAppearance} from "./appearance-store.ts";
+import {MapMemory} from "./map-memory.ts";
 import {useTableFeatures} from "./use-features.ts";
 import {listTables,newToken,rememberTable} from "./table-store.ts";
 import {DEMO_SCENE} from "./scene.ts";
@@ -38,6 +39,9 @@ export function useTableSession(){
   const pending=useRef<{moves:number;time:number;retries:number}|null>(null);
   const active=useRef<GameRoom|null>(null);
   const stop=()=>{destination.current=null;setTarget(null);};
+  const [,setMapVersion]=useState(0);
+  const memory=useRef<MapMemory|null>(null);
+  memory.current??=new MapMemory(()=>sceneRef.current,()=>setMapVersion(v=>v+1));
   function attach(r:GameRoom){
     active.current=r;setRoom(r);setOnline(true);resetScene();
     r.onMessage(SCENE_UPDATE,(next:PublishedSceneV1)=>{
@@ -45,6 +49,8 @@ export function useTableSession(){
       if(next.revision!==sceneRef.current.revision){stop();pending.current=null;}
       sceneRef.current=next;setPublished(next);
     });
+    memory.current=new MapMemory(()=>sceneRef.current,()=>setMapVersion(v=>v+1));
+    r.onMessage(MAP_VIEW,(next:MapViewV1)=>{if(active.current===r)memory.current!.receive(next);});
     r.onMessage(SCENE_RESULT,(result:SceneResult)=>{if(active.current===r)finishPublish(result);});
     const update=()=>{if(active.current!==r||!r.state?.toJSON)return;const raw=r.state.toJSON();const next:TableView={players:raw.players??{},paused:raw.paused??false,sceneRevision:raw.sceneRevision??0};if(next.sceneRevision!==latest.current.sceneRevision){stop();pending.current=null;if(next.sceneRevision!==sceneRef.current.revision)r.send(SCENE_GET,null);}latest.current=next;setView(next);if(next.paused)stop();};
     r.onStateChange(update);update();r.send(SCENE_GET,null);
@@ -80,7 +86,9 @@ export function useTableSession(){
     if(!room||!online||latest.current.paused||latest.current.sceneRevision!==sceneRef.current.revision)return;
     const me=latest.current.players[room.sessionId];
     if(!me)return;
-    const path=findPath(sceneRef.current.scene.grid,me,cell);
+    const door=memory.current!.doors(sceneRef.current).find(d=>d.x===cell.x&&d.y===cell.y&&!d.open);
+    if(door&&Math.abs(me.x-cell.x)+Math.abs(me.y-cell.y)===1){stop();room.send(DOOR_TOGGLE,{id:door.id});return;}
+    const path=findPath(memory.current!.grid(sceneRef.current),me,cell);
     if(!path){setStatus("Esse destino não é acessível.");stop();return;}
     setStatus("");destination.current=cell;setTarget(cell);
   }
@@ -99,7 +107,7 @@ export function useTableSession(){
         else return;
       }
       if(!destination.current)return;
-      const next=findPath(sceneRef.current.scene.grid,me,destination.current)?.[0];
+      const next=findPath(memory.current!.grid(sceneRef.current),me,destination.current)?.[0];
       if(!next){stop();return;}
       const direction=Object.entries(DELTA).find(([,d])=>me.x+d[0]===next.x&&me.y+d[1]===next.y)?.[0] as Direction|undefined;
       if(direction){pending.current={moves:me.moves,time:Date.now(),retries};room.send("move",{direction,sceneRevision:sceneRef.current.revision,expectedMoves:me.moves});}
@@ -150,8 +158,11 @@ export function useTableSession(){
     if(saved&&!me.appearanceId)void sendAppearance(saved);
   },[room,online,me]);
   function togglePause(){if(room&&online&&gm)room.send("pause",!latest.current.paused);}
+  function send(type:string,payload:unknown){if(room&&online)room.send(type,payload);}
+  const doors=memory.current.doors(published),fogImage=memory.current.fogImage(published);
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
-  return {published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,leave,sendAppearance,features};
+  const manualFog=memory.current.manualFog;
+  return {send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,leave,sendAppearance,features};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

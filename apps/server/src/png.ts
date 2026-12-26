@@ -1,4 +1,4 @@
-import {crc32,inflateSync} from "node:zlib";
+import {crc32,deflateSync,inflateSync} from "node:zlib";
 
 const SIGNATURE=Buffer.from([137,80,78,71,13,10,26,10]);
 const INVALID="Imagem PNG inválida ou dimensões incompatíveis.";
@@ -57,4 +57,44 @@ export function validatePublishedPng(dataUrl:string,width:number,height:number):
 /** A large scene is never sent repeatedly at the small-message rate. */
 export function sceneCooldown(dataUrl?:string):number{
   return Math.max(500,Math.ceil((dataUrl?.length??0)/(2*1024*1024)*1000));
+}
+
+export type Pixels={width:number;height:number;rgba:Uint8Array};
+/** Only for data that already passed validatePublishedPng. */
+export function decodePng(dataUrl:string):Pixels{
+  const png=Buffer.from(dataUrl.slice("data:image/png;base64,".length),"base64");
+  const width=png.readUInt32BE(16),height=png.readUInt32BE(20),channels=png[25]===2?3:4;
+  const idat:Buffer[]=[];
+  for(let at=8;at<png.length;){
+    const size=png.readUInt32BE(at);
+    if(png.toString("latin1",at+4,at+8)==="IDAT")idat.push(png.subarray(at+8,at+8+size));
+    at+=12+size;
+  }
+  const stride=width*channels,raw=inflateSync(Buffer.concat(idat),{maxOutputLength:(stride+1)*height});
+  const lines=new Uint8Array(stride*height);
+  for(let y=0;y<height;y++){
+    const filter=raw[y*(stride+1)],from=y*(stride+1)+1,to=y*stride;
+    for(let x=0;x<stride;x++){
+      const a=x>=channels?lines[to+x-channels]!:0,b=y?lines[to+x-stride]!:0,c=y&&x>=channels?lines[to+x-stride-channels]!:0;
+      let add=0;
+      if(filter===1)add=a;else if(filter===2)add=b;else if(filter===3)add=(a+b)>>1;
+      else if(filter===4){const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);add=pa<=pb&&pa<=pc?a:pb<=pc?b:c;}
+      lines[to+x]=raw[from+x]!+add;
+    }
+  }
+  const rgba=new Uint8Array(width*height*4).fill(255);
+  for(let i=0;i<width*height;i++)for(let c=0;c<channels;c++)rgba[i*4+c]=lines[i*channels+c]!;
+  return {width,height,rgba};
+}
+export function encodePng({width,height,rgba}:Pixels):string{
+  const chunk=(type:string,body:Buffer)=>{
+    const out=Buffer.alloc(body.length+12);
+    out.writeUInt32BE(body.length,0);out.write(type,4,"latin1");body.copy(out,8);
+    out.writeUInt32BE(crc32(out.subarray(4,8+body.length)),8+body.length);
+    return out;
+  };
+  const head=Buffer.alloc(13);head.writeUInt32BE(width,0);head.writeUInt32BE(height,4);head[8]=8;head[9]=6;
+  const raw=Buffer.alloc((width*4+1)*height);
+  for(let y=0;y<height;y++)raw.set(rgba.subarray(y*width*4,(y+1)*width*4),y*(width*4+1)+1);
+  return "data:image/png;base64,"+Buffer.concat([SIGNATURE,chunk("IHDR",head),chunk("IDAT",deflateSync(raw,{level:1})),chunk("IEND",Buffer.alloc(0))]).toString("base64");
 }
