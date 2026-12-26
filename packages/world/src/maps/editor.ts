@@ -1,8 +1,9 @@
 import { fillRegion, inBounds, paint, paintRect, OPEN, type Cell, type Terrain } from "../terrain.ts";
+import {effectiveGrid} from "./scene-controls.ts";
 import { findPath } from "../navigation.ts";
 import { replaceGrid, type MapDocumentV1 } from "./document.ts";
 
-export type Tool = "brush" | "rectangle" | "fill" | "erase" | "test" | "spawn";
+export type Tool = "brush" | "rectangle" | "fill" | "erase" | "test" | "spawn" | "polygon" | "pan" | "light" | "door" | "fog";
 export type Layer = 1 | 2 | 3;
 export type History = Readonly<{ past:readonly MapDocumentV1[]; present:MapDocumentV1; future:readonly MapDocumentV1[] }>;
 const LIMIT=40;
@@ -27,12 +28,69 @@ export function lineCells(a:Cell,b:Cell):Cell[] {
   while(true){cells.push({x,y});if(x===b.x&&y===b.y)break;const e=2*error;if(e>=dy){error+=dy;x+=sx;}if(e<=dx){error+=dx;y+=sy;}}
   return cells;
 }
-export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn">,layer:Layer,a:Cell,b:Cell=a,clear=false):MapDocumentV1 {
+export const BRUSH_SIZES=[1,3,5,7] as const;
+export type BrushSize=typeof BRUSH_SIZES[number];
+/** Square brush, interpolated along the entire stroke; clipped by paint(). */
+export function* strokeCells(a:Cell,b:Cell,size:BrushSize):Iterable<Cell>{
+  if(!BRUSH_SIZES.includes(size))throw new RangeError("Invalid brush size");
+  const radius=(size-1)/2;
+  for(const p of lineCells(a,b))for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++)yield {x:p.x+dx,y:p.y+dy};
+}
+export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn"|"polygon"|"pan"|"light"|"door"|"fog">,layer:Layer,a:Cell,b:Cell=a,clear=false,size:BrushSize=1):MapDocumentV1 {
   if(!inBounds(doc.grid,a)||!inBounds(doc.grid,b))return doc;
   const value:Terrain=tool==="erase"||clear?OPEN:layer;
   const grid=tool==="rectangle"?paintRect(doc.grid,a,b,value,layer)
     :tool==="fill"?fillRegion(doc.grid,b,value,layer)
-    :paint(doc.grid,lineCells(a,b),value,layer);
+    :paint(doc.grid,strokeCells(a,b,size),value,layer);
   return replaceGrid(doc,grid);
 }
-export function testPath(doc:MapDocumentV1,from:Cell,to:Cell):Cell[]|undefined{return findPath(doc.grid,from,to);}
+/** Change only selected layer bits, including on cells that also have other flags. */
+export function editWholeLayer(doc:MapDocumentV1,layer:Layer,mode:"block"|"clear"|"invert"):MapDocumentV1{
+  const cells=doc.grid.cells.map(value=>(mode==="invert"?value^layer:(value&~layer)|(mode==="block"?layer:0)) as Terrain);
+  return cells.every((cell,i)=>cell===doc.grid.cells[i])?doc:replaceGrid(doc,{...doc.grid,cells});
+}
+export const MAX_POLYGON_POINTS=64;
+const same=(a:Cell,b:Cell)=>a.x===b.x&&a.y===b.y;
+const cross=(a:Cell,b:Cell,c:Cell)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+function onSegment(a:Cell,b:Cell,p:Cell){return cross(a,b,p)===0&&p.x>=Math.min(a.x,b.x)&&p.x<=Math.max(a.x,b.x)&&p.y>=Math.min(a.y,b.y)&&p.y<=Math.max(a.y,b.y);}
+function intersects(a:Cell,b:Cell,c:Cell,d:Cell){
+  const abC=cross(a,b,c),abD=cross(a,b,d),cdA=cross(c,d,a),cdB=cross(c,d,b);
+  return onSegment(a,b,c)||onSegment(a,b,d)||onSegment(c,d,a)||onSegment(c,d,b)||(abC*abD<0&&cdA*cdB<0);
+}
+/** Vertices are cell centers. Include the boundary, then scan-convert the interior.
+ * Reject self-crossing and degenerate polygons rather than silently picking a fill rule. */
+export function editPolygon(doc:MapDocumentV1,layer:Layer,vertices:readonly Cell[],clear=false):MapDocumentV1{
+  if(vertices.length<3||vertices.length>MAX_POLYGON_POINTS||vertices.some(p=>!inBounds(doc.grid,p)))throw new Error("Selecione de 3 a 64 vértices válidos.");
+  if(vertices.some((p,i)=>vertices.slice(i+1).some(q=>same(p,q))))throw new Error("O polígono tem vértices repetidos.");
+  const n=vertices.length;
+  let area=0;
+  for(let i=0;i<n;i++){
+    const a=vertices[i]!,b=vertices[(i+1)%n]!,next=vertices[(i+2)%n]!;
+    area+=a.x*b.y-a.y*b.x;
+    // Adjacent edges may share an endpoint but must not double back over each other.
+    if(cross(a,b,next)===0&&((b.x-a.x)*(next.x-b.x)+(b.y-a.y)*(next.y-b.y))<0)throw new Error("Evite linhas sobrepostas.");
+    for(let j=i+2;j<n;j++){
+      if(i===0&&j===n-1)continue;
+      if(intersects(a,b,vertices[j]!,vertices[(j+1)%n]!))throw new Error("O contorno não pode cruzar a si mesmo.");
+    }
+  }
+  if(area===0)throw new Error("O polígono precisa delimitar uma área.");
+  const minX=Math.min(...vertices.map(p=>p.x)),maxX=Math.max(...vertices.map(p=>p.x)),minY=Math.min(...vertices.map(p=>p.y)),maxY=Math.max(...vertices.map(p=>p.y));
+  function* polygonCells():Iterable<Cell>{
+    // Bresenham ensures diagonals have a continuous grid boundary.
+    for(let i=0;i<n;i++)yield* lineCells(vertices[i]!,vertices[(i+1)%n]!);
+    for(let y=minY;y<=maxY;y++){
+      const intersections:number[]=[];
+      for(let i=0;i<n;i++){
+        const a=vertices[i]!,b=vertices[(i+1)%n]!;
+        if((a.y>y)!==(b.y>y))intersections.push(a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y));
+      }
+      intersections.sort((a,b)=>a-b);
+      for(let i=0;i+1<intersections.length;i+=2){
+        for(let x=Math.max(minX,Math.ceil(intersections[i]!));x<=Math.min(maxX,Math.floor(intersections[i+1]!));x++)yield {x,y};
+      }
+    }
+  }
+  return replaceGrid(doc,paint(doc.grid,polygonCells(),clear?OPEN:layer,layer));
+}
+export function testPath(doc:MapDocumentV1,from:Cell,to:Cell):Cell[]|undefined{return findPath(effectiveGrid(doc.grid,doc.doors??[]),from,to);}

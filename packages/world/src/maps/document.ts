@@ -1,4 +1,6 @@
 import { canWalk, makeGrid, type Cell, type Grid, type Terrain } from "../terrain.ts";
+import {validateLighting,type LightingConfig} from "./lighting.ts";
+import {effectiveGrid,validateDoors,validateFog,type Door,type ManualFog} from "./scene-controls.ts";
 import { demoTerrain } from "../demo.ts";
 import { GENERATOR_TILE, validateGenerationSpec, type GenerationSpec } from "./generator.ts";
 
@@ -15,6 +17,9 @@ export type MapDocumentV1 = Readonly<{
   schemaVersion:1; id:string; title:string; image:MapImage;
   alignment:GridAlignment; grid:Grid; spawn:Cell|null;
   generation?:GenerationSpec;
+  lighting?:LightingConfig;
+  doors?:readonly Door[];
+  fog?:ManualFog;
 }>;
 
 function object(value:unknown):Record<string,unknown> {
@@ -78,13 +83,15 @@ export function firstWalkable(grid:Grid):Cell|null {
 }
 export function replaceGrid(doc:MapDocumentV1,grid:Grid):MapDocumentV1 {
   if(grid===doc.grid)return doc;
-  return {...doc,grid,spawn:doc.spawn&&canWalk(grid,doc.spawn)?doc.spawn:firstWalkable(grid)};
+  const effective=effectiveGrid(grid,doc.doors??[]);
+  return {...doc,grid,spawn:doc.spawn&&canWalk(effective,doc.spawn)?doc.spawn:firstWalkable(effective)};
 }
 export function realign(doc:MapDocumentV1,alignment:GridAlignment):MapDocumentV1 {
   const {width,height}=dimensions(doc.image,alignment);
   if(doc.alignment.cellSize===alignment.cellSize&&doc.alignment.originX===alignment.originX&&doc.alignment.originY===alignment.originY)return doc;
   const grid=makeGrid(width,height);
-  return {...doc,alignment:{...alignment},grid,spawn:firstWalkable(grid)};
+  const {doors:_doors,fog:_fog,...rest}=doc;
+  return {...rest,alignment:{...alignment},grid,spawn:firstWalkable(grid),...(doc.lighting?{lighting:{...doc.lighting,lights:[]}}:{})};
 }
 export function createDemoMap():MapDocumentV1 {
   return {schemaVersion:1,id:"demo-crypt",title:"Cripta dos viajantes",image:{kind:"demo",width:832,height:544},alignment:{cellSize:32,originX:0,originY:0},grid:demoTerrain(),spawn:{x:3,y:14}};
@@ -106,15 +113,18 @@ export function validateDocument(value:unknown):MapDocumentV1 {
   if(grid.width!==width||grid.height!==height||!Array.isArray(grid.cells)||grid.cells.length!==width*height||
       !Array.from(grid.cells).every(c=>c===0||c===1||c===2||c===3))throw new Error("Máscara de colisão incompatível com a grade.");
   const safeGrid:Grid={width,height,cells:[...grid.cells] as Terrain[]};
+  const doors=doc.doors===undefined?undefined:validateDoors(doc.doors,safeGrid);
+  const fog=doc.fog===undefined?undefined:validateFog(doc.fog,safeGrid);
   let spawn:Cell|null=null;
   if(doc.spawn!==null){
     const point=object(doc.spawn);
     spawn={x:int(point.x,0,width-1),y:int(point.y,0,height-1)};
-    if(!canWalk(safeGrid,spawn))throw new Error("Ponto de entrada bloqueado.");
+    if(!canWalk(effectiveGrid(safeGrid,doors??[]),spawn))throw new Error("Ponto de entrada bloqueado.");
   }
   const generation=doc.generation===undefined?undefined:validateGenerationSpec(doc.generation);
   if(generation&&(image.kind!=="raster"||generation.width*GENERATOR_TILE!==image.width||generation.height*GENERATOR_TILE!==image.height))throw new Error("As dimensões da geração não correspondem à imagem.");
-  return {schemaVersion:1,id:text(doc.id,128),title:text(doc.title,120),image,alignment,grid:safeGrid,spawn,...(generation?{generation}:{})};
+  const lighting=doc.lighting===undefined?undefined:validateLighting(doc.lighting,safeGrid);
+  return {schemaVersion:1,id:text(doc.id,128),title:text(doc.title,120),image,alignment,grid:safeGrid,spawn,...(generation?{generation}:{}),...(lighting?{lighting}:{}),...(doors?{doors}:{}),...(fog?{fog}:{})};
 }
 export function serializeMap(doc:MapDocumentV1):string {return JSON.stringify(validateDocument(doc));}
 export function restoreMap(json:string):MapDocumentV1 {
