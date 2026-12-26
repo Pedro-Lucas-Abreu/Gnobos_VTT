@@ -85,3 +85,9 @@
 - Testes (Node 24): typecheck, `pnpm test` 64/64, build e e2e 5/5. Sem revisão independente nesta etapa; arraste do dado em toque não testado.
 - Prontos para integrar e ainda fora da candidata: combate #39, MAP #28–#36, UX #26.
 - Próximo passo exato: revisar e incorporar o combate (#39) usando o mesmo `RollLedger`, com turno, recursos e inimigos privados validados no servidor.
+
+## Persistência e hospedagem — 25/12/2026
+- Sessão CORE-20261225-HOSTING LIBERADA após push. Ver changes/19-persistence.md e README ("Jogar com amigos").
+- Testes (Node 24): typecheck, `pnpm test` 66/66, build, e2e 6/6, `pnpm start` local respondeu. Docker sem daemon no ambiente: imagem não construída. Nenhum deploy feito.
+- **Revisão de segurança independente PENDENTE** (o agente revisor parou por limite de uso). Fazer antes de expor a mesa publicamente por longo prazo: identidade/GM, projeção após retomada, abuso anônimo.
+- Próximo: revisão acima; escolha de hospedagem pelo Pedro (precisa de disco persistente); depois combate #39, MAP #28–#36, UX #26.
