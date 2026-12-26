@@ -1,0 +1,234 @@
+import { createHash } from "node:crypto";
+import type { Client, Room } from "@colyseus/core";
+import {
+  DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
+  SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
+  parseTableCommand, type SpellEffect, type TableCommand,
+} from "@gnobos/protocol";
+import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
+import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
+import { validatePoiScene } from "@gnobos/world/interactions/validate";
+import type { PoiScene, PoiState, TrustedActor } from "@gnobos/world/interactions/model";
+import type { Grid } from "@gnobos/world/terrain";
+import { RollLedger, canView, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
+import { mayExecute } from "./access.ts";
+import { validatePublishedPng } from "./png.ts";
+
+type Actor = { name: string; role: string; x: number; y: number; connected: boolean; appearanceId: string };
+type Host = {
+  state: () => { players: { get(id: string): Actor | undefined }; paused: boolean };
+  hostId: () => string | undefined;
+  grid: () => Grid;
+  /** Stable identity of a session, which survives leaving and coming back. */
+  memberOf: (sessionId: string) => string;
+  /** Players only learn about points in places the party has explored. */
+  explored: (cell: { x: number; y: number }) => boolean;
+  changed: () => void;
+};
+type NamedRoll = RollRecord & { actorName: string };
+export type FeatureSnapshot = {
+  sprites: [string, { id: string; sprite: SpriteAppearance }][];
+  scene: PoiScene; poi: PoiState; rolls: NamedRoll[];
+};
+type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
+
+const emptyScene = (): PoiScene => ({ schemaVersion: 1, id: "mesa", points: [] });
+
+/** Sprites, spell announcements and points of interest. State is handed to the room to be saved. */
+export class TableFeatures {
+  private sprites = new Map<string, { id: string; sprite: SpriteAppearance }>();
+  private scene = emptyScene();
+  private poi: PoiState = initialPoiState(emptyScene());
+  private last = new Map<string, number>();
+  private ledger = new RollLedger();
+  // Kept per roll, so history still reads well after the roller leaves.
+  private rollers = new Map<string, string>();
+  /** Rolls made before this table was reopened, newest first. */
+  private past: NamedRoll[] = [];
+  private room: Room;
+  private host: Host;
+
+  constructor(room: Room, host: Host) { this.room = room; this.host = host; }
+
+  register() {
+    this.on(DICE_ROLL, 500, (client, actor, command) => {
+      try {
+        // Identity comes from the session; the prefix keeps one player's ids from colliding with another's.
+        const record = this.ledger.resolve({
+          id: `${this.host.memberOf(client.sessionId)}_${command.id}`, actorId: this.host.memberOf(client.sessionId), expression: command.expression,
+          advantage: command.advantage, purpose: command.purpose, visibility: command.visibility,
+        } as RollRequest);
+        this.rollers.set(record.id, actor.name);
+        const visible = this.ledger.get(record.id, this.viewer(client));
+        client.send(DICE_RESULT, { id: command.id, ...(visible ? { record: this.named(visible) } : {}) });
+        for (const other of this.room.clients) this.sendDice(other);
+        this.host.changed();
+      } catch (error) {
+        client.send(DICE_RESULT, { id: command.id, error: error instanceof Error ? error.message : "Rolagem inválida." });
+      }
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante para rolar de novo.") });
+    this.on(DICE_GET, 200, client => this.sendDice(client));
+    this.on(SPRITE_SET, 3000, (client, actor, command) => {
+      try {
+        const value = validateAppearance(command.sprite);
+        if (value.kind !== "sprite") throw new Error("Sprite inválido.");
+        const dataUrl = validatePublishedPng(value.image.dataUrl, value.image.width, value.image.height);
+        const sprite = { ...value, image: { ...value.image, dataUrl } };
+        const id = "sprite:" + createHash("sha256").update(JSON.stringify(sprite)).digest("hex").slice(0, 32);
+        this.sprites.set(this.host.memberOf(client.sessionId), { id, sprite });
+        actor.appearanceId = id;
+        this.host.changed();
+        client.send(SPRITE_RESULT, { ok: true });
+      } catch (error) {
+        client.send(SPRITE_RESULT, { ok: false, error: error instanceof Error ? error.message : "Sprite inválido." });
+      }
+    }, { throttled: client => client.send(SPRITE_RESULT, { ok: false, error: "Aguarde alguns segundos e tente de novo." }) });
+    // Limited per requested sprite, so joining a table with several sprites is not throttled.
+    this.on(SPRITE_GET, 2000, (client, _actor, command) => {
+      const found = [...this.sprites.values()].find(entry => entry.id === command.id);
+      if (found) client.send(SPRITE_DATA, found);
+      // Unknown ids get no rate-limit slot: the client chooses them, so they would grow without bound.
+    }, { key: command => [...this.sprites.values()].some(entry => entry.id === command.id) ? command.id : undefined });
+    this.on(SPELL_CAST, 1000, (client, actor, command) => {
+      const { spell } = command, grid = this.host.grid();
+      if (this.host.state().paused && client.sessionId !== this.host.hostId()) return this.notice(client, false, "A mesa está pausada.");
+      if (spell.x >= grid.width || spell.y >= grid.height) return this.notice(client, false, "Alvo fora do mapa.");
+      const effect: SpellEffect = { ...spell, caster: actor.name, from: { x: actor.x, y: actor.y } };
+      this.room.broadcast(SPELL_EFFECT, effect);
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
+    this.on(POI_GET, 200, client => this.sendPoi(client));
+    // Host only, and a save dropped silently would lose the edit, so the limit is short.
+    this.on(POI_SAVE, 50, (client, _actor, command) => {
+      try {
+        const next = validatePoiScene(command.scene);
+        const grid = this.host.grid(), cells = new Set<string>();
+        for (const point of next.points) {
+          const { x, y } = point.position;
+          if (x >= grid.width || y >= grid.height) throw new Error("Há um ponto fora do mapa.");
+          if (cells.has(`${x},${y}`)) throw new Error("Já existe um ponto nessa casa.");
+          cells.add(`${x},${y}`);
+        }
+        // Editing a point must not undo what happened to it: a used chest stays used.
+        const before = new Map(this.scene.points.map(p => [p.id, p]));
+        const points = initialPoiState(next).points.map((runtime, i) => {
+          const old = this.poi.points.find(r => r.id === runtime.id);
+          if (!old) return runtime;
+          const visibilityChanged = before.get(runtime.id)?.visibility !== next.points[i]!.visibility;
+          return visibilityChanged ? { ...old, revealed: runtime.revealed } : old;
+        });
+        this.scene = next;
+        this.poi = { ...this.poi, revision: this.poi.revision + 1, points };
+        this.publishPoi();
+        this.host.changed();
+        this.notice(client, true, "Pontos de interesse salvos.");
+      } catch (error) {
+        this.notice(client, false, error instanceof Error ? error.message : "Pontos inválidos.");
+      }
+    });
+    this.on(POI_INTERACT, 700, (client, actor, command) => {
+      const target = this.scene.points.find(p => p.id === command.poiId);
+      // Ids are easy to guess, so a point the party has not found cannot be used.
+      if (target && client.sessionId !== this.host.hostId() && !this.host.explored(target.position)) return this.notice(client, false, "Nada acontece.");
+      if (this.host.state().paused) return this.notice(client, false, "A mesa está pausada.");
+      const result = interact(this.scene, this.poi, this.trusted(client.sessionId, actor), command);
+      if (!result.ok) {
+        this.sendPoi(client);
+        return this.notice(client, false, result.reason === "stale" ? "Algo mudou. Tente de novo." : "Nada acontece.");
+      }
+      this.poi = result.state;
+      this.publishPoi();
+      this.host.changed();
+      this.notice(client, true, result.messages.join(" ") || "Feito.");
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
+    this.on(POI_OVERRIDE, 200, (client, actor, command) => {
+      const result = overridePoi(this.scene, this.poi, this.trusted(client.sessionId, actor), command.poiId, command.operation, command.expectedRevision);
+      if (!result.ok) { this.sendPoi(client); return this.notice(client, false, "Operação indisponível."); }
+      this.poi = result.state;
+      this.publishPoi();
+      this.host.changed();
+    });
+  }
+
+  forgetSprite(sessionId: string) { this.sprites.delete(this.host.memberOf(sessionId)); }
+  /** A remembered member keeps sprite and items for next time; a guest does not. */
+  remove(sessionId: string, remembered: boolean) {
+    if (!remembered) {
+      this.forgetSprite(sessionId);
+      this.returnItems(this.host.memberOf(sessionId));
+    }
+    for (const key of this.last.keys()) if (key.startsWith(sessionId + " ")) this.last.delete(key);
+  }
+  forget(memberId: string) {
+    this.sprites.delete(memberId);
+    this.returnItems(memberId);
+  }
+  snapshot(members: ReadonlySet<string>): FeatureSnapshot {
+    const rolls = this.ledger.history({ actorId: "", isGM: true }, 100).map(record => this.named(record));
+    return {
+      sprites: [...this.sprites].filter(([id]) => members.has(id)),
+      scene: this.scene, poi: this.poi, rolls: [...rolls, ...this.past].slice(0, 100),
+    };
+  }
+  restore(saved: FeatureSnapshot) {
+    this.sprites = new Map(saved.sprites);
+    this.scene = validatePoiScene(saved.scene);
+    this.poi = saved.poi;
+    this.past = saved.rolls;
+  }
+  /** A guest cannot come back to the same inventory, so
+   *  their items go back to the points that granted them. */
+  private returnItems(memberId: string) {
+    const items = this.poi.inventories.find(i => i.actorId === memberId)?.items;
+    if (!items?.length) return;
+    const sources = new Set(this.scene.points.filter(p => p.actions.some(a => a.type === "grantItem" && items.includes(a.itemId))).map(p => p.id));
+    this.poi = {
+      ...this.poi, revision: this.poi.revision + 1,
+      inventories: this.poi.inventories.filter(i => i.actorId !== memberId),
+      points: this.poi.points.map(r => sources.has(r.id) ? { ...r, used: false } : r),
+    };
+    this.publishPoi();
+  }
+  /** A new map makes old positions meaningless. */
+  resetScene() {
+    this.scene = emptyScene();
+    this.poi = { ...initialPoiState(this.scene), revision: this.poi.revision + 1 };
+    this.publishPoi();
+  }
+
+  private on<K extends TableCommand["type"]>(type: K, cooldown: number, handler: Handler<K>, options: {
+    key?: (command: Extract<TableCommand, { type: K }>) => string | undefined;
+    throttled?: (client: Client) => void;
+  } = {}) {
+    this.room.onMessage(type, (client: Client, message: unknown) => {
+      const command = parseTableCommand(type, message);
+      const actor = this.host.state().players.get(client.sessionId);
+      if (command?.type !== type || !actor || !mayExecute(command, client.sessionId, this.host.hostId(), actor.connected)) return;
+      const typed = command as Extract<TableCommand, { type: K }>;
+      const key = options.key ? options.key(typed) : "";
+      if (key === undefined) return;
+      const slot = `${client.sessionId} ${type} ${key}`, now = Date.now();
+      if (now - (this.last.get(slot) ?? 0) < cooldown) return options.throttled?.(client);
+      this.last.set(slot, now);
+      handler(client, actor, typed);
+    });
+  }
+  private trusted(id: string, actor: Actor): TrustedActor {
+    return { id: this.host.memberOf(id), role: id === this.host.hostId() ? "gm" : "player", position: { x: actor.x, y: actor.y } };
+  }
+  private viewer(client: Client) { return { actorId: this.host.memberOf(client.sessionId), isGM: client.sessionId === this.host.hostId() }; }
+  private named(record: RollRecord) { return { ...record, actorName: this.rollers.get(record.id) ?? "Aventureiro" } as NamedRoll; }
+  private sendDice(client: Client) {
+    const viewer = this.viewer(client);
+    const rolls = [...this.ledger.history(viewer, 30).map(record => this.named(record)), ...this.past.filter(record => canView(record, viewer))];
+    client.send(DICE_HISTORY, rolls.slice(0, 30));
+  }
+  private notice(client: Client, ok: boolean, text: string) { client.send(NOTICE, { ok, text }); }
+  /** Each client gets only its own projection; the full scene goes to the host alone. */
+  private sendPoi(client: Client) {
+    const view = projectPoi(this.scene, this.poi, this.host.memberOf(client.sessionId));
+    const gm = client.sessionId === this.host.hostId();
+    client.send(POI_VIEW, gm ? view : { ...view, points: view.points.filter(p => this.host.explored(p.position)) });
+    if (client.sessionId === this.host.hostId()) client.send(POI_GM, { scene: this.scene, state: this.poi });
+  }
+  publishPoi() { for (const client of this.room.clients) this.sendPoi(client); }
+}

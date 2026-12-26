@@ -1,0 +1,70 @@
+import {useEffect,useRef,useState} from "react";
+import type {Room} from "@colyseus/sdk";
+import {
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  type Notice,type SpellEffect,type TableView,
+} from "@gnobos/protocol";
+import type {RollRecord,RollRequest} from "../../../../packages/rules/src/dice/roller.ts";
+import {validateAppearance,type SpriteAppearance} from "@gnobos/world/characters/appearance";
+import type {PoiScene,PoiState,PublicView} from "@gnobos/world/interactions/model";
+
+export type ActiveEffect=SpellEffect&{key:number;at:number};
+export type LoadedSprite={sprite:SpriteAppearance;image:HTMLImageElement};
+export type TableRoll=RollRecord&{actorName:string};
+const NO_POI:PublicView={revision:0,points:[],items:[]};
+
+export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
+  const [pois,setPois]=useState<PublicView>(NO_POI);
+  const [gmPoi,setGmPoi]=useState<{scene:PoiScene;state:PoiState}|null>(null);
+  const [notice,setNotice]=useState<Notice|null>(null);
+  const [effects,setEffects]=useState<ActiveEffect[]>([]);
+  const sprites=useRef(new Map<string,LoadedSprite>());
+  const counter=useRef(0);
+  const [rolls,setRolls]=useState<TableRoll[]>([]);
+  useEffect(()=>{
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);sprites.current.clear();
+    if(!room)return;
+    const off=[
+      room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
+      room.onMessage(POI_VIEW,(next:PublicView)=>setPois(next)),
+      room.onMessage(POI_GM,(next:{scene:PoiScene;state:PoiState})=>setGmPoi(next)),
+      room.onMessage(NOTICE,(next:Notice)=>setNotice(next)),
+      room.onMessage(SPELL_EFFECT,(next:SpellEffect)=>setEffects(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
+      room.onMessage(SPRITE_DATA,(data:{id:string;sprite:unknown})=>{
+        try{
+          const sprite=validateAppearance(data.sprite);
+          if(sprite.kind!=="sprite")return;
+          const image=new Image();
+          image.onload=()=>{sprites.current.set(data.id,{sprite,image});};
+          image.src=sprite.image.dataUrl;
+        }catch{/* an invalid sprite keeps the default token */}
+      }),
+    ];
+    return ()=>off.forEach(stop=>stop());
+  },[room]);
+  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);}},[room,online]);
+  const wanted=Object.values(view.players).map(p=>p.appearanceId??"").filter(id=>SPRITE_ID.test(id)).join(" ");
+  useEffect(()=>{
+    if(!room||!online||!wanted)return;
+    const request=()=>{for(const id of new Set(wanted.split(" ")))if(!sprites.current.has(id))room.send(SPRITE_GET,{id});};
+    request();
+    const timer=window.setInterval(request,2500);
+    return ()=>clearInterval(timer);
+  },[room,online,wanted]);
+  const send=(type:string,payload:unknown)=>{if(room&&online){setNotice(null);room.send(type,payload);}};
+  /** The server rolls; this only waits for its answer. A hidden result comes back without a record. */
+  function roll(request:RollRequest):Promise<{id:string;record?:TableRoll}>{
+    if(!room||!online)return Promise.reject(new Error("Sem conexão com a mesa."));
+    return new Promise((resolve,reject)=>{
+      const timer=window.setTimeout(()=>{off();reject(new Error("Sem resposta. Confira o histórico antes de rolar de novo."));},8000);
+      const off=room.onMessage(DICE_RESULT,(result:{id:string;record?:TableRoll;error?:string})=>{
+        if(result.id!==request.id)return;
+        clearTimeout(timer);off();
+        if(result.error)reject(new Error(result.error));else resolve({id:result.id,record:result.record});
+      });
+      const {id,expression,advantage,purpose,visibility}=request;
+      room.send(DICE_ROLL,{id,expression,advantage,purpose,visibility});
+    });
+  }
+  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll};
+}

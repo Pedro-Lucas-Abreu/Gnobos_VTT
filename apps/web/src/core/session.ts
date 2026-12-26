@@ -1,0 +1,188 @@
+import {useEffect,useRef,useState} from "react";
+import {Client, type Room} from "@colyseus/sdk";
+import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, type CombatViewV1, type CombatOp, DOOR_TOGGLE, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {findPath} from "@gnobos/world/navigation";
+import {toAppearanceRef} from "@gnobos/world/characters/ref";
+import {validateAppearance,type Appearance} from "@gnobos/world/characters/appearance";
+import {loadSavedAppearance,normalizeSprite,saveAppearance} from "./appearance-store.ts";
+import {MapMemory} from "./map-memory.ts";
+import {useTableFeatures} from "./use-features.ts";
+import {listTables,newToken,rememberTable} from "./table-store.ts";
+import {DEMO_SCENE} from "./scene.ts";
+import type {MapDocumentV1} from "@gnobos/world/maps/document";
+import type {Cell} from "@gnobos/world/terrain";
+
+// A production build is served by the game server itself; in development the two ports differ.
+const endpoint=import.meta.env.VITE_SERVER_URL ?? `${location.protocol==="https:"?"wss":"ws"}://${import.meta.env.PROD?location.host:`${location.hostname}:2567`}`;
+const client=new Client(endpoint);
+type WireState={toJSON:()=>TableView};
+type GameRoom=Room<WireState>;
+const blank:TableView={players:{},paused:false,sceneRevision:0};
+
+const initial:PublishedSceneV1={revision:0,scene:DEMO_SCENE,spawn:{x:3,y:14}};
+export function useTableSession(){
+  const [published,setPublished]=useState(initial);
+  const sceneRef=useRef(initial);
+  const publishWait=useRef<{resolve:(result:SceneResult)=>void;timer:number}|null>(null);
+  const finishPublish=(result:SceneResult)=>{const p=publishWait.current;if(p){clearTimeout(p.timer);publishWait.current=null;p.resolve(result);}};
+  const resetScene=()=>{sceneRef.current=initial;setPublished(initial);};
+  const [room,setRoom]=useState<GameRoom|null>(null);
+  const [view,setView]=useState<TableView>(blank);
+  const [name,setName]=useState("");
+  const [code,setCode]=useState(new URLSearchParams(location.search).get("sala")??"");
+  const [busy,setBusy]=useState(false);
+  const [password,setPassword]=useState("");
+  const [status,setStatus]=useState("");
+  const [online,setOnline]=useState(true);
+  const [target,setTarget]=useState<Cell|null>(null);
+  const [combat,setCombat]=useState<CombatViewV1|null>(null);
+  const combatRef=useRef<CombatViewV1|null>(null);
+  const latest=useRef(blank), destination=useRef<Cell|null>(null);
+  const pending=useRef<{moves:number;time:number;retries:number}|null>(null);
+  const active=useRef<GameRoom|null>(null);
+  const stop=()=>{destination.current=null;setTarget(null);};
+  const [,setMapVersion]=useState(0);
+  const memory=useRef<MapMemory|null>(null);
+  memory.current??=new MapMemory(()=>sceneRef.current,()=>setMapVersion(v=>v+1));
+  function attach(r:GameRoom){
+    active.current=r;setRoom(r);setOnline(true);resetScene();
+    r.onMessage(SCENE_UPDATE,(next:PublishedSceneV1)=>{
+      if(active.current!==r||!next||!Number.isSafeInteger(next.revision)||next.revision<=sceneRef.current.revision||!isSceneView(next.scene))return;
+      if(next.revision!==sceneRef.current.revision){stop();pending.current=null;}
+      sceneRef.current=next;setPublished(next);
+    });
+    memory.current=new MapMemory(()=>sceneRef.current,()=>setMapVersion(v=>v+1));
+    r.onMessage(MAP_VIEW,(next:MapViewV1)=>{if(active.current===r)memory.current!.receive(next);});
+    combatRef.current=null;setCombat(null);
+    r.onMessage(COMBAT_VIEW,(next:CombatViewV1)=>{if(active.current!==r)return;combatRef.current=next;setCombat(next);if(next.active&&next.turn!==next.you&&!latest.current.players[r.sessionId]?.role?.startsWith("gm"))stop();});
+    r.onMessage(SCENE_RESULT,(result:SceneResult)=>{if(active.current===r)finishPublish(result);});
+    const update=()=>{if(active.current!==r||!r.state?.toJSON)return;const raw=r.state.toJSON();const next:TableView={players:raw.players??{},paused:raw.paused??false,sceneRevision:raw.sceneRevision??0};if(next.sceneRevision!==latest.current.sceneRevision){stop();pending.current=null;if(next.sceneRevision!==sceneRef.current.revision)r.send(SCENE_GET,null);}latest.current=next;setView(next);if(next.paused)stop();};
+    r.onStateChange(update);update();r.send(SCENE_GET,null);
+    r.onDrop(()=>{if(active.current===r){setOnline(false);stop();pending.current=null;finishPublish({ok:false,error:"Conexão interrompida. Confira o mapa ativo antes de tentar novamente."});setStatus("Reconectando à mesa…");}});
+    r.onReconnect(()=>{if(active.current===r){setOnline(true);setStatus("");update();r.send(SCENE_GET,null);}});
+    r.onLeave(()=>{if(active.current===r){active.current=null;setRoom(null);setView(blank);latest.current=blank;resetScene();finishPublish({ok:false,error:"Você saiu da mesa."});stop();pending.current=null;setStatus("Você saiu da mesa.");}});
+  }
+  async function connect(create:boolean,wanted=code.trim()){
+    if(busy)return;setBusy(true);setStatus("");
+    const saved=create?undefined:listTables().find(t=>t.code===wanted);
+    const token=saved?.token??newToken();
+    const who=name.trim()||saved?.name||"";
+    const options={...(who?{name:who}:{}),token};
+    try{
+      let r:GameRoom;
+      if(create)r=await client.create<WireState>(ROOM,{...options,...(password?{password}:{})});
+      else{
+        try{r=await client.joinById<WireState>(wanted,options);}
+        catch(error){
+          if(!saved)throw error;
+          // The table is asleep: reopen it, or join if someone else just did.
+          try{r=await client.create<WireState>(ROOM,{...options,campaign:wanted});}
+          catch{r=await client.joinById<WireState>(wanted,options);}
+        }
+      }
+      rememberTable({code:r.roomId,token,name:who,gm:create||!!saved?.gm,used:Date.now()});
+      attach(r);
+    }
+    catch{setStatus(create?"Não foi possível criar a mesa. Se o servidor pede senha, confira-a.":"Não foi possível entrar. Confira o código. Se a mesa estiver fechada, peça a quem já participa para abri-la.");}
+    finally{setBusy(false);}
+  }
+  /** Routes go around the standing foes this session can see. */
+  function routeGrid(){
+    const grid=memory.current!.grid(sceneRef.current);
+    const foes=(combatRef.current?.fighters??[]).filter(f=>f.kind==="npc"&&f.health!=="down");
+    if(!foes.length)return grid;
+    const cells=[...grid.cells];
+    for(const f of foes)cells[f.y*grid.width+f.x]=3;
+    return {...grid,cells};
+  }
+  function choose(cell:Cell){
+    if(!room||!online||latest.current.paused||latest.current.sceneRevision!==sceneRef.current.revision)return;
+    const me=latest.current.players[room.sessionId];
+    if(!me)return;
+    const door=memory.current!.doors(sceneRef.current).find(d=>d.x===cell.x&&d.y===cell.y&&!d.open);
+    if(door&&Math.abs(me.x-cell.x)+Math.abs(me.y-cell.y)===1){stop();room.send(DOOR_TOGGLE,{id:door.id});return;}
+    const fight=combatRef.current;
+    if(fight?.active&&me.role!=="gm"){
+      if(fight.turn!==fight.you){setStatus("Aguarde o seu turno para andar.");stop();return;}
+      const steps=findPath(routeGrid(),me,cell)?.length??0;
+      if(steps>(fight.resources?.movement??0)){setStatus(`Movimento insuficiente: restam ${fight.resources?.movement??0} casas.`);stop();return;}
+    }
+    const path=findPath(routeGrid(),me,cell);
+    if(!path){setStatus("Esse destino não é acessível.");stop();return;}
+    setStatus("");destination.current=cell;setTarget(cell);
+  }
+  useEffect(()=>{
+    if(!room||!online)return;
+    const timer=window.setInterval(()=>{
+      const me=latest.current.players[room.sessionId];
+      if(!me||latest.current.paused||latest.current.sceneRevision!==sceneRef.current.revision)return;
+      let retries=0;
+      if(pending.current){
+        if(me.moves!==pending.current.moves)pending.current=null;
+        else if(Date.now()-pending.current.time>650){
+          retries=pending.current.retries+1;pending.current=null;
+          if(retries>2){stop();setStatus("Movimento não confirmado. Clique novamente.");return;}
+        }
+        else return;
+      }
+      if(!destination.current)return;
+      const next=findPath(routeGrid(),me,destination.current)?.[0];
+      if(!next){stop();return;}
+      const direction=Object.entries(DELTA).find(([,d])=>me.x+d[0]===next.x&&me.y+d[1]===next.y)?.[0] as Direction|undefined;
+      if(direction){pending.current={moves:me.moves,time:Date.now(),retries};room.send("move",{direction,sceneRevision:sceneRef.current.revision,expectedMoves:me.moves});}
+    },160);
+    return()=>clearInterval(timer);
+  },[room,online]);
+  useEffect(()=>{
+    if(!room||!online||published.revision===view.sceneRevision)return;
+    const timer=window.setInterval(()=>room.send(SCENE_GET,null),1000);
+    return()=>clearInterval(timer);
+  },[room,online,published.revision,view.sceneRevision]);
+  const me=room?view.players[room.sessionId]:undefined;
+  const gm=me?.role==="gm";
+  function publishMap(doc:MapDocumentV1):Promise<SceneResult>{
+    if(!room||!online||!gm||publishWait.current)return Promise.resolve({ok:false,error:"Publicação indisponível."});
+    return new Promise(resolve=>{
+      const timer=window.setTimeout(()=>finishPublish({ok:false,error:"Publicação não confirmada. Confira o mapa ativo."}),15000);
+      publishWait.current={resolve,timer};
+      try{room.send(SCENE_PUBLISH,doc);}catch{finishPublish({ok:false,error:"Não foi possível enviar o mapa."});}
+    });
+  }
+  /** Returns an error message, or nothing when the request was sent. */
+  async function sendAppearance(appearance:Appearance):Promise<string|undefined>{
+    if(!room||!online)return "Sem conexão com a mesa.";
+    try{
+      if(appearance.kind==="sprite"){
+        // Re-encoding can grow the file past the limit, so check what will actually be sent.
+        const sprite=validateAppearance(await normalizeSprite(appearance));
+        const error=await new Promise<string|undefined>(resolve=>{
+          const timer=window.setTimeout(()=>done("O servidor não confirmou o sprite."),10000);
+          const off=room.onMessage(SPRITE_RESULT,(result:{ok:boolean;error?:string})=>done(result.ok?undefined:result.error??"Sprite recusado."));
+          function done(value:string|undefined){clearTimeout(timer);off();resolve(value);}
+          room.send(SPRITE_SET,sprite);
+        });
+        if(error)return error;
+      }else room.send(APPEARANCE_SET,toAppearanceRef(appearance));
+      // Saved only once accepted, so a rejected sprite is not resent on every table.
+      saveAppearance(appearance);
+    }catch(error){return error instanceof Error?error.message:"Aparência inválida.";}
+  }
+  const features=useTableFeatures(room,online,view);
+  // Bring back the saved look once per table, without overriding one already set.
+  const restored=useRef<Room|null>(null);
+  useEffect(()=>{
+    if(!room||!online||!me||restored.current===room)return;
+    restored.current=room;
+    const saved=loadSavedAppearance();
+    if(saved&&!me.appearanceId)void sendAppearance(saved);
+  },[room,online,me]);
+  function togglePause(){if(room&&online&&gm)room.send("pause",!latest.current.paused);}
+  function send(type:string,payload:unknown){if(room&&online)room.send(type,payload);}
+  const doors=memory.current.doors(published),fogImage=memory.current.fogImage(published);
+  function fight(command:CombatOp){send(COMBAT,command);}
+  function leave(){if(room)void room.leave();}
+  const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
+  const manualFog=memory.current.manualFog;
+  return {combat,fight,send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,leave,sendAppearance,features};
+}
+export type TableSession = ReturnType<typeof useTableSession>;

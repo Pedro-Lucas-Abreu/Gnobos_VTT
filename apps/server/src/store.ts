@@ -1,0 +1,62 @@
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { PublishedSceneV1 } from "@gnobos/protocol";
+import type { FeatureSnapshot } from "./features.ts";
+import type { CombatSnapshot } from "./combat.ts";
+import type { MapSnapshot } from "./world.ts";
+
+export type Member = {
+  id: string; name: string; color: string; appearanceId: string;
+  direction: string; x?: number; y?: number; seen?: number;
+};
+/** Everything a table needs to resume. Tokens are stored only as hashes. */
+export type Campaign = {
+  version: 1; code: string; gmId: string; paused: boolean;
+  members: Record<string, Member>;
+  published: PublishedSceneV1;
+  features: FeatureSnapshot;
+  map?: MapSnapshot;
+  combat?: CombatSnapshot;
+};
+
+// The code becomes a file name, so nothing outside this alphabet is ever accepted.
+export const CAMPAIGN_CODE = /^[A-Za-z0-9_-]{6,32}$/;
+export const PLAYER_TOKEN = /^[A-Za-z0-9_-]{32,64}$/;
+export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+export const newMemberId = () => randomBytes(8).toString("hex");
+
+export class CampaignStore {
+  private directory: string;
+  private limit: number;
+  constructor(directory: string, limit = 200) {
+    this.directory = directory;
+    this.limit = limit;
+    mkdirSync(directory, { recursive: true });
+  }
+  load(code: string): Campaign | undefined {
+    if (!CAMPAIGN_CODE.test(code)) return;
+    const file = join(this.directory, `${code}.json`);
+    if (!existsSync(file)) return;
+    try {
+      const data = JSON.parse(readFileSync(file, "utf8")) as Campaign;
+      return data.version === 1 && data.code === code ? data : undefined;
+    } catch (error) {
+      // Parser messages can quote the file, so they stay in the server log.
+      console.error("Damaged table file", code, error);
+    }
+  }
+  full() {
+    return readdirSync(this.directory).filter(name => name.endsWith(".json")).length >= this.limit;
+  }
+  /** Written to a temporary file first, so a crash never leaves half a table. */
+  save(campaign: Campaign) {
+    if (!CAMPAIGN_CODE.test(campaign.code)) throw new Error("Invalid campaign code");
+    const file = join(this.directory, `${campaign.code}.json`);
+    if (!existsSync(file) && this.full()) throw new Error("Limite de mesas salvas atingido.");
+    const handle = openSync(`${file}.tmp`, "w", 0o600);
+    try { writeFileSync(handle, JSON.stringify(campaign)); fsyncSync(handle); }
+    finally { closeSync(handle); }
+    renameSync(`${file}.tmp`, file);
+  }
+}

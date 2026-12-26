@@ -1,0 +1,33 @@
+import {test,expect} from "@playwright/test";
+test("the master places a foe, starts a fight and turns pass to the player",async({browser},info)=>{
+  const gm=await browser.newPage(),p=await browser.newPage();
+  const errors:string[]=[];for(const page of [gm,p])page.on("pageerror",e=>errors.push(e.message));
+  try{
+    await gm.goto("/");await gm.getByPlaceholder("Nome de aventureiro").fill("Mestre");
+    await gm.getByRole("button",{name:"Criar mesa como mestre"}).click();
+    await p.goto("/");await p.getByPlaceholder("Nome de aventureiro").fill("Jogador");
+    await p.getByPlaceholder("Código do convite").fill(await gm.getByTestId("room-code").innerText());
+    await p.getByRole("button",{name:"Entrar como jogador"}).click();
+    await expect(p.getByTestId("avatar-Jogador")).toBeVisible();
+    await expect(p.getByRole("button",{name:"Iniciar combate"})).toHaveCount(0);
+    await gm.getByRole("button",{name:"Novo inimigo"}).click();
+    await gm.getByRole("button",{name:"Escolher casa no mapa"}).click();
+    const board=gm.getByTestId("board");await expect(board.locator("canvas")).toBeVisible();
+    const box=(await board.boundingBox())!,zoom=Math.min(box.width/(832+36),box.height/(544+36));
+    await board.click({position:{x:box.width/2+(5.5*32-416)*zoom,y:box.height/2+(14.5*32-272)*zoom}});
+    await expect(gm.getByRole("button",{name:/Goblin/})).toBeVisible();
+    await expect(p.getByRole("button",{name:/Goblin.*bem/})).toBeVisible();
+    await gm.getByRole("button",{name:"Iniciar combate"}).click();
+    await expect(p.getByTestId("turn")).toBeVisible();
+    for(let i=0;i<3&&!(await p.getByTestId("turn").innerText()).includes("(você)");i++){
+      await gm.getByRole("button",{name:"Encerrar turno"}).click();await gm.waitForTimeout(400);
+    }
+    await expect(p.getByTestId("turn")).toContainText("(você)");
+    await p.getByRole("button",{name:/Goblin/}).click();
+    await p.getByRole("button",{name:"Atacar Goblin"}).click();
+    await expect(p.getByText(/Jogador atacou Goblin|Alvo fora de alcance/).first()).toBeVisible();
+    await p.screenshot({path:info.outputPath("player-combat.png")});
+    await gm.screenshot({path:info.outputPath("master-combat.png")});
+    expect(errors).toEqual([]);
+  }finally{await gm.close();await p.close();}
+});

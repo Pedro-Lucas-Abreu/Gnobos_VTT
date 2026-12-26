@@ -1,28 +1,24 @@
 import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
-import { demoTerrain, TILE } from "@gnobos/world/demo";
+import { spriteFrame } from "@gnobos/world/characters/appearance";
+import type { FogImage } from "./core/map-memory.ts";
+import type { ActiveEffect, LoadedSprite } from "./core/use-features.ts";
+import type { PublicPoi } from "@gnobos/world/interactions/model";
+import { decodeAppearanceId } from "@gnobos/world/characters/ref";
+import { createCompositionCache } from "@gnobos/world/characters/cache";
+import type { ModularAppearance, Direction as Facing } from "@gnobos/world/characters/appearance";
+import { TILE } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
-import type { TableView } from "@gnobos/protocol";
+import type { Avatar, SceneViewV1, TableView, PublishedSceneV1 } from "@gnobos/protocol";
 
-const grid = demoTerrain();
-const W = grid.width*TILE, H = grid.height*TILE;
-
-export function Board({ view, ownId, target, onDestination }: { view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
-  const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination });
-  current.current = { view, ownId, target, onDestination };
-  useEffect(() => {
-    if (!node.current) return;
-    const host = node.current;
-    class Dungeon extends Phaser.Scene {
-      terrain!: Phaser.GameObjects.Graphics;
-      actors!: Phaser.GameObjects.Graphics;
-      labels = new Map<string, Phaser.GameObjects.Text>();
-      positions = new Map<string, {x:number;y:number}>();
-      create() {
-        this.terrain = this.add.graphics();
-        this.actors = this.add.graphics();
-        const g = this.terrain;
+// Adapters replace visual drawing only; input, routing and labels remain in CORE.
+export type BoardRenderers = {
+  terrain?: (graphics:Phaser.GameObjects.Graphics,scene:SceneViewV1)=>void;
+  avatar?: (graphics:Phaser.GameObjects.Graphics,avatar:Avatar,x:number,y:number,bob:number)=>void;
+  overlay?: (graphics:Phaser.GameObjects.Graphics,view:TableView,scene:SceneViewV1)=>void;
+};
+function drawDefaultTerrain(g:Phaser.GameObjects.Graphics,scene:SceneViewV1){
+        const grid = scene.grid;
         const rect = (x:number,y:number,w:number,h:number,c:number) => g.fillStyle(c).fillRect(x,y,w,h);
         for (let y=0;y<grid.height;y++) for(let x=0;x<grid.width;x++){
           const X=x*TILE,Y=y*TILE, n=(x*19+y*37)%7;
@@ -42,15 +38,116 @@ export function Board({ view, ownId, target, onDestination }: { view: TableView;
           }
         }
         // Floor markings and light sconces are original pixel-art decoration.
-        for (const [x,y] of [[5,6],[20,6],[3,9],[20,9],[8,13],[15,13]]) {
+        for (const [x,y] of scene.id==="demo-crypt" ? [[5,6],[20,6],[3,9],[20,9],[8,13],[15,13]] : []) {
           const X=x!*TILE+16,Y=y!*TILE+15;
           rect(X-5,Y+6,10,4,0x292921);rect(X-3,Y,6,9,0xa8733d);
           rect(X-3,Y-4,6,8,0xe7a950);rect(X-1,Y-6,3,7,0xffda7b);
         }
+}
+function drawDefaultAvatar(g:Phaser.GameObjects.Graphics,a:Avatar,x:number,y:number,bob:number){
+          const tint=Number.parseInt(a.color.slice(1),16);
+          const r=(dx:number,dy:number,w:number,h:number,c:number,alpha=1)=>g.fillStyle(c,alpha).fillRect(x+dx,y+dy-bob,w,h);
+
+          r(-8,-12,16,22,0x202525);
+          r(-6,-11,12,10,0x483629);
+          r(-5,-8,10,7,0xe1b48a);
+          r(-7,-2,14,11,tint);
+          r(-3,0,6,8,0x655442);
+          r(-4,8,3,5,0x252f31);r(2,8,3,5,0x252f31);
+          r(-7,1,3,7,0xc59673);r(4,1,3,7,0xc59673);
+          if(a.direction!=="up"){r(-3,-6,2,2,0x313737);r(2,-6,2,2,0x313737);}
+          if(!a.connected)r(-10,-14,20,28,0x141918,0.65);
+}
+
+
+const FACING:Record<Avatar["direction"],Facing>={up:"north",down:"south",left:"west",right:"east"};
+const compositions=createCompositionCache();
+const decoded=new Map<string,ModularAppearance|null>();
+function appearanceOf(id:string|undefined):ModularAppearance|null{
+  if(!id||id.startsWith("sprite:"))return null;
+  let found=decoded.get(id);
+  if(found===undefined){
+    try{found=decodeAppearanceId(id);}catch{found=null;}
+    if(decoded.size>=64)decoded.clear();
+    decoded.set(id,found);
+  }
+  return found;
+}
+function drawCharacter(g:Phaser.GameObjects.Graphics,look:ModularAppearance,a:Avatar,x:number,y:number,walking:boolean,time:number){
+  for(const r of compositions.frame(look,FACING[a.direction],walking?"walk":"idle",time)){
+    g.fillStyle(Number.parseInt(r.color.slice(1),16),a.connected?1:0.4).fillRect(x-16+r.x,y-18+r.y,r.width,r.height);
+  }
+}
+
+export type MapPoint=Pick<PublicPoi,"id"|"kind"|"position"|"open"|"used">&{hidden?:boolean};
+const POI_COLORS:Record<PublicPoi["kind"],number>={chest:0xc9974f,door:0x9a6b45,npc:0x7bbba8,sign:0xd8d0b0,puzzle:0xb59ad9};
+function drawPoint(g:Phaser.GameObjects.Graphics,p:MapPoint){
+  const X=p.position.x*TILE,Y=p.position.y*TILE,alpha=p.hidden?0.35:1;
+  g.fillStyle(0x17201d,alpha*.8).fillRect(X+5,Y+5,22,22);
+  g.fillStyle(POI_COLORS[p.kind],alpha);
+  if(p.kind==="door")g.fillRect(X+(p.open?7:10),Y+6,p.open?4:12,20);
+  else if(p.kind==="chest"){g.fillRect(X+8,Y+12,16,11);g.fillRect(X+9,Y+9,14,2);}
+  else if(p.kind==="sign"){g.fillRect(X+9,Y+9,14,8);g.fillRect(X+15,Y+17,2,8);}
+  else if(p.kind==="npc"){g.fillCircle(X+16,Y+12,4);g.fillRect(X+10,Y+17,12,8);}
+  else g.fillTriangle(X+16,Y+7,X+24,Y+23,X+8,Y+23);
+  g.lineStyle(1,p.used?0x6b756c:0xf4d48a,alpha).strokeRect(X+5,Y+5,22,22);
+}
+const EFFECT_MS=1200;
+function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
+  const t=(now-e.at)/EFFECT_MS;
+  if(t<0||t>=1||e.visual==="none")return;
+  const color=Number.parseInt(e.color.slice(1),16),alpha=1-t*.7;
+  const x0=e.from.x*TILE+16,y0=e.from.y*TILE+16,x=e.x*TILE+16,y=e.y*TILE+16;
+  if(e.visual==="projectile"){const f=Math.min(1,t*1.6);g.fillStyle(color,alpha).fillCircle(x0+(x-x0)*f,y0+(y-y0)*f,6);}
+  else if(e.visual==="beam")g.lineStyle(5,color,alpha).lineBetween(x0,y0,x,y);
+  else if(e.visual==="circle")g.lineStyle(3,color,alpha).strokeCircle(x,y,8+t*26);
+  else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
+}
+
+export function Board({ fog, points=[], effects=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+  const scale=raster?TILE/raster.cellSize:1;
+  const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
+  const W=raster?raster.width*scale:scene.grid.width*TILE,H=raster?raster.height*scale:scene.grid.height*TILE;
+  const node = useRef<HTMLDivElement>(null);
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, sprites, fog });
+  const fogDrawn = useRef(-1);
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, sprites, fog };
+  useEffect(() => {
+    if (!node.current) return;
+    const host = node.current;
+    let disposed=false;
+    class Dungeon extends Phaser.Scene {
+      terrain!: Phaser.GameObjects.Graphics;
+      actors!: Phaser.GameObjects.Graphics;
+      overlay!: Phaser.GameObjects.Graphics;
+      markers!: Phaser.GameObjects.Graphics;
+      images = new Map<string, Phaser.GameObjects.Image>();
+      labels = new Map<string, Phaser.GameObjects.Text>();
+      positions = new Map<string, {x:number;y:number}>();
+      walkingUntil = new Map<string, number>();
+      create() {
+        this.terrain = this.add.graphics();
+        this.markers = this.add.graphics();
+        this.actors = this.add.graphics();
+        this.overlay = this.add.graphics().setDepth(1);
+        const covered=current.current.fog;
+        if(covered){
+          this.textures.addCanvas("fog-map",covered.canvas);
+          this.add.image(left,top,"fog-map").setOrigin(0).setScale(scale).setDepth(-1);
+          fogDrawn.current=-1;
+        }else if(raster?.dataUrl){
+          const image=new Image();
+          image.onload=()=>{if(!disposed&&this.sys.isActive()){
+            this.textures.addImage("published-map",image);
+            this.add.image(left,top,"published-map").setOrigin(0).setScale(scale).setDepth(-1);
+          }};
+          image.onerror=()=>{if(!disposed&&this.sys.isActive())this.add.text(12,12,"Não foi possível exibir a imagem.",{color:"#fff"});};
+          image.src=raster.dataUrl;
+        }else (current.current.renderers?.terrain??drawDefaultTerrain)(this.terrain,scene);
         const fit = () => {
           const cam=this.cameras.main;
           cam.setZoom(Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36)));
-          cam.centerOn(W/2,H/2);
+          cam.centerOn(left+W/2,top+H/2);
         };
         this.scale.on("resize", fit);
         fit();
@@ -67,8 +164,15 @@ export function Board({ view, ownId, target, onDestination }: { view: TableView;
       }
       update(time:number, delta:number) {
         const {view, ownId, target}=current.current;
+        const covered=current.current.fog;
+        if(covered&&covered.version!==fogDrawn.current&&this.textures.exists("fog-map")){
+          (this.textures.get("fog-map") as Phaser.Textures.CanvasTexture).refresh();
+          fogDrawn.current=covered.version;
+        }
         const g=this.actors;
         g.clear();
+        this.markers.clear();
+        for(const p of current.current.points)drawPoint(this.markers,p);
         if(target){
           g.lineStyle(2,0xd5b66f,0.9).strokeRect(target.x*TILE+4,target.y*TILE+4,24,24);
           g.fillStyle(0xe0bd78,0.22).fillRect(target.x*TILE+4,target.y*TILE+4,24,24);
@@ -82,28 +186,55 @@ export function Board({ view, ownId, target, onDestination }: { view: TableView;
           pos.x+=(X-pos.x)*f;pos.y+=(Y-pos.y)*f;
           const x=Math.round(pos.x),y=Math.round(pos.y);
           const bob=moving?Math.floor(time/90)%2:0;
-          const tint=Number.parseInt(a.color.slice(1),16);
-          const r=(dx:number,dy:number,w:number,h:number,c:number,alpha=1)=>g.fillStyle(c,alpha).fillRect(x+dx,y+dy-bob,w,h);
           g.fillStyle(0x18221f,0.65).fillEllipse(x,y+10,22,9);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
-          r(-8,-12,16,22,0x202525);
-          r(-6,-11,12,10,0x483629);
-          r(-5,-8,10,7,0xe1b48a);
-          r(-7,-2,14,11,tint);
-          r(-3,0,6,8,0x655442);
-          r(-4,8,3,5,0x252f31);r(2,8,3,5,0x252f31);
-          r(-7,1,3,7,0xc59673);r(4,1,3,7,0xc59673);
-          if(a.direction!=="up"){r(-3,-6,2,2,0x313737);r(2,-6,2,2,0x313737);}
-          if(!a.connected)r(-10,-14,20,28,0x141918,0.65);
+          // Held briefly so the walk cycle doesn't flicker between grid steps.
+          if(moving)this.walkingUntil.set(id,time+200);
+          const look=current.current.renderers?.avatar?null:appearanceOf(a.appearanceId);
+          const custom=current.current.sprites?.get(a.appearanceId??"");
+          if(custom)this.drawSprite(id,custom,a,x,y,time<(this.walkingUntil.get(id)??0),time);
+          else{this.images.get(id)?.destroy();this.images.delete(id);}
+          if(custom){/* drawn as an image */}
+          else if(look)drawCharacter(g,look,a,x,y,time<(this.walkingUntil.get(id)??0),time);
+          else (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
           let label=this.labels.get(id);
           if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#222b27",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
-          label.setPosition(x,y-15);label.setAlpha(a.connected?1:.5);
+          label.setPosition(x,custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
         }
-        for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);}
+        this.spreadLabels();
+        this.overlay.clear();
+        current.current.renderers?.overlay?.(this.overlay,view,scene);
+        const now=performance.now();
+        for(const effect of current.current.effects)drawEffect(this.overlay,effect,now);
+        for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}
+      }
+      drawSprite(id:string,{sprite,image}:LoadedSprite,a:Avatar,x:number,y:number,walking:boolean,time:number){
+        const key=a.appearanceId!;
+        if(!this.textures.exists(key))this.textures.addImage(key,image);
+        const f=spriteFrame(sprite,FACING[a.direction],walking?"walk":"idle",time);
+        const texture=this.textures.get(key),name=`${f.x},${f.y}`;
+        if(!texture.has(name))texture.add(name,0,f.x,f.y,f.width,f.height);
+        let node=this.images.get(id);
+        if(!node){node=this.add.image(x,y,key,name).setOrigin(.5,1).setDepth(.5);this.images.set(id,node);}
+        const scale=48/Math.max(f.width,f.height);
+        node.setTexture(key,name).setScale(scale).setPosition(x,y+15).setAlpha(a.connected?1:.4);
+      }
+      // Neighbouring names would cover each other: lift the later ones until they are free.
+      spreadLabels(){
+        const placed:Phaser.Geom.Rectangle[]=[];
+        for(const label of [...this.labels.values()].sort((a,b)=>b.y-a.y||a.x-b.x)){
+          let box=label.getBounds();
+          for(let i=0;i<8;i++){
+            const hit=placed.find(o=>box.x<o.right&&box.right>o.x&&box.y<o.bottom&&box.bottom>o.y);
+            if(!hit)break;
+            label.y=hit.y-1;box=label.getBounds();
+          }
+          placed.push(box);
+        }
       }
     }
     const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#171e1d",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
-    return ()=>game.destroy(true);
-  },[]);
+    return ()=>{disposed=true;game.destroy(true);};
+  },[scene,raster,renderers?.terrain,W,H,left,top,scale]);
   return <div className="board" ref={node} data-testid="board" aria-label="Mapa da masmorra, clique numa célula para andar"/>;
 }
