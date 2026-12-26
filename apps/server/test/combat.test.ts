@@ -23,26 +23,27 @@ test("turns, resources, reach and unseen foes are enforced by the server",()=>{
   const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false},bia={id:"bia",gm:false,paused:false};
   assert.equal(combat.apply(ana,{op:"stats",stats}),undefined);
   assert.equal(combat.apply(gm,{op:"npc:add",name:"Lobo",x:2,y:0,stats:{...stats,initiative:-20}}),undefined);
+  const wolfId=combat.viewFor("gm",true).fighters.find(f=>f.kind==="npc")!.id;
   assert.match(combat.apply(ana,{op:"start"})!,/mestre/);
-  assert.match(combat.apply(ana,{op:"npc:remove",id:"npc-1"})!,/mestre/);
+  assert.match(combat.apply(ana,{op:"npc:remove",id:wolfId})!,/mestre/);
   // Unseen foes are absent from the player's view and cannot be targeted.
   assert.equal(JSON.stringify(combat.viewFor("ana",false)).includes("Lobo"),false);
   assert.equal(combat.apply(gm,{op:"start"}),undefined);
   assert.equal(combat.viewFor("ana",false).turn,"ana");
   assert.match(combat.apply(bia,{op:"next"})!,/turno/);
-  assert.match(combat.apply(ana,{op:"attack",target:"npc-1"})!,/indisponível/);
-  assert.equal(combat.apply(ana,{op:"attack",target:"npc-99"}),combat.apply(ana,{op:"attack",target:"npc-1"}));
+  assert.match(combat.apply(ana,{op:"attack",target:wolfId})!,/indisponível/);
+  assert.equal(combat.apply(ana,{op:"attack",target:"npc-none"}),combat.apply(ana,{op:"attack",target:wolfId}));
   seen=true;
   assert.equal(combat.step("bia"),false);
   assert.equal(combat.step("ana"),true);assert.equal(combat.step("ana"),true);assert.equal(combat.step("ana"),false);
   assert.match(combat.apply(ana,{op:"stats",stats:{...stats,hpMax:999}})!,/fora do combate/);
-  assert.equal(combat.apply(ana,{op:"attack",target:"npc-1"}),undefined);
-  assert.match(combat.apply(ana,{op:"attack",target:"npc-1"})!,/não pode/);
-  const view=combat.viewFor("ana",false),wolf=view.fighters.find(f=>f.id==="npc-1")!;
+  assert.equal(combat.apply(ana,{op:"attack",target:wolfId}),undefined);
+  assert.match(combat.apply(ana,{op:"attack",target:wolfId})!,/não pode/);
+  const view=combat.viewFor("ana",false),wolf=view.fighters.find(f=>f.id===wolfId)!;
   assert.equal(wolf.hp,undefined);assert.equal(wolf.stats,undefined);
   // A natural 1 misses; otherwise 20+ damage drops the wolf.
   assert.ok(wolf.health==="down"||view.log[0]!.includes("errou"));
-  combat.apply(gm,{op:"hp",id:"npc-1",delta:-999});
+  combat.apply(gm,{op:"hp",id:wolfId,delta:-999});
   combat.apply(ana,{op:"next"});combat.apply(bia,{op:"next"});
   assert.equal(combat.viewFor("gm",true).turn,"ana","a fallen foe is skipped");
   const resumed=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true},JSON.parse(JSON.stringify(combat.snapshot())));
@@ -72,4 +73,29 @@ test("real transport: roles come from the server and fogged foes never reach pla
     assert.equal(JSON.stringify(p.state.toJSON()).includes("Segredo"),false);
     await p.leave();await gm.leave();
   }finally{await server.gracefullyShutdown(false);}
+});
+
+test("sheet edits are not healing, turns never stall and hidden foes cost a step",()=>{
+  let heroes=[{id:"ana",name:"Ana",x:1,y:0},{id:"bia",name:"Bia",x:1,y:1}],seen=false,away=false;
+  const combat=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>seen,masterAway:()=>away});
+  const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false},bia={id:"bia",gm:false,paused:false};
+  combat.apply(ana,{op:"stats",stats});
+  combat.apply(gm,{op:"hp",id:"ana",delta:-9});
+  assert.match(combat.apply(ana,{op:"stats",stats:{...stats,hpMax:1}})!,/mestre/);
+  assert.equal(combat.viewFor("ana",false).fighters.find(f=>f.id==="ana")!.hp,1);
+  combat.apply(gm,{op:"npc:add",name:"Vulto",x:2,y:0,stats:{...stats,initiative:-20}});
+  assert.equal(combat.ambush({x:2,y:0}),true);seen=true;assert.equal(combat.ambush({x:2,y:0}),false);
+  combat.apply(gm,{op:"start"});
+  combat.apply(ana,{op:"next"});
+  const foeFirst=()=>combat.viewFor("gm",true).turn!.startsWith("npc-");
+  if(!foeFirst())combat.apply(bia,{op:"next"});
+  assert.match(combat.apply(ana,{op:"next"})!,/turno/);
+  away=true;assert.equal(combat.apply(ana,{op:"next"}),undefined);
+  // A player who leaves is skipped; a removed combatant hands over a fresh turn.
+  heroes=[heroes[0]!];combat.skipIdle();
+  assert.equal(combat.viewFor("gm",true).turn,"ana");
+  combat.forget("ana");
+  assert.ok(combat.viewFor("gm",true).turn!.startsWith("npc-"));
+  combat.apply(gm,{op:"hp",id:combat.viewFor("gm",true).turn!,delta:-999});
+  assert.equal(combat.blocks({x:2,y:0}),false);
 });

@@ -84,7 +84,15 @@ export class TableRoom extends Room {
       actor.direction = direction;
       const [dx, dy] = DELTA[direction];
       const next = { x: actor.x + dx, y: actor.y + dy };
-      if (!canWalk(this.world.grid, next) || this.combat.blocks(next)) return;
+      if (!canWalk(this.world.grid, next)) return;
+      if (this.combat.blocks(next)) {
+        // Bumping into an unseen foe costs the step, so the dark cannot be probed for free.
+        if (client.sessionId !== this.hostId && this.combat.ambush(next) && this.combat.step(this.seats.get(client.sessionId)!.memberId)) {
+          client.send("table:notice", { ok: false, text: "Algo bloqueia o caminho." });
+          this.look();
+        }
+        return;
+      }
       // The master's own token is free to move; everyone else spends their turn.
       if (client.sessionId !== this.hostId && !this.combat.step(this.seats.get(client.sessionId)!.memberId)) return;
       actor.x = next.x;
@@ -101,7 +109,8 @@ export class TableRoom extends Room {
       this.lastCombat.set(client.sessionId, now);
       const refused = this.combat.apply({ id: seat.memberId, gm: client.sessionId === this.hostId, paused: this.state.paused }, command);
       if (refused) return client.send("table:notice", { ok: false, text: refused });
-      this.sendCombat();
+      // Visibility is worked out again first, so a moved foe is judged by where it is now.
+      this.look();
       this.touch();
     });
     this.onMessage(DOOR_TOGGLE, (client, message: unknown) => {
@@ -214,6 +223,7 @@ export class TableRoom extends Room {
     this.state.sceneRevision = saved.published.revision;
     this.features.restore(saved.features);
     this.combat = this.newCombat(saved.combat);
+    this.combat.prune(new Set(Object.values(saved.members).map(m => m.id)));
   }
 
   onJoin(client: Client, options: JoinOptions = {}) {
@@ -242,7 +252,7 @@ export class TableRoom extends Room {
     member.name = returning && typeof options.name !== "string" ? member.name : playerName(options.name);
     actor.name = member.name;
     actor.role = gm ? "gm" : "player";
-    const free = (p: Cell) => ![...this.state.players.values()].some(a => a.x === p.x && a.y === p.y);
+    const free = (p: Cell) => !this.combat.blocks(p) && ![...this.state.players.values()].some(a => a.x === p.x && a.y === p.y);
     const kept = member.x !== undefined && member.y !== undefined ? { x: member.x, y: member.y } : undefined;
     // Doors move during play, so the way in is worked out again for each arrival.
     if (this.published.revision) this.entries = entryCells(this.published, this.world.grid);
@@ -314,6 +324,7 @@ export class TableRoom extends Room {
     if (seat.tokenHash === undefined) this.combat.forget(seat.memberId);
     this.seats.delete(id);
     this.state.players.delete(id);
+    this.combat.skipIdle();
     this.lastMove.delete(id);
     this.lastAppearance.delete(id);
     this.lastSceneRequest.delete(id);
@@ -353,6 +364,7 @@ export class TableRoom extends Room {
       }),
       grid: () => this.world.grid,
       seen: cell => this.world.sees(cell),
+      masterAway: () => !this.hostId || !this.state.players.get(this.hostId)?.connected,
     }, saved);
   }
 

@@ -113,3 +113,10 @@
 - Limites: ficha simples própria (não usa as fichas, ações guiadas nem o grimório de RULES #43–#47); dano sempre do tipo cortante, sem resistências; um ataque por ação; magias seguem só visuais.
 - Próximo passo: revisão independente; depois ligar fichas e magias ao combate, ou UX #26.
 
+## Revisão do combate, bestiário e sons — 26/12/2026
+
+- Revisão independente de 75cc767 concluída; corrigidos: cura pela ficha, turno após remoção, turnos de ausentes, sondagem de inimigo oculto, caminho através de inimigo, entrada sobre inimigo, fantasmas após reinício, IDs sequenciais.
+- Bestiário (`core/bestiary.ts`, números do SRD 5.1) e sons sintetizados (`core/sound.ts`, sem arquivos).
+- As correções e as novidades não passaram por nova revisão. Ficha própria continua sendo definida pelo jogador, como ficha de papel.
+- Próximo passo: avaliar a pesquisa de assets (sprites de monstros, efeitos, sons) com conferência de licença; ligar fichas e magias ao combate.
+

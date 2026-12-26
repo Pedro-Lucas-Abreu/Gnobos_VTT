@@ -1,6 +1,8 @@
 import {useEffect,useState} from "react";
 import {COMBAT_CONDITIONS,parseStats,type CombatCondition,type FighterViewV1,type StatBlock} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
+import {BESTIARY} from "./bestiary.ts";
+import {SRD_51_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
 
 const DEFAULTS:StatBlock={hpMax:10,ac:12,attack:3,damage:"1d6+1",initiative:1,speed:6,range:1};
 const LABELS:Record<CombatCondition,string>={prone:"Caído",poisoned:"Envenenado",restrained:"Imobilizado",stunned:"Atordoado"};
@@ -53,8 +55,9 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       <button className="primary" onClick={()=>session.fight({op:"next"})}>Encerrar turno</button></>}
     {gm&&<><button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:combat.active?"end":"start"})}>{combat.active?"Encerrar combate":"Iniciar combate"}</button>
       <button className="subtle prepare-button" aria-expanded={adding} onClick={()=>setAdding(!adding)}>Novo inimigo</button></>}
-    {gm&&adding&&<div className="poi-card"><label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
-      <StatForm initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats});}}/></div>}
+    {gm&&adding&&<div className="poi-card"><label>Criatura pronta<select value="" onChange={e=>{const found=BESTIARY.find(c=>c.name===e.target.value);if(found){setName(found.name);setFoe(found.stats);}}}>
+      <option value="">Escolher…</option>{BESTIARY.map(c=><option key={c.name} value={c.name}>{c.name} · {c.stats.hpMax} PV</option>)}</select></label><label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
+      <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats});}}/><p className="muted"><small>{SRD_51_ATTRIBUTION}</small></p></div>}
     {!gm&&me?.stats&&<><button className="subtle prepare-button" aria-expanded={sheet} onClick={()=>setSheet(!sheet)}>Minha ficha de combate</button>
       {sheet&&<StatForm initial={me.stats} label="Salvar ficha" disabled={!online||combat.active} onSave={stats=>session.fight({op:"stats",stats})}/>}</>}
     {features.notice&&!features.notice.ok&&<p role="status" className="feature-error">{features.notice.text}</p>}

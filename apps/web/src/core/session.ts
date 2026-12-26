@@ -86,6 +86,15 @@ export function useTableSession(){
     catch{setStatus(create?"Não foi possível criar a mesa. Se o servidor pede senha, confira-a.":"Não foi possível entrar. Confira o código. Se a mesa estiver fechada, peça a quem já participa para abri-la.");}
     finally{setBusy(false);}
   }
+  /** Routes go around the standing foes this session can see. */
+  function routeGrid(){
+    const grid=memory.current!.grid(sceneRef.current);
+    const foes=(combatRef.current?.fighters??[]).filter(f=>f.kind==="npc"&&f.health!=="down");
+    if(!foes.length)return grid;
+    const cells=[...grid.cells];
+    for(const f of foes)cells[f.y*grid.width+f.x]=3;
+    return {...grid,cells};
+  }
   function choose(cell:Cell){
     if(!room||!online||latest.current.paused||latest.current.sceneRevision!==sceneRef.current.revision)return;
     const me=latest.current.players[room.sessionId];
@@ -95,10 +104,10 @@ export function useTableSession(){
     const fight=combatRef.current;
     if(fight?.active&&me.role!=="gm"){
       if(fight.turn!==fight.you){setStatus("Aguarde o seu turno para andar.");stop();return;}
-      const steps=findPath(memory.current!.grid(sceneRef.current),me,cell)?.length??0;
+      const steps=findPath(routeGrid(),me,cell)?.length??0;
       if(steps>(fight.resources?.movement??0)){setStatus(`Movimento insuficiente: restam ${fight.resources?.movement??0} casas.`);stop();return;}
     }
-    const path=findPath(memory.current!.grid(sceneRef.current),me,cell);
+    const path=findPath(routeGrid(),me,cell);
     if(!path){setStatus("Esse destino não é acessível.");stop();return;}
     setStatus("");destination.current=cell;setTarget(cell);
   }
@@ -117,7 +126,7 @@ export function useTableSession(){
         else return;
       }
       if(!destination.current)return;
-      const next=findPath(memory.current!.grid(sceneRef.current),me,destination.current)?.[0];
+      const next=findPath(routeGrid(),me,destination.current)?.[0];
       if(!next){stop();return;}
       const direction=Object.entries(DELTA).find(([,d])=>me.x+d[0]===next.x&&me.y+d[1]===next.y)?.[0] as Direction|undefined;
       if(direction){pending.current={moves:me.moves,time:Date.now(),retries};room.send("move",{direction,sceneRevision:sceneRef.current.revision,expectedMoves:me.moves});}
