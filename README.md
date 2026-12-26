@@ -40,6 +40,8 @@ cloudflared tunnel --url http://localhost:2567
 
 Envie aos amigos o endereço `https://….trycloudflare.com` e o código da mesa. O endereço muda a cada execução, e a lista “suas mesas” do navegador é por endereço: com um endereço novo, quem criou a mesa não consegue retomá-la como mestre. Para campanhas longas, use um endereço fixo.
 
+**No Windows, com endereço fixo (recomendado).** Instale o [Node.js 24](https://nodejs.org) e o [Tailscale](https://tailscale.com/download), entre na sua conta do Tailscale e dê dois cliques em `iniciar-mesa.bat`. Na primeira vez, abra o link que o Tailscale mostrar para liberar o Funnel. Envie aos amigos o endereço `https://….ts.net`. As mesas ficam em `GnobosMesas`, na sua pasta de usuário. Para encerrar, feche as duas janelas.
+
 **Em um servidor.** O `Dockerfile` na raiz gera a imagem. Variáveis: `PORT`, `HOST`, `DATA_DIR`, `TABLE_PASSWORD` (defina em qualquer servidor público ou túnel, para estranhos não criarem mesas). Monte um volume persistente em `DATA_DIR`; sem ele as mesas somem quando o servidor é recriado. Rode uma única instância e use HTTPS.
 
 **Mesas salvas.** Mapa, pontos de interesse, personagens, posições, itens e rolagens são gravados em `data/`. A identidade de cada pessoa é uma chave guardada no navegador dela: quem limpa os dados do navegador ou troca de aparelho entra como jogador novo, inclusive o mestre. Quem já participa pode reabrir uma mesa fechada.
