@@ -151,3 +151,9 @@
 - A transcrição da fonte tem defeitos pontuais (ex.: frase repetida em Wizard · Spellcasting). Conferir contra o PDF oficial antes de tratar como texto definitivo.
 - Verificado: typecheck, 123 testes, build, 12 e2e. Os botões da barra lateral se movem enquanto a mesa carrega; `tests/compendium.spec.ts` espera antes de clicar.
 - Próximo: conteúdo próprio de talentos/subclasses no navegador; ligar classe e nível à ficha.
+
+## Bestiário SRD 5.2 — 27/12/2026
+
+- Gerado por `scripts/import-srd-monsters.py`; substitui a lista de 15 (SRD 5.1). Orc não existe como monstro no SRD 5.2.
+- O combate usa um só ataque (o primeiro corpo a corpo); Multiataque, dano extra, resistências e habilidades são lidos na ficha e resolvidos pelo mestre. 20 criaturas sem ataque simples recebem 1d4-2 e um aviso.
+- Verificado: typecheck, 124 testes, build, 13 e2e.

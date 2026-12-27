@@ -1,8 +1,9 @@
 import {useEffect,useState} from "react";
 import {COMBAT_CONDITIONS,COMBAT_SPELLS,parseStats,type CombatCondition,type FighterViewV1,type StatBlock} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
-import {BESTIARY} from "./bestiary.ts";
-import {SRD_51_ATTRIBUTION,SRD_52_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
+import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
+import type {Monster} from "../../../../packages/rules/src/monsters2024.ts";
+import {SRD_52_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
 
 const DEFAULTS:StatBlock={hpMax:10,ac:12,attack:3,damage:"1d6+1",initiative:1,speed:6,range:1};
 const LABELS:Record<CombatCondition,string>={prone:"Caído",poisoned:"Envenenado",restrained:"Imobilizado",stunned:"Atordoado"};
@@ -28,6 +29,8 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   const [selected,setSelected]=useState(""),[adding,setAdding]=useState(false),[name,setName]=useState("Goblin");
   const [foe,setFoe]=useState(DEFAULTS),[amount,setAmount]=useState("5"),[sheet,setSheet]=useState(false);
   useEffect(()=>{if(selected&&!combat?.fighters.some(f=>f.id===selected))setSelected("");},[combat,selected]);
+  const [chosen,setChosen]=useState<Monster|null>(null);
+  const monsters=useMonsters(gm&&(adding||Boolean(selected)));
   if(!combat)return null;
   const byId=new Map(combat.fighters.map(f=>[f.id,f])),me=byId.get(combat.you);
   const turn=combat.turn?byId.get(combat.turn):undefined,mine=combat.active&&(gm||combat.turn===combat.you);
@@ -45,6 +48,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
         <button className="subtle" key={s.id} disabled={!online||(s.slot&&!combat.resources!.slots)||!(s.bonus?combat.resources!.bonus:combat.resources!.action)}
           onClick={()=>session.fight({op:"cast",spell:s.id,target:target.id})}>{s.name} <small>{s.dice}{s.slot?" · gasta espaço":""}{s.bonus?" · ação bônus":""}</small></button>)}</details>}
       {gm&&<>
+        {target.kind==="npc"&&monsters.filter(m=>monsterName(m)===target.name.replace(/\s*\d+$/,"")).slice(0,1).map(m=><MonsterSheet key={m.id} monster={m}/>)}
         <label>Pontos de vida<input value={amount} inputMode="numeric" onChange={e=>setAmount(e.target.value)}/></label>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta:-delta})}>Causar dano</button>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta})}>Curar</button>
@@ -59,9 +63,8 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {gm&&<><button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:combat.active?"end":"start"})}>{combat.active?"Encerrar combate":"Iniciar combate"}</button>
       {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"rest"})}>Descansar o grupo</button>}
       <button className="subtle prepare-button" aria-expanded={adding} onClick={()=>setAdding(!adding)}>Novo inimigo</button></>}
-    {gm&&adding&&<div className="poi-card"><label>Criatura pronta<select value="" onChange={e=>{const found=BESTIARY.find(c=>c.name===e.target.value);if(found){setName(found.name);setFoe(found.stats);}}}>
-      <option value="">Escolher…</option>{BESTIARY.map(c=><option key={c.name} value={c.name}>{c.name} · {c.stats.hpMax} PV</option>)}</select></label><label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
-      <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats});}}/><p className="muted"><small>{SRD_51_ATTRIBUTION} {SRD_52_ATTRIBUTION}</small></p></div>}
+    {gm&&adding&&<div className="poi-card"><Bestiary monsters={monsters} onChoose={m=>{setChosen(m);setName(monsterName(m));setFoe(m.stats);}}/>{chosen&&<MonsterSheet monster={chosen}/>}<label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
+      <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats});}}/><p className="muted"><small>{SRD_52_ATTRIBUTION}</small></p></div>}
     {!gm&&me?.stats&&<><button className="subtle prepare-button" aria-expanded={sheet} onClick={()=>setSheet(!sheet)}>Minha ficha de combate</button>
       {sheet&&<StatForm initial={me.stats} label="Salvar ficha" disabled={!online||combat.active} onSave={stats=>session.fight({op:"stats",stats})}/>}</>}
     {features.notice&&!features.notice.ok&&<p role="status" className="feature-error">{features.notice.text}</p>}
