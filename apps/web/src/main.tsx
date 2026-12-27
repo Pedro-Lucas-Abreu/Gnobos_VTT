@@ -14,6 +14,7 @@ import {MasterMapTools,TOOL_HINTS,type MasterTool} from "./core/map-controls.tsx
 import type {FoeTool} from "./core/combat-panel.tsx";
 import {PoiManager} from "./core/poi-manager.tsx";
 import {DiceScreen} from "./core/dice-screen.tsx";
+import {SheetScreen} from "./core/sheet-screen.tsx";
 import {loadSavedAppearance} from "./core/appearance-store.ts";
 import "./features/interactions/poi.css";
 import {AdventureLibrary} from "./features/maps/AdventureLibrary.tsx";
@@ -22,7 +23,7 @@ import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
 
 function LiveTable({session}:{session:TableSession}){
-  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice">("table");
+  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -30,7 +31,8 @@ function LiveTable({session}:{session:TableSession}){
     setAppearanceError(error??"");
     if(!error)setScreen("table");
   }
-  const tools=<><button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
+  const tools=<><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}>Ficha</button>
+    <button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}>Grimório</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("compendium")}>Compêndio</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("dice")}>Dados</button></>;
@@ -112,12 +114,14 @@ function LiveTable({session}:{session:TableSession}){
     <Compendium/>
   </main>;
   const build=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.build;
-  const myClass=build&&build.classId in CLASSES?build.classId as SpellClass:undefined;
+  const classId=build?.classId??session.features.sheet?.classId;
+  const myClass=classId&&classId in CLASSES?classId as SpellClass:undefined;
   if(screen==="grimoire")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
     <SpellCatalog initialClass={myClass} onCast={spell=>{setCasting(spell);setScreen("table");}}/>
   </main>;
+  if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="dice")return <DiceScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="points"&&session.gm)return <PoiManager session={session} onClose={()=>setScreen("table")}/>;
   return view;

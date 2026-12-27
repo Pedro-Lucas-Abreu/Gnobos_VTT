@@ -1,16 +1,16 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,SHEET_GET,SHEET_ROLL,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
-import type {RollRecord,RollRequest} from "../../../../packages/rules/src/dice/roller.ts";
+import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
 import {validateAppearance,type SpriteAppearance} from "@gnobos/world/characters/appearance";
 import type {PoiScene,PoiState,PublicView} from "@gnobos/world/interactions/model";
 
 export type ActiveEffect=SpellEffect&{key:number;at:number};
 export type LoadedSprite={sprite:SpriteAppearance;image:HTMLImageElement};
-export type TableRoll=RollRecord&{actorName:string};
+export type TableRoll=RollRecord&{actorName:string;label?:string};
 const NO_POI:PublicView={revision:0,points:[],items:[]};
 
 export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
@@ -21,11 +21,14 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const sprites=useRef(new Map<string,LoadedSprite>());
   const counter=useRef(0);
   const [rolls,setRolls]=useState<TableRoll[]>([]);
+  // undefined until the server answers; null when there is no sheet yet.
+  const [sheet,setSheet]=useState<Sheet|null>();
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
+      room.onMessage(SHEET_VIEW,(next:Sheet|null)=>setSheet(next)),
       room.onMessage(POI_VIEW,(next:PublicView)=>setPois(next)),
       room.onMessage(POI_GM,(next:{scene:PoiScene;state:PoiState})=>setGmPoi(next)),
       room.onMessage(NOTICE,(next:Notice)=>setNotice(next)),
@@ -42,7 +45,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
     ];
     return ()=>off.forEach(stop=>stop());
   },[room]);
-  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);}},[room,online]);
+  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);}},[room,online]);
   const wanted=Object.values(view.players).map(p=>p.appearanceId??"").filter(id=>SPRITE_ID.test(id)).join(" ");
   useEffect(()=>{
     if(!room||!online||!wanted)return;
@@ -54,6 +57,14 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const send=(type:string,payload:unknown)=>{if(room&&online){setNotice(null);room.send(type,payload);}};
   /** The server rolls; this only waits for its answer. A hidden result comes back without a record. */
   function roll(request:RollRequest):Promise<{id:string;record?:TableRoll}>{
+    const {id,expression,advantage,purpose,visibility}=request;
+    return ask(DICE_ROLL,{id,expression,advantage,purpose,visibility});
+  }
+  /** Only names the check: modifiers come from the sheet the server holds. */
+  function rollCheck(check:Check,advantage:Advantage,visibility:Visibility){
+    return ask(SHEET_ROLL,{id:crypto.randomUUID(),...check,advantage,visibility});
+  }
+  function ask(type:string,request:{id:string}&Record<string,unknown>):Promise<{id:string;record?:TableRoll}>{
     if(!room||!online)return Promise.reject(new Error("Sem conexão com a mesa."));
     return new Promise((resolve,reject)=>{
       const timer=window.setTimeout(()=>{off();reject(new Error("Sem resposta. Confira o histórico antes de rolar de novo."));},8000);
@@ -62,9 +73,8 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
         clearTimeout(timer);off();
         if(result.error)reject(new Error(result.error));else resolve({id:result.id,record:result.record});
       });
-      const {id,expression,advantage,purpose,visibility}=request;
-      room.send(DICE_ROLL,{id,expression,advantage,purpose,visibility});
+      room.send(type,request);
     });
   }
-  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll};
+  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,rollCheck};
 }

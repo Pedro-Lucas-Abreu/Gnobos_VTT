@@ -164,3 +164,9 @@
 - Simplificações: os espaços são uma reserva única (não por nível de magia); CA ignora armadura; sem Ataque Extra, perícias ou subclasses no combate; Força/Destreza/Constituição não são salvas (só servem ao cálculo).
 - Testes e2e agora usam `DATA_DIR` temporário (mesas de teste enchiam o limite de 200). Atenção: o limite de 200 mesas salvas vale também no uso real e não há como apagar pela tela.
 - Verificado: typecheck, 125 testes, build, 14 e2e. Sem revisão independente.
+
+## Ficha de D&D (rolagem em um toque)
+
+Regras em `packages/protocol/src/sheet.ts`; armazenamento e rolagem em `apps/server/src/features.ts`; tela em `apps/web/src/core/sheet-screen.tsx`.
+Verificado: typecheck, 129 testes unitários, build, 14 e2e existentes e `tests/dnd-sheet.spec.ts`. Sem revisão independente.
+Próximo passo: ensaio real com amigos; depois avaliar aviso de rolagem na tela da mesa.

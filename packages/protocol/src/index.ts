@@ -29,6 +29,7 @@ export function playerName(value: unknown): string {
 export * from "./integration.ts";
 export * from "./map.ts";
 export * from "./combat.ts";
+export * from "./sheet.ts";
 
 export type TableCommand =
   | { type: "move"; direction: Direction; sceneRevision?: number; expectedMoves?: number }
@@ -41,6 +42,9 @@ export type TableCommand =
   | { type: "gm:context:get" }
   | { type: "dice:roll"; id: string; expression: string; advantage: string; purpose: string; visibility: string }
   | { type: "dice:get" }
+  | { type: "sheet:get" }
+  | { type: "sheet:save"; sheet: unknown }
+  | { type: "sheet:roll"; id: string; kind: string; key: string; advantage: string; visibility: string }
   | { type: "sprite:set"; sprite: unknown }
   | { type: "sprite:get"; id: string }
   | { type: "spell:cast"; spell: SpellCast }
@@ -113,6 +117,15 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
     if (d && text(d.id, 64) && text(d.expression, 120) && text(d.advantage, 16) && text(d.purpose, 16) && text(d.visibility, 16))
       return { type, id: d.id, expression: d.expression, advantage: d.advantage, purpose: d.purpose, visibility: d.visibility };
+    return;
+  }
+  if (type === "sheet:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "sheet:save") return { type, sheet: payload };
+  if (type === "sheet:roll") {
+    const d = exact(payload, ["id", "kind", "key", "advantage", "visibility"]);
+    const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;
+    if (d && text(d.id) && text(d.kind) && text(d.key) && text(d.advantage) && text(d.visibility))
+      return { type, id: d.id, kind: d.kind, key: d.key, advantage: d.advantage, visibility: d.visibility };
     return;
   }
   if (type === "sprite:set") return { type, sprite: payload };

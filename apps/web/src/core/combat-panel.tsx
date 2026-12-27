@@ -69,7 +69,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {gm&&adding&&<div className="poi-card"><Bestiary monsters={monsters} onChoose={m=>{setChosen(m);setName(monsterName(m));setFoe(m.stats);}}/>{chosen&&<MonsterSheet monster={chosen}/>}<label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
       <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats});}}/><p className="muted"><small>{SRD_52_ATTRIBUTION}</small></p></div>}
     {!gm&&me?.stats&&<><button className="subtle prepare-button" aria-expanded={sheet} onClick={()=>setSheet(!sheet)}>Minha ficha de combate</button>
-      {sheet&&<><ClassPicker saved={me.build} disabled={!online||combat.active} onSuggest={setSuggested} onBuild={setBuild}/>
+      {sheet&&<><ClassPicker saved={me.build} sheet={features.sheet} disabled={!online||combat.active} onSuggest={setSuggested} onBuild={setBuild}/>
         <StatForm key={JSON.stringify(suggested)} initial={suggested??me.stats} label="Salvar ficha" disabled={!online||combat.active} onSave={stats=>{session.fight({op:"stats",stats,...(chosenBuild!==undefined?{build:chosenBuild}:{})});setSuggested(null);setBuild(undefined);}}/></>}</>}
     {features.notice&&!features.notice.ok&&<p role="status" className="feature-error">{features.notice.text}</p>}
     {combat.log.slice(0,5).map((line,i)=><p className="muted" key={`${combat.log.length-i}-${line}`}>{line}</p>)}

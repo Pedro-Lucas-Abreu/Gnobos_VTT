@@ -105,7 +105,7 @@ export function DiceTray({actorId,actorName,mode,onMode,onRoll,history,actorName
    <aside className="gd-panel gd-history"><div className="gd-panel-head"><h2>Histórico</h2><span>{history.length}</span></div>
      {history.length===0?<p className="gd-empty">As rolagens autorizadas aparecerão aqui.</p>:<div className="gd-history-items">{history.map(record=>{
        const conceal=(status==='rolling'||status==='sending')&&latest?.id===record.id;
-       return <button key={record.id} className={'gd-history-card '+(selected?.id===record.id?'selected':'')} disabled={conceal||isBusy} onClick={()=>setSelected(record)}><div><strong>{actorNameFor(record.actorId)}</strong><small>{PURPOSE_LABELS[record.purpose]} · {VISIBILITY_LABELS[record.visibility]}</small><span>{conceal?'Lançando…':record.result.canonical}</span></div><b>{conceal?'…':record.result.total}</b></button>;
+       return <button key={record.id} className={'gd-history-card '+(selected?.id===record.id?'selected':'')} disabled={conceal||isBusy} onClick={()=>setSelected(record)}><div><strong>{actorNameFor(record.actorId)}</strong><small>{(record as {label?:string}).label??PURPOSE_LABELS[record.purpose]} · {VISIBILITY_LABELS[record.visibility]}</small><span>{conceal?'Lançando…':record.result.canonical}</span></div><b>{conceal?'…':record.result.total}</b></button>;
      })}</div>}
      <p className="gd-hint">A preferência de lançamento é individual. A visibilidade é escolhida por rolagem.</p>
    </aside>

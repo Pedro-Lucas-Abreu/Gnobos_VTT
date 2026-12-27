@@ -4,6 +4,7 @@ import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, type SpellEffect, type TableCommand,
+  CHECK_KINDS, SHEET_GET, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
 import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
@@ -25,10 +26,12 @@ type Host = {
   explored: (cell: { x: number; y: number }) => boolean;
   changed: () => void;
 };
-type NamedRoll = RollRecord & { actorName: string };
+type NamedRoll = RollRecord & { actorName: string; label?: string };
 export type FeatureSnapshot = {
   sprites: [string, { id: string; sprite: SpriteAppearance }][];
   scene: PoiScene; poi: PoiState; rolls: NamedRoll[];
+  /** Absent in tables saved before character sheets existed. */
+  sheets?: [string, Sheet][];
 };
 type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
 
@@ -40,6 +43,8 @@ export class TableFeatures {
   private scene = emptyScene();
   private poi: PoiState = initialPoiState(emptyScene());
   private last = new Map<string, number>();
+  private sheets = new Map<string, Sheet>();
+  private labels = new Map<string, string>();
   private ledger = new RollLedger();
   // Kept per roll, so history still reads well after the roller leaves.
   private rollers = new Map<string, string>();
@@ -59,15 +64,42 @@ export class TableFeatures {
           advantage: command.advantage, purpose: command.purpose, visibility: command.visibility,
         } as RollRequest);
         this.rollers.set(record.id, actor.name);
-        const visible = this.ledger.get(record.id, this.viewer(client));
-        client.send(DICE_RESULT, { id: command.id, ...(visible ? { record: this.named(visible) } : {}) });
-        for (const other of this.room.clients) this.sendDice(other);
-        this.host.changed();
+        this.announce(client, command.id, record.id);
       } catch (error) {
         client.send(DICE_RESULT, { id: command.id, error: error instanceof Error ? error.message : "Rolagem inválida." });
       }
     }, { throttled: client => this.notice(client, false, "Aguarde um instante para rolar de novo.") });
     this.on(DICE_GET, 200, client => this.sendDice(client));
+    this.on(SHEET_GET, 200, client => this.sendSheet(client));
+    this.on(SHEET_SAVE, 300, (client, _actor, command) => {
+      const sheet = parseSheet(command.sheet);
+      if (!sheet) return this.notice(client, false, "Ficha inválida. Confira os valores e os ataques.");
+      this.sheets.set(this.host.memberOf(client.sessionId), sheet);
+      this.host.changed();
+      this.sendSheet(client);
+      this.notice(client, true, "Ficha salva.");
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
+    // Rolls answer on the dice channel, so they share the history and its visibility rules.
+    this.on(SHEET_ROLL, 500, (client, actor, command) => {
+      try {
+        const memberId = this.host.memberOf(client.sessionId), sheet = this.sheets.get(memberId);
+        if (!sheet) throw new Error("Salve a ficha antes de rolar.");
+        const kind = CHECK_KINDS.find(k => k === command.kind);
+        const check = kind && resolveCheck(sheet, { kind: kind as CheckKind, key: command.key });
+        if (!check) throw new Error("Teste desconhecido.");
+        const damage = check.purpose === "damage";
+        const record = this.ledger.resolve({
+          id: `${memberId}_${command.id}`, actorId: memberId, expression: check.expression,
+          // Advantage only ever applies to the d20.
+          advantage: damage ? "normal" : command.advantage, purpose: check.purpose, visibility: command.visibility,
+        } as RollRequest);
+        this.rollers.set(record.id, actor.name);
+        this.labels.set(record.id, check.label);
+        this.announce(client, command.id, record.id);
+      } catch (error) {
+        client.send(DICE_RESULT, { id: command.id, error: error instanceof Error ? error.message : "Rolagem inválida." });
+      }
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante para rolar de novo.") });
     this.on(SPRITE_SET, 3000, (client, actor, command) => {
       try {
         const value = validateAppearance(command.sprite);
@@ -149,23 +181,34 @@ export class TableFeatures {
     });
   }
 
+  private announce(client: Client, requestId: string, recordId: string) {
+    const visible = this.ledger.get(recordId, this.viewer(client));
+    client.send(DICE_RESULT, { id: requestId, ...(visible ? { record: this.named(visible) } : {}) });
+    for (const other of this.room.clients) this.sendDice(other);
+    this.host.changed();
+  }
+  private sendSheet(client: Client) { client.send(SHEET_VIEW, this.sheets.get(this.host.memberOf(client.sessionId)) ?? null); }
+
   forgetSprite(sessionId: string) { this.sprites.delete(this.host.memberOf(sessionId)); }
   /** A remembered member keeps sprite and items for next time; a guest does not. */
   remove(sessionId: string, remembered: boolean) {
     if (!remembered) {
       this.forgetSprite(sessionId);
+      this.sheets.delete(this.host.memberOf(sessionId));
       this.returnItems(this.host.memberOf(sessionId));
     }
     for (const key of this.last.keys()) if (key.startsWith(sessionId + " ")) this.last.delete(key);
   }
   forget(memberId: string) {
     this.sprites.delete(memberId);
+    this.sheets.delete(memberId);
     this.returnItems(memberId);
   }
   snapshot(members: ReadonlySet<string>): FeatureSnapshot {
     const rolls = this.ledger.history({ actorId: "", isGM: true }, 100).map(record => this.named(record));
     return {
       sprites: [...this.sprites].filter(([id]) => members.has(id)),
+      sheets: [...this.sheets].filter(([id]) => members.has(id)),
       scene: this.scene, poi: this.poi, rolls: [...rolls, ...this.past].slice(0, 100),
     };
   }
@@ -174,6 +217,7 @@ export class TableFeatures {
     this.scene = validatePoiScene(saved.scene);
     this.poi = saved.poi;
     this.past = saved.rolls;
+    this.sheets = new Map(saved.sheets ?? []);
   }
   /** A guest cannot come back to the same inventory, so
    *  their items go back to the points that granted them. */
@@ -216,7 +260,8 @@ export class TableFeatures {
     return { id: this.host.memberOf(id), role: id === this.host.hostId() ? "gm" : "player", position: { x: actor.x, y: actor.y } };
   }
   private viewer(client: Client) { return { actorId: this.host.memberOf(client.sessionId), isGM: client.sessionId === this.host.hostId() }; }
-  private named(record: RollRecord) { return { ...record, actorName: this.rollers.get(record.id) ?? "Aventureiro" } as NamedRoll; }
+  private named(record: RollRecord) { const label = this.labels.get(record.id);
+    return { ...record, actorName: this.rollers.get(record.id) ?? "Aventureiro", ...(label ? { label } : {}) } as NamedRoll; }
   private sendDice(client: Client) {
     const viewer = this.viewer(client);
     const rolls = [...this.ledger.history(viewer, 30).map(record => this.named(record)), ...this.past.filter(record => canView(record, viewer))];

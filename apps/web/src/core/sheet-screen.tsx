@@ -1,0 +1,98 @@
+import {useState} from "react";
+import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_SAVE,SKILL_IDS,SKILLS,
+  abilityMod,attackMod,emptySheet,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
+  type Check,type ClassId,type Sheet,type SheetAttack} from "@gnobos/protocol";
+import type {Advantage} from "../../../../packages/rules/src/dice/roller.ts";
+import {CLASS_NAMES} from "./character-sheet.tsx";
+import type {TableSession} from "./session.ts";
+import type {TableRoll} from "./use-features.ts";
+
+const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",disadvantage:"Desvantagem"};
+
+export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
+  const {sheet,notice,rolls}=session.features;
+  const [draft,setDraft]=useState<Sheet|null>(null);
+  const [advantage,setAdvantage]=useState<Advantage>("normal"),[secret,setSecret]=useState(false);
+  const [last,setLast]=useState<TableRoll|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const editing=draft??(sheet===null?emptySheet():null);
+
+  async function roll(check:Check){
+    if(busy)return;
+    setBusy(true);setError("");
+    try{
+      const result=await session.features.rollCheck(check,advantage,secret?"whisper":"public");
+      setLast(result.record??null);
+      // One-off, as at the table: the next roll is normal again.
+      setAdvantage("normal");
+    }catch(cause){setError(cause instanceof Error?cause.message:"Não foi possível rolar.");}
+    finally{setBusy(false);}
+  }
+  function save(){
+    const clean=editing&&parseSheet(editing);
+    if(!clean){setError("Confira os valores: atributos de 1 a 30 e ataques com nome e dado.");return;}
+    setError("");session.features.send(SHEET_SAVE,clean);setDraft(null);
+  }
+  const button=(check:Check,name:string,value:number,mark="")=><button key={check.kind+check.key} className="check-button" disabled={busy||!session.online}
+    onClick={()=>void roll(check)}><span>{mark&&<i aria-hidden="true">{mark} </i>}{name}</span><b>{signed(value)}</b></button>;
+
+  return <main className="customization">
+    <div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à mesa</button>
+      <span>Toque num teste para rolar. O servidor calcula com a ficha salva.</span>
+      {sheet&&!editing&&<button className="subtle" onClick={()=>{setDraft(sheet);setError("");}}>Editar ficha</button>}
+      {editing&&<><button className="primary" disabled={!session.online} onClick={save}>Salvar ficha</button>
+        {sheet&&<button className="subtle" onClick={()=>{setDraft(null);setError("");}}>Cancelar</button>}</>}
+      {error&&<span role="alert">{error}</span>}
+      {!error&&notice&&!notice.ok&&<span role="alert">{notice.text}</span>}
+    </div>
+    {sheet===undefined?<p className="sheet">Carregando ficha…</p>:editing?<SheetForm value={editing} onChange={setDraft}/>:sheet&&<div className="sheet">
+      <div className="roll-options">
+        <div role="group" aria-label="Vantagem">{(Object.keys(ADVANTAGE) as Advantage[]).map(a=><button key={a} aria-pressed={a===advantage} onClick={()=>setAdvantage(a)}>{ADVANTAGE[a]}</button>)}</div>
+        <label className="inline"><input type="checkbox" checked={secret} onChange={e=>setSecret(e.target.checked)}/> Só eu e o mestre</label>
+        <output aria-live="polite">{last?<><span>{last.label}</span><strong>{last.result.total}</strong>
+          <small>{last.result.dice.map(d=>d.values.join(", ")).join(" + ")}{last.result.modifier?` (${signed(last.result.modifier)})`:""}</small></>:<span className="muted">O resultado aparece aqui.</span>}</output>
+      </div>
+      <p>{sheet.classId?`${CLASS_NAMES[sheet.classId]} ${sheet.level}`:`Nível ${sheet.level}`} · Proficiência {signed(proficiencyBonus(sheet.level))} · Percepção passiva {10+skillMod(sheet,"perception")}</p>
+      {button({kind:"initiative",key:"dex"},"Iniciativa",abilityMod(sheet.abilities.dex))}
+      {sheet.attacks.length>0&&<><h2>Ataques</h2>{sheet.attacks.map((attack,i)=><div className="attack-row" key={i}>
+        {button({kind:"attack",key:String(i)},attack.name,attackMod(sheet,attack))}
+        {(["damage","critical"] as const).map(kind=><button key={kind} disabled={busy||!session.online} onClick={()=>void roll({kind,key:String(i)})}
+          aria-label={`${kind==="damage"?"Dano":"Crítico"}: ${attack.name}`}>{kind==="damage"?resolveCheck(sheet,{kind,key:String(i)})!.expression:"Crítico"}</button>)}
+      </div>)}</>}
+      <h2>Perícias</h2><div className="check-grid">{SKILL_IDS.map(s=>button({kind:"skill",key:s},SKILLS[s][0],skillMod(sheet,s),["","●","◆"][sheet.skills[s]??0]))}</div>
+      <h2>Testes de atributo</h2><div className="check-grid">{ABILITY_IDS.map(a=>button({kind:"ability",key:a},ABILITY_NAMES[a],abilityMod(sheet.abilities[a])))}</div>
+      <h2>Testes de resistência</h2><div className="check-grid">{ABILITY_IDS.map(a=>button({kind:"save",key:a},`Resist. ${ABILITY_NAMES[a]}`,saveMod(sheet,a),sheet.saves.includes(a)?"●":""))}</div>
+      {rolls.length>0&&<><h2>Últimas rolagens da mesa</h2><ul className="roll-feed">{rolls.slice(0,8).map(r=><li key={r.id}><span>{r.actorName} · {r.label??r.result.canonical}</span><b>{r.result.total}</b></li>)}</ul></>}
+      <p className="muted"><small>● proficiente · ◆ especialização. Condições e bônus de itens não entram sozinhos.</small></p>
+    </div>}
+  </main>;
+}
+
+function SheetForm({value,onChange}:{value:Sheet;onChange:(next:Sheet)=>void}){
+  const set=(patch:Partial<Sheet>)=>onChange({...value,...patch});
+  const attack=(index:number,patch:Partial<SheetAttack>)=>set({attacks:value.attacks.map((a,i)=>i===index?{...a,...patch}:a)});
+  const abilityOptions=ABILITY_IDS.map(a=><option key={a} value={a}>{ABILITY_NAMES[a]}</option>);
+  return <div className="sheet">
+    <div className="check-grid">
+      <label>Classe<select value={value.classId} onChange={e=>{const classId=e.target.value as ClassId|"";set({classId,...(classId?{saves:CLASS_SAVES[classId]}:{})});}}>
+        <option value="">Sem classe</option>{CLASS_IDS.map(c=><option key={c} value={c}>{CLASS_NAMES[c]}</option>)}</select></label>
+      <label>Nível<select value={value.level} onChange={e=>set({level:Number(e.target.value)})}>{Array.from({length:20},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}</select></label>
+      {ABILITY_IDS.map(a=><label key={a}>{ABILITY_NAMES[a]} ({signed(abilityMod(value.abilities[a]||10))})
+        <input type="number" inputMode="numeric" min={1} max={30} value={value.abilities[a]||""} onChange={e=>set({abilities:{...value.abilities,[a]:Number(e.target.value)}})}/></label>)}
+    </div>
+    <h2>Perícias</h2><div className="check-grid">{SKILL_IDS.map(s=><label key={s}>{SKILLS[s][0]}<select value={value.skills[s]??0}
+      onChange={e=>{const skills={...value.skills},rank=Number(e.target.value);if(rank===1||rank===2)skills[s]=rank;else delete skills[s];set({skills});}}>
+      <option value={0}>Sem proficiência</option><option value={1}>Proficiente</option><option value={2}>Especialização</option></select></label>)}</div>
+    <h2>Resistências proficientes</h2><div className="check-grid">{ABILITY_IDS.map(a=><label className="inline" key={a}><input type="checkbox" checked={value.saves.includes(a)}
+      onChange={e=>set({saves:e.target.checked?[...value.saves,a]:value.saves.filter(x=>x!==a)})}/> {ABILITY_NAMES[a]}</label>)}</div>
+    <h2>Ataques</h2>
+    {value.attacks.map((a,i)=><fieldset className="check-grid" key={i}><legend>Ataque {i+1}</legend>
+      <label>Nome<input value={a.name} maxLength={40} onChange={e=>attack(i,{name:e.target.value})}/></label>
+      <label>Atributo<select value={a.ability} onChange={e=>attack(i,{ability:e.target.value as SheetAttack["ability"]})}>{abilityOptions}</select></label>
+      <label>Dado de dano<input value={a.damage} placeholder="1d8" onChange={e=>attack(i,{damage:e.target.value.trim().toLowerCase()})}/></label>
+      <label>Bônus mágico<select value={a.bonus} onChange={e=>attack(i,{bonus:Number(e.target.value)})}>{[-1,0,1,2,3].map(n=><option key={n} value={n}>{signed(n)}</option>)}</select></label>
+      <label className="inline"><input type="checkbox" checked={a.proficient} onChange={e=>attack(i,{proficient:e.target.checked})}/> Proficiente</label>
+      <button type="button" className="subtle" onClick={()=>set({attacks:value.attacks.filter((_,j)=>j!==i)})}>Remover</button>
+    </fieldset>)}
+    {value.attacks.length<MAX_ATTACKS&&<button type="button" className="subtle" onClick={()=>set({attacks:[...value.attacks,{name:"",ability:"str",proficient:true,bonus:0,damage:"1d8"}]})}>Adicionar ataque</button>}
+  </div>;
+}
