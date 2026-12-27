@@ -1,0 +1,1 @@
+- Ficha de combate: o jogador escolhe classe e nível, calcula PV, defesa, ataque e dano, e só usa as magias de combate da classe. O grimório abre filtrado pela classe.

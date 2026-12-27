@@ -90,10 +90,10 @@ export function SpellDetail({spell,onEdit,children}:{spell:Spell;onEdit?:()=>voi
 }
 
 /** Local prototype. CORE must supply campaign persistence and server authorization before multiplayer. */
-export function SpellCatalog({onPick,isPicked,onCast}:{onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean;onCast?:(spell:Spell)=>void}={}){
+export function SpellCatalog({onPick,isPicked,onCast,initialClass}:{initialClass?:SpellClass;onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean;onCast?:(spell:Spell)=>void}={}){
   const storage=useMemo(memoryStorage,[]);
   const [srd,setSrd]=useState<Spell[]|null>(null),[failed,setFailed]=useState(false),[home,setHome]=useState(()=>readHome(storage));
-  const [filters,setFilters]=useState<SpellFilters>({}),[selected,setSelected]=useState<string|null>(null);
+  const [filters,setFilters]=useState<SpellFilters>(initialClass?{spellClass:initialClass}:{}),[selected,setSelected]=useState<string|null>(null);
   const [editing,setEditing]=useState<Spell|null|undefined>(undefined);
   const [notice,setNotice]=useState("");
   const load=()=>{setFailed(false);void loadSrd2024().then(setSrd,()=>setFailed(true));};

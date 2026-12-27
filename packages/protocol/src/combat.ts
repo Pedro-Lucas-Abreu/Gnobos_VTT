@@ -3,28 +3,53 @@ export const COMBAT_VIEW = "combat:view" as const;
 export const COMBAT_CONDITIONS = ["prone", "poisoned", "restrained", "stunned"] as const;
 export type CombatCondition = (typeof COMBAT_CONDITIONS)[number];
 
+/** Slots for a character without a chosen class. */
 export const SPELL_SLOTS = 2;
+export const CLASS_IDS = ["barbarian", "bard", "cleric", "druid", "fighter", "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard"] as const;
+export type ClassId = (typeof CLASS_IDS)[number];
+/** Class, level and spellcasting modifier chosen by the player. */
+export type Build = Readonly<{ classId: ClassId; level: number; casting: number }>;
 /**
  * Reviewed single-target spells (SRD 5.1, CC BY 4.0). The server owns every number:
  * a client only names the spell and the target. Range is in cells.
  */
 export const COMBAT_SPELLS = [
-  { id: "fire-bolt", name: "Raio de Fogo", kind: "attack", dice: "1d10", range: 24, slot: false, bonus: false, visual: "projectile", color: "#ff8c3b" },
-  { id: "ray-of-frost", name: "Raio de Gelo", kind: "attack", dice: "1d8", range: 12, slot: false, bonus: false, visual: "beam", color: "#8fd8ff" },
-  { id: "sacred-flame", name: "Chama Sagrada", kind: "save", dice: "1d8", range: 12, slot: false, bonus: false, visual: "burst", color: "#ffe9a3" },
-  { id: "magic-missile", name: "Mísseis Mágicos", kind: "auto", dice: "3d4+3", range: 24, slot: true, bonus: false, visual: "projectile", color: "#c79bff" },
-  { id: "guiding-bolt", name: "Raio Guiador", kind: "attack", dice: "4d6", range: 24, slot: true, bonus: false, visual: "beam", color: "#fff1b8" },
-  { id: "cure-wounds", name: "Curar Ferimentos", kind: "heal", dice: "2d8+3", range: 1, slot: true, bonus: false, visual: "circle", color: "#8ee6a0" },
-  { id: "healing-word", name: "Palavra Curativa", kind: "heal", dice: "2d4+3", range: 12, slot: true, bonus: true, visual: "circle", color: "#8ee6a0" },
+  { id: "fire-bolt", classes: ["sorcerer","wizard"], name: "Raio de Fogo", kind: "attack", dice: "1d10", range: 24, slot: false, bonus: false, visual: "projectile", color: "#ff8c3b" },
+  { id: "ray-of-frost", classes: ["sorcerer","wizard"], name: "Raio de Gelo", kind: "attack", dice: "1d8", range: 12, slot: false, bonus: false, visual: "beam", color: "#8fd8ff" },
+  { id: "sacred-flame", classes: ["cleric"], name: "Chama Sagrada", kind: "save", dice: "1d8", range: 12, slot: false, bonus: false, visual: "burst", color: "#ffe9a3" },
+  { id: "magic-missile", classes: ["sorcerer","wizard"], name: "Mísseis Mágicos", kind: "auto", dice: "3d4+3", range: 24, slot: true, bonus: false, visual: "projectile", color: "#c79bff" },
+  { id: "guiding-bolt", classes: ["cleric"], name: "Raio Guiador", kind: "attack", dice: "4d6", range: 24, slot: true, bonus: false, visual: "beam", color: "#fff1b8" },
+  { id: "cure-wounds", classes: ["bard","cleric","druid","paladin","ranger"], name: "Curar Ferimentos", kind: "heal", dice: "2d8+3", range: 1, slot: true, bonus: false, visual: "circle", color: "#8ee6a0" },
+  { id: "healing-word", classes: ["bard","cleric","druid"], name: "Palavra Curativa", kind: "heal", dice: "2d4+3", range: 12, slot: true, bonus: true, visual: "circle", color: "#8ee6a0" },
 ] as const;
 export type CombatSpell = (typeof COMBAT_SPELLS)[number];
+
+export const proficiencyBonus = (level: number) => 2 + Math.floor((level - 1) / 4);
+export const spellsFor = (build: Build | undefined): readonly CombatSpell[] =>
+  build ? COMBAT_SPELLS.filter(s => (s.classes as readonly string[]).includes(build.classId)) : COMBAT_SPELLS;
+/** Uses of the level 1+ spells above between rests (one shared pool, not one per slot level). */
+export function spellSlots(build: Build | undefined): number {
+  if (!build) return SPELL_SLOTS;
+  const { classId, level } = build;
+  if (["bard", "cleric", "druid", "sorcerer", "wizard"].includes(classId)) return Math.min(4, level + 1);
+  if (classId === "paladin" || classId === "ranger") return level >= 5 ? 4 : level >= 3 ? 3 : 2;
+  return 0;
+}
+/** Cantrips grow at levels 5, 11 and 17; healing adds the spellcasting modifier. */
+export function spellDice(spell: CombatSpell, build: Build | undefined): string {
+  if (!build) return spell.dice;
+  const [, count, die] = /^(\d+)d(\d+)/.exec(spell.dice)!;
+  if (spell.kind === "heal") return `${count}d${die}${build.casting ? (build.casting > 0 ? "+" : "") + build.casting : ""}`;
+  if (spell.slot) return spell.dice;
+  return `${1 + Number(build.level >= 5) + Number(build.level >= 11) + Number(build.level >= 17)}d${die}`;
+}
 
 export type StatBlock = Readonly<{
   hpMax: number; ac: number; attack: number; damage: string;
   initiative: number; speed: number; range: number;
 }>;
 export type CombatOp =
-  | { op: "stats"; stats: StatBlock; id?: string }
+  | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
   | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock }
   | { op: "npc:move"; id: string; x: number; y: number }
   | { op: "npc:remove"; id: string }
@@ -39,7 +64,7 @@ export type FighterViewV1 = Readonly<{
   id: string; name: string; kind: "player" | "npc"; x: number; y: number;
   health: "ok" | "hurt" | "down"; conditions: readonly CombatCondition[];
   /** Exact numbers: the master sees all, players see only the party's. */
-  hp?: number; stats?: StatBlock;
+  hp?: number; stats?: StatBlock; build?: Build;
 }>;
 export type CombatViewV1 = Readonly<{
   active: boolean; round: number;
@@ -67,6 +92,13 @@ export function parseStats(value: unknown): StatBlock | undefined {
   return { hpMax: s.hpMax, ac: s.ac, attack: s.attack, damage: s.damage, initiative: s.initiative, speed: s.speed, range: s.range } as StatBlock;
 }
 
+function parseBuild(value: unknown): Build | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const b = value as Record<string, unknown>;
+  if (!exact(b, ["classId", "level", "casting"]) || !CLASS_IDS.includes(b.classId as ClassId) || !int(b.level, 1, 20) || !int(b.casting, -5, 10)) return;
+  return { classId: b.classId as ClassId, level: b.level as number, casting: b.casting as number };
+}
+
 export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
   const o = payload as Record<string, unknown>, op = o.op;
@@ -86,8 +118,11 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   const stats = parseStats(o.stats);
   if (!stats) return;
   if (op === "stats") {
-    if (exact(o, ["op", "stats"])) return { op, stats };
-    return exact(o, ["op", "stats", "id"]) && ident(o.id) ? { op, stats, id: o.id } : undefined;
+    const keys = ["op", "stats", ...["id", "build"].filter(k => o[k] !== undefined)];
+    if (!exact(o, keys) || (o.id !== undefined && !ident(o.id))) return;
+    const build = o.build === undefined || o.build === null ? o.build : parseBuild(o.build);
+    if (o.build && !build) return;
+    return { op, stats, ...(o.id !== undefined ? { id: o.id as string } : {}), ...(build !== undefined ? { build } : {}) };
   }
   if (op === "npc:add") {
     const name = typeof o.name === "string" ? o.name.trim() : "";

@@ -157,3 +157,10 @@
 - Gerado por `scripts/import-srd-monsters.py`; substitui a lista de 15 (SRD 5.1). Orc não existe como monstro no SRD 5.2.
 - O combate usa um só ataque (o primeiro corpo a corpo); Multiataque, dano extra, resistências e habilidades são lidos na ficha e resolvidos pelo mestre. 20 criaturas sem ataque simples recebem 1d4-2 e um aviso.
 - Verificado: typecheck, 124 testes, build, 13 e2e.
+
+## Ficha por classe e nível — 27/12/2026
+
+- `op: "stats"` aceita `build {classId, level, casting}`; o servidor confere magias, espaços, dano de truques e modificador de cura. Sem classe, o comportamento antigo permanece.
+- Simplificações: os espaços são uma reserva única (não por nível de magia); CA ignora armadura; sem Ataque Extra, perícias ou subclasses no combate; Força/Destreza/Constituição não são salvas (só servem ao cálculo).
+- Testes e2e agora usam `DATA_DIR` temporário (mesas de teste enchiam o limite de 200). Atenção: o limite de 200 mesas salvas vale também no uso real e não há como apagar pela tela.
+- Verificado: typecheck, 125 testes, build, 14 e2e. Sem revisão independente.

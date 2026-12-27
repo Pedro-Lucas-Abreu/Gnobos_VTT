@@ -120,3 +120,23 @@ test("spells: the server owns the numbers, slots run out and rest restores them"
   assert.equal(combat.viewFor("ana",false).resources!.slots,2);
   assert.deepEqual(drawn,["magic-missile","magic-missile"]);
 });
+
+test("a chosen class limits spells and slots; only the owner changes it outside combat",()=>{
+  const heroes=[{id:"ana",name:"Ana",x:1,y:0},{id:"bia",name:"Bia",x:2,y:0}];
+  const combat=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true});
+  const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false};
+  const build={classId:"wizard" as const,level:5,casting:4};
+  assert.ok(parseCombatOp({op:"stats",stats,build}));
+  for(const bad of [{...build,level:21},{...build,classId:"god"},{...build,slots:9}])assert.equal(parseCombatOp({op:"stats",stats,build:bad}),undefined);
+  assert.match(combat.apply(ana,{op:"stats",stats,build,id:"bia"})!,/ficha/);
+  assert.equal(combat.apply(ana,{op:"stats",stats,build}),undefined);
+  assert.equal(combat.apply(gm,{op:"start"}),undefined);
+  assert.equal(combat.viewFor("ana",false).turn,"ana");
+  assert.equal(combat.viewFor("ana",false).resources!.slots,4);
+  assert.match(combat.apply(ana,{op:"stats",stats,build:{...build,classId:"cleric"}})!,/fora do combate/);
+  assert.match(combat.apply(ana,{op:"cast",spell:"cure-wounds",target:"bia"})!,/classe/);
+  assert.equal(combat.apply(ana,{op:"cast",spell:"magic-missile",target:"bia"}),undefined);
+  assert.equal(combat.viewFor("ana",false).resources!.slots,3);
+  const resumed=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true},JSON.parse(JSON.stringify(combat.snapshot())));
+  assert.deepEqual(resumed.viewFor("ana",false).fighters.find(f=>f.id==="ana")!.build,build);
+});

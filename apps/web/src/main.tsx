@@ -7,6 +7,7 @@ import {CharacterEditor} from "./features/characters/CharacterEditor.tsx";
 import {DEFAULT_APPEARANCE,type Appearance} from "@gnobos/world/characters/appearance";
 import {SPELL_CAST,DOOR_TOGGLE,FOG_PAINT} from "@gnobos/protocol";
 import {Compendium} from "./features/rules/Compendium.tsx";
+import {CLASSES,type SpellClass} from "../../../packages/rules/src/spells.ts";
 import {SpellCatalog} from "./features/rules/SpellCatalog.tsx";
 import type {Spell} from "../../../packages/rules/src/spells.ts";
 import {MasterMapTools,TOOL_HINTS,type MasterTool} from "./core/map-controls.tsx";
@@ -110,10 +111,12 @@ function LiveTable({session}:{session:TableSession}){
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button></div>
     <Compendium/>
   </main>;
+  const build=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.build;
+  const myClass=build&&build.classId in CLASSES?build.classId as SpellClass:undefined;
   if(screen==="grimoire")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
-    <SpellCatalog onCast={spell=>{setCasting(spell);setScreen("table");}}/>
+    <SpellCatalog initialClass={myClass} onCast={spell=>{setCasting(spell);setScreen("table");}}/>
   </main>;
   if(screen==="dice")return <DiceScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="points"&&session.gm)return <PoiManager session={session} onClose={()=>setScreen("table")}/>;

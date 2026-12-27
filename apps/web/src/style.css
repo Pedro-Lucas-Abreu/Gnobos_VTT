@@ -26,3 +26,5 @@
 .bestiary .poi-entry{display:flex;justify-content:space-between;gap:8px;width:100%;margin-bottom:5px;text-align:left}
 .bestiary input{width:100%;background:#151e1b;color:#ece9dc;border:1px solid #506151;border-radius:4px;padding:8px;margin-bottom:8px}
 .monster-sheet{font-size:13px;margin:8px 0}
+.class-picker label{display:grid;gap:4px;font-size:12px;margin-bottom:6px}
+.class-picker select{width:100%;background:#151e1b;color:#ece9dc;border:1px solid #506151;border-radius:4px;padding:8px}

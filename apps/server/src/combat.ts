@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { COMBAT_SPELLS, SPELL_SLOTS, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
+import { COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -16,7 +16,7 @@ type Npc = { id: string; name: string; x: number; y: number };
 type Entry = { gm: string; player: string | null };
 export type CombatSnapshot = {
   stats: [string, StatBlock][]; hp: [string, number][]; conditions: [string, CombatCondition[]][];
-  npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][];
+  npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][]; builds?: [string, Build][];
 };
 /** A player character currently at the table. */
 export type Hero = { id: string; name: string; x: number; y: number };
@@ -43,16 +43,17 @@ export class Combat {
   /** Level 1 spell slots spent since the last rest. */
   private used = new Map<string, number>();
   private names = new Map<string, string>();
+  private builds = new Map<string, Build>();
   private host: CombatHost;
 
   constructor(host: CombatHost, saved?: CombatSnapshot) {
     this.host = host;
     if (!saved) return;
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
-    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []);
+    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.builds = new Map(saved.builds ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used] };
+    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -61,7 +62,7 @@ export class Combat {
   }
   forget(memberId: string) { this.drop(memberId); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -176,17 +177,20 @@ export class Combat {
     const spell = COMBAT_SPELLS.find(s => s.id === spellId)!, encounter = this.encounter;
     if (!encounter) return "Não há combate.";
     const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
-    const healing = spell.kind === "heal";
+    const healing = spell.kind === "heal", build = this.builds.get(actorId);
+    if (!spellsFor(build).includes(spell)) return "A sua classe não tem essa magia.";
+    // With a class chosen, spells use its numbers instead of the weapon attack bonus.
+    const magic = build ? proficiencyBonus(build.level) + build.casting : stats.attack, dice = spellDice(spell, build);
     if (!from || !to || (!healing && actorId === targetId) || (this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
     if (Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) > spell.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
     const used = this.used.get(actorId) ?? 0;
-    if (spell.slot && used >= SPELL_SLOTS) return "Sem espaços de magia. O mestre pode conceder um descanso.";
+    if (spell.slot && used >= spellSlots(build)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
     try { this.encounter = spend(encounter, actorId, spell.bonus ? "bonus" : "action"); }
     catch { return "Você não pode conjurar agora."; }
     if (spell.slot) this.used.set(actorId, used + 1);
     let outcome: string;
     if (healing) {
-      const amount = rollExpression(spell.dice).total;
+      const amount = Math.max(0, rollExpression(dice).total);
       this.update(targetId, c => heal(c, amount));
       outcome = `recuperou ${amount} PV`;
     } else {
@@ -194,14 +198,14 @@ export class Combat {
       if (spell.kind === "attack") {
         const die = rollExpression("1d20").total;
         critical = die === 20;
-        hit = critical || (die !== 1 && die + stats.attack >= this.statsOf(targetId).ac);
+        hit = critical || (die !== 1 && die + magic >= this.statsOf(targetId).ac);
       } else if (spell.kind === "save") {
         // The initiative bonus stands in for the Dexterity saving throw.
-        hit = rollExpression("1d20").total + this.statsOf(targetId).initiative < 8 + stats.attack;
+        hit = rollExpression("1d20").total + this.statsOf(targetId).initiative < 8 + magic;
       }
       outcome = spell.kind === "save" ? "resistiu" : "errou";
       if (hit) {
-        const [, count, rest] = /^(\d+)(d.*)$/.exec(spell.dice)!;
+        const [, count, rest] = /^(\d+)(d.*)$/.exec(dice)!;
         const amount = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total;
         this.update(targetId, c => applyDamage(c, [{ type: "force", amount }]).combatant);
         outcome = `${amount} de dano${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
@@ -241,6 +245,8 @@ export class Combat {
         // Lowering and raising the maximum must not work as free healing.
         if (!actor.gm && !full && command.stats.hpMax !== this.statsOf(id).hpMax) return "Só o mestre muda os PV máximos de quem está ferido.";
         this.stats.set(id, command.stats);
+        // Class and level follow the sheet's rules: players only outside combat.
+        if (command.build) this.builds.set(id, command.build); else if (command.build === null) this.builds.delete(id);
         const hp = full ? command.stats.hpMax : Math.min(current, command.stats.hpMax);
         this.hp.set(id, hp);
         const found = this.encounter?.combatants.find(c => c.id === id);
@@ -306,7 +312,7 @@ export class Combat {
         id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y,
         health: hp === 0 ? "down" : hp < stats.hpMax ? "hurt" : "ok",
         conditions: this.conditions.get(id) ?? [],
-        ...(gm || !npc ? { hp, stats } : {}),
+        ...(gm || !npc ? { hp, stats } : {}), ...(this.builds.has(id) ? { build: this.builds.get(id)! } : {}),
       };
     });
     const turn = this.encounter ? active(this.encounter) : undefined;
@@ -316,7 +322,7 @@ export class Combat {
       order: this.encounter?.combatants.map(c => c.id).filter(id => ids.includes(id)) ?? [],
       fighters,
       resources: turn && (gm || turn.id === memberId) ? {
-        movement: turn.resources.movement, action: turn.resources.action, bonus: turn.resources.bonus, slots: SPELL_SLOTS - (this.used.get(turn.id) ?? 0),
+        movement: turn.resources.movement, action: turn.resources.action, bonus: turn.resources.bonus, slots: Math.max(0, spellSlots(this.builds.get(turn.id)) - (this.used.get(turn.id) ?? 0)),
       } : null,
       log: this.log.flatMap(e => (gm ? e.gm : e.player) ?? []),
     };
