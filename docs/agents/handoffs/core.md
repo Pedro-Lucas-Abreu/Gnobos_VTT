@@ -132,3 +132,8 @@
 - Teste: `tests/library.spec.ts`. `tests/fog.spec.ts` falhou uma vez com dois canvases no tabuleiro e passou nas execuções seguintes (observar).
 - Limite: a biblioteca não é sincronizada entre aparelhos; use "Exportar aventura".
 - Próximo passo: ensaio no Windows com `iniciar-mesa.bat`; depois ligar fichas/grimório completos ao combate.
+
+## Imagem importada à noite — 27/12/2026
+
+- `tests/night.spec.ts`: imagem importada, parede, escuridão e jogador com neblina. Capturas conferidas: tocha de 6 células e sombra atrás da parede; o marcador do mestre não revela mapa. O teste não verifica os pixels automaticamente.
+- Observado: a área iluminada à noite tem a mesma cor do dia; a entrada de uma imagem importada começa no canto superior esquerdo (o mestre ajusta com "Entrada").
