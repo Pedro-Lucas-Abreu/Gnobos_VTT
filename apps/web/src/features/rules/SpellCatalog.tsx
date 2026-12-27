@@ -1,9 +1,9 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {FormEvent} from "react";
-import {ABILITIES,CLASSES,SCHOOLS,SRD_51_ATTRIBUTION,blankDraft,createHomebrew,filterSpells,sourceLabel,validateSpell} from "../../../../../packages/rules/src/spells.ts";
+import {ABILITIES,CLASSES,SCHOOLS,SRD_51_ATTRIBUTION,SRD_52_ATTRIBUTION,blankDraft,createHomebrew,filterSpells,sourceLabel,validateSpell} from "../../../../../packages/rules/src/spells.ts";
 import type {Spell,SpellDraft,SpellFilters,SpellClass,School,Edition,Ability} from "../../../../../packages/rules/src/spells.ts";
-import {getOfflineCatalog,loadSrdCatalog,searchSrdSpells} from "../../../../../packages/rules/src/open5e.ts";
-import type {CacheStorage,CatalogResult} from "../../../../../packages/rules/src/open5e.ts";
+import {loadSrd2024} from "../../../../../packages/rules/src/srd2024.ts";
+import type {CacheStorage} from "../../../../../packages/rules/src/open5e.ts";
 import "./rules.css";
 
 const HOME_KEY="gnobos-rules:homebrew:v1";
@@ -85,37 +85,22 @@ export function SpellDetail({spell,onEdit,children}:{spell:Spell;onEdit?:()=>voi
     {children}<div className="rules-checks">{spell.concentration&&<span className="rules-meta-pill">Concentração</span>}{spell.ritual&&<span className="rules-meta-pill">Ritual</span>}</div>
     <h3>Descrição</h3><p className="rules-description">{spell.description}</p>
     {spell.upcast&&<><h3>Em níveis superiores</h3><p className="rules-description">{spell.upcast}</p></>}
-    {spell.source.kind==="srd"&&<small className="rules-attribution">{SRD_51_ATTRIBUTION}{spell.source.provider==="local-snapshot"?" Adaptação resumida em português.":" Recuperado pelo Open5e V2."}</small>}
+    {spell.source.kind==="srd"&&<small className="rules-attribution">{spell.source.document==="srd-2024"?SRD_52_ATTRIBUTION:SRD_51_ATTRIBUTION}</small>}
   </article>;
 }
 
 /** Local prototype. CORE must supply campaign persistence and server authorization before multiplayer. */
 export function SpellCatalog({onPick,isPicked,onCast}:{onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean;onCast?:(spell:Spell)=>void}={}){
   const storage=useMemo(memoryStorage,[]);
-  const [catalog,setCatalog]=useState<CatalogResult>(()=>getOfflineCatalog(storage)),[home,setHome]=useState(()=>readHome(storage));
+  const [srd,setSrd]=useState<Spell[]|null>(null),[failed,setFailed]=useState(false),[home,setHome]=useState(()=>readHome(storage));
   const [filters,setFilters]=useState<SpellFilters>({}),[selected,setSelected]=useState<string|null>(null);
-  const [editing,setEditing]=useState<Spell|null|undefined>(undefined),[refreshing,setRefreshing]=useState(false);
-  const [notice,setNotice]=useState(""),[lookup,setLookup]=useState<Spell[]>([]);
-  const aborter=useRef<AbortController|null>(null);
-  useEffect(()=>()=>aborter.current?.abort(),[]);
-  const filtered=useMemo(()=>filterSpells([...new Map([...catalog.spells,...lookup,...home].map(s=>[s.id,s])).values()],filters),[catalog.spells,lookup,home,filters]);
+  const [editing,setEditing]=useState<Spell|null|undefined>(undefined);
+  const [notice,setNotice]=useState("");
+  const load=()=>{setFailed(false);void loadSrd2024().then(setSrd,()=>setFailed(true));};
+  useEffect(load,[]);
+  const filtered=useMemo(()=>filterSpells([...(srd??[]),...home],filters),[srd,home,filters]);
   const current=filtered.find(s=>s.id===selected)??filtered[0];
   const setFilter=<K extends keyof SpellFilters>(key:K,value:SpellFilters[K])=>{setFilters(f=>({...f,[key]:value}));setEditing(undefined);};
-  const refresh=async()=>{
-    setRefreshing(true);setNotice("");const controller=new AbortController();aborter.current=controller;
-    const result=await loadSrdCatalog({storage,force:true,signal:controller.signal});
-    if(!controller.signal.aborted){setCatalog(result);setRefreshing(false);}
-  };
-  const searchOnline=async()=>{
-    const query=filters.query?.trim()??"";
-    setRefreshing(true);setNotice("");
-    const controller=new AbortController();aborter.current=controller;
-    try{
-      const result=await searchSrdSpells(query,{signal:controller.signal});
-      if(!controller.signal.aborted){setLookup(result);setNotice(result.length?result.length+" resultado(s) Open5e · refine a busca se necessário.":"Nenhuma magia encontrada no Open5e.");}
-    }catch(e){if(!controller.signal.aborted)setNotice("Busca online indisponível. O catálogo local continua acessível.");}
-    finally{if(!controller.signal.aborted)setRefreshing(false);}
-  };
   const save=(draft:SpellDraft)=>{
     const before=editing??null,spell=createHomebrew(draft,before?before.id.slice("homebrew:".length):crypto.randomUUID());
     if(!before&&home.length>=150)throw new Error("Limite de 150 magias locais.");
@@ -126,22 +111,22 @@ export function SpellCatalog({onPick,isPicked,onCast}:{onPick?:(spell:Spell)=>vo
     setNotice(saved?"Magia salva neste navegador.":"Magia salva apenas nesta sessão; armazenamento indisponível.");
   };
   return <section className="rules-catalog">
-    <header className="rules-head"><div><h1>Grimório</h1><p>Catálogo de magias e criação livre</p></div><div className="rules-head-actions"><button onClick={()=>void refresh()} disabled={refreshing}>{refreshing?"Consultando…":"Atualizar SRD 5.1"}</button><button className="rules-primary" onClick={()=>{setEditing(null);setNotice("");}}>+ Nova magia</button></div></header>
-    <div className="rules-status" role="status">{notice||catalog.message} <span>{catalog.mode==="online"?"Online":catalog.mode==="cache"?"Cache":"Offline"}</span></div>
+    <header className="rules-head"><div><h1>Grimório</h1><p>Catálogo de magias e criação livre</p></div><div className="rules-head-actions"><button className="rules-primary" onClick={()=>{setEditing(null);setNotice("");}}>+ Nova magia</button></div></header>
+    <div className="rules-status" role="status">{notice||(failed?"Não foi possível carregar o catálogo.":srd?`${srd.length} magias do SRD 5.2, em inglês.`:"Carregando magias…")} {failed&&<button className="rules-text-button" onClick={load}>Tentar de novo</button>}</div>
     <div className="rules-layout">
       <aside className="rules-side">
         <label>Buscar magia<input type="search" placeholder="Nome em português ou inglês" value={filters.query??""} onChange={e=>setFilter("query",e.target.value)}/></label>
-        <button className="rules-text-button" disabled={refreshing||(filters.query?.trim().length??0)<2||(filters.query?.length??0)>120} onClick={()=>void searchOnline()}>Buscar no Open5e</button><div className="rules-filter-grid">
+        <div className="rules-filter-grid">
           <label>Nível<select aria-label="Nível" value={filters.level??""} onChange={e=>setFilter("level",e.target.value===""?undefined:Number(e.target.value))}><option value="">Todos</option>{Array.from({length:10},(_,i)=><option key={i} value={i}>{levelLabel(i)}</option>)}</select></label>
           <label>Classe<select aria-label="Classe" value={filters.spellClass??""} onChange={e=>setFilter("spellClass",(e.target.value||undefined) as SpellClass|undefined)}><option value="">Todas</option>{Object.entries(CLASSES).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
           <label>Escola<select aria-label="Escola" value={filters.school??""} onChange={e=>setFilter("school",(e.target.value||undefined) as School|undefined)}><option value="">Todas</option>{Object.entries(SCHOOLS).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
           <label>Edição<select aria-label="Edição" value={filters.edition??""} onChange={e=>setFilter("edition",(e.target.value||undefined) as Edition|undefined)}><option value="">Todas</option><option value="5e-2014">2014</option><option value="5e-2024">2024</option></select></label>
-          <label>Origem<select aria-label="Origem" value={filters.source??""} onChange={e=>setFilter("source",(e.target.value||undefined) as Spell["source"]["kind"]|undefined)}><option value="">Todas</option><option value="srd">SRD 5.1</option><option value="homebrew">Homebrew</option><option value="fixture">Exemplo</option></select></label>
+          <label>Origem<select aria-label="Origem" value={filters.source??""} onChange={e=>setFilter("source",(e.target.value||undefined) as Spell["source"]["kind"]|undefined)}><option value="">Todas</option><option value="srd">SRD</option><option value="homebrew">Homebrew</option><option value="fixture">Exemplo</option></select></label>
         </div>
         <div className="rules-checks"><label><input type="checkbox" checked={filters.concentration===true} onChange={e=>setFilter("concentration",e.target.checked?true:undefined)}/>Concentração</label><label><input type="checkbox" checked={filters.ritual===true} onChange={e=>setFilter("ritual",e.target.checked?true:undefined)}/>Ritual</label></div>
         <div className="rules-list-head"><span>{filtered.length} magia(s)</span><button className="rules-text-button" onClick={()=>{setFilters({});setEditing(undefined);}}>Limpar filtros</button></div>
         <div className="rules-list">{filtered.map(spell=><button className="rules-list-item" key={spell.id} aria-pressed={current?.id===spell.id&&editing===undefined} onClick={()=>{setSelected(spell.id);setEditing(undefined);}}>
-          <span className="rules-level">{spell.level===0?"T":spell.level}</span><span><strong>{spell.name}</strong><small>{SCHOOLS[spell.school]} · {sourceLabel(spell.source)}</small></span>
+          <span className="rules-level">{spell.level===0?"T":spell.level}</span><span><strong>{spell.name}</strong><small>{spell.aliases[0]?`${spell.aliases[0]} · `:""}{SCHOOLS[spell.school]} · {sourceLabel(spell.source)}</small></span>
         </button>)}</div>
         {filtered.length===0&&<p className="rules-empty">Nenhuma magia encontrada.</p>}
       </aside>

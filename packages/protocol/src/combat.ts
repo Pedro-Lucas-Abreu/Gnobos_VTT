@@ -14,8 +14,8 @@ export const COMBAT_SPELLS = [
   { id: "sacred-flame", name: "Chama Sagrada", kind: "save", dice: "1d8", range: 12, slot: false, bonus: false, visual: "burst", color: "#ffe9a3" },
   { id: "magic-missile", name: "Mísseis Mágicos", kind: "auto", dice: "3d4+3", range: 24, slot: true, bonus: false, visual: "projectile", color: "#c79bff" },
   { id: "guiding-bolt", name: "Raio Guiador", kind: "attack", dice: "4d6", range: 24, slot: true, bonus: false, visual: "beam", color: "#fff1b8" },
-  { id: "cure-wounds", name: "Curar Ferimentos", kind: "heal", dice: "1d8+3", range: 1, slot: true, bonus: false, visual: "circle", color: "#8ee6a0" },
-  { id: "healing-word", name: "Palavra Curativa", kind: "heal", dice: "1d4+3", range: 12, slot: true, bonus: true, visual: "circle", color: "#8ee6a0" },
+  { id: "cure-wounds", name: "Curar Ferimentos", kind: "heal", dice: "2d8+3", range: 1, slot: true, bonus: false, visual: "circle", color: "#8ee6a0" },
+  { id: "healing-word", name: "Palavra Curativa", kind: "heal", dice: "2d4+3", range: 12, slot: true, bonus: true, visual: "circle", color: "#8ee6a0" },
 ] as const;
 export type CombatSpell = (typeof COMBAT_SPELLS)[number];
 

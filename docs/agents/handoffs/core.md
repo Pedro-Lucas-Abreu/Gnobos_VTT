@@ -137,3 +137,10 @@
 
 - `tests/night.spec.ts`: imagem importada, parede, escuridão e jogador com neblina. Capturas conferidas: tocha de 6 células e sombra atrás da parede; o marcador do mestre não revela mapa. O teste não verifica os pixels automaticamente.
 - Observado: a área iluminada à noite tem a mesma cor do dia; a entrada de uma imagem importada começa no canto superior esquerdo (o mestre ajusta com "Entrada").
+
+## Grimório local SRD 5.2 — 27/12/2026
+
+- Fonte e licença em `packages/rules/src/SOURCES.md`; regenerar com `scripts/import-srd-spells.py`.
+- A tela não chama mais o Open5e (`open5e.ts` permanece com seus testes). `preview.smoke.mjs` do grimório antigo não foi executado.
+- Verificado: typecheck, 122 testes, build, 11 e2e (inclui `tests/grimoire.spec.ts`).
+- Próximo: talentos e classes do SRD 5.2 (mesma fonte); "meu conteúdo" para talentos/subclasses próprias.

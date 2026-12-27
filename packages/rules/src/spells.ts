@@ -18,7 +18,7 @@ export type School = keyof typeof SCHOOLS;
 export type SpellClass = keyof typeof CLASSES;
 export type Ability = keyof typeof ABILITIES;
 export type SpellSource =
-  | {kind:"srd"; document:"srd-2014"; recordKey:string; provider:"open5e-v2"|"local-snapshot"}
+  | {kind:"srd"; document:"srd-2014"|"srd-2024"; recordKey:string; provider:"open5e-v2"|"local-snapshot"}
   | {kind:"homebrew"; document:"local"; author:string}
   | {kind:"fixture"; document:"gnobos-examples"};
 export type SpellVisual = { kind: typeof VISUALS[number]; color: string };
@@ -50,8 +50,9 @@ export type SpellDraft = Omit<Spell,"id"|"source"|"schemaVersion">;
 export type SpellFilters = { query?:string; level?:number; school?:School; spellClass?:SpellClass; edition?:Edition; concentration?:boolean; ritual?:boolean; source?:SpellSource["kind"] };
 
 export const SRD_51_ATTRIBUTION = "This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.";
+export const SRD_52_ATTRIBUTION = "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.";
 export function sourceLabel(source:SpellSource):string {
-  if(source.kind === "srd") return "SRD 5.1 · CC BY 4.0";
+  if(source.kind === "srd") return `SRD ${source.document==="srd-2024"?"5.2":"5.1"} · CC BY 4.0`;
   if(source.kind === "fixture") return "Exemplo original Gnobos";
   return "Homebrew local";
 }
@@ -80,8 +81,8 @@ function parseSource(value:unknown):SpellSource{
   const s=record(value,"origem");
   switch(s.kind){
     case "srd":
-      if(s.document!=="srd-2014") throw new Error("Documento não autorizado.");
-      return {kind:"srd", document:"srd-2014", recordKey:string(s.recordKey,"chave",160), provider:choice(s.provider,["open5e-v2","local-snapshot"],"provedor")};
+      if(s.document!=="srd-2014"&&s.document!=="srd-2024") throw new Error("Documento não autorizado.");
+      return {kind:"srd", document:s.document, recordKey:string(s.recordKey,"chave",160), provider:choice(s.provider,["open5e-v2","local-snapshot"],"provedor")};
     case "fixture":
       if(s.document!=="gnobos-examples") throw new Error("Documento de exemplo inválido.");
       return {kind:"fixture",document:"gnobos-examples"};
@@ -99,11 +100,11 @@ export function validateSpell(value:unknown):Spell{
   const source=parseSource(s.source);
   const id=string(s.id,"ID",180);
   if(!/^[a-z0-9][a-z0-9:_-]*$/i.test(id)) throw new Error("ID inválido.");
-  if(source.kind==="srd" && id!==`srd-2014:${source.recordKey}`) throw new Error("ID e origem não correspondem.");
+  if(source.kind==="srd" && id!==`${source.document}:${source.recordKey}`) throw new Error("ID e origem não correspondem.");
   if(source.kind==="homebrew" && !id.startsWith("homebrew:")) throw new Error("ID homebrew inválido.");
   if(source.kind==="fixture" && !id.startsWith("fixture:")) throw new Error("ID de exemplo inválido.");
   const edition=choice(s.edition,["5e-2014","5e-2024"],"edição");
-  if(source.kind==="srd"&&edition!=="5e-2014") throw new Error("Edição incompatível com SRD 5.1.");
+  if(source.kind==="srd"&&edition!==(source.document==="srd-2024"?"5e-2024":"5e-2014")) throw new Error("Edição incompatível com o documento SRD.");
   if(typeof s.level!=="number" || !Number.isInteger(s.level) || s.level<0 || s.level>9) throw new Error("Nível deve ficar entre 0 e 9.");
   const r=record(s.resolution,"resolução");
   const kind=choice(r.kind,["manual","attack","save"],"resolução");
