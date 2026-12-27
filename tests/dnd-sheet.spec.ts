@@ -23,6 +23,11 @@ test("a player fills a D&D sheet and rolls a skill with one tap, seen by the GM"
     const total=Number(await result.locator("strong").innerText());
     expect(total).toBeGreaterThanOrEqual(7);expect(total).toBeLessThanOrEqual(26);
     await p.screenshot({path:"/tmp/night/dnd-ficha.png"});
+    // A later roll pops up over the GM's map without opening any screen.
+    await p.waitForTimeout(700);
+    await p.getByRole("button",{name:/Intimidação\s*\+6/}).click();
+    await expect(gm.getByTestId("roll-toast")).toContainText("Jogador · Intimidação");
+    await gm.screenshot({path:"/tmp/night/toast.png"});
     await gm.getByRole("button",{name:"Dados"}).click();
     await expect(gm.locator(".gd-history")).toContainText("Intimidação");
     // The sheet lives on the server, so it survives a reload.

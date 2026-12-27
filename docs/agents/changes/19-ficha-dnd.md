@@ -7,3 +7,5 @@
 - A ficha de combate passa a sugerir classe, nível e modificadores a partir desta ficha.
 
 Limites: condições, talentos, itens e traços de espécie não entram sozinhos; o mestre não vê nem edita fichas alheias; sem multiclasse.
+- A rolagem nova aparece por alguns segundos sobre o mapa, só para quem pode vê-la.
+- O menu lateral só aparece depois que a mesa confirma o papel, para os botões não mudarem de lugar sob o toque.

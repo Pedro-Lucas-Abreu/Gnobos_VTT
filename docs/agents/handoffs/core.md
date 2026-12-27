@@ -169,4 +169,4 @@
 
 Regras em `packages/protocol/src/sheet.ts`; armazenamento e rolagem em `apps/server/src/features.ts`; tela em `apps/web/src/core/sheet-screen.tsx`.
 Verificado: typecheck, 129 testes unitários, build, 14 e2e existentes e `tests/dnd-sheet.spec.ts`. Sem revisão independente.
-Próximo passo: ensaio real com amigos; depois avaliar aviso de rolagem na tela da mesa.
+Próximo passo: ensaio real com amigos; depois a rolagem já aparece sobre o mapa (roll-toast.tsx).
