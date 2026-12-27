@@ -125,3 +125,10 @@
 
 - Lista fechada em `packages/protocol/src/combat.ts`; resolução em `combat.ts`. Testes locais: typecheck, 121/121, build, e2e 8/8. Sem revisão independente.
 - Simplificações: qualquer personagem pode conjurar; salvamento usa o bônus de iniciativa como Destreza; dano de magia sem tipo/resistência; cura +3 fixa; não usa o grimório nem as fichas completas de RULES.
+
+## Biblioteca de cenas na mesa — 27/12/2026
+
+- A preparação usa `AdventureLibrary` (IndexedDB do navegador do mestre) no lugar do editor solto; portas/neblina mudadas em jogo são aplicadas só à cena publicada.
+- Teste: `tests/library.spec.ts`. `tests/fog.spec.ts` falhou uma vez com dois canvases no tabuleiro e passou nas execuções seguintes (observar).
+- Limite: a biblioteca não é sincronizada entre aparelhos; use "Exportar aventura".
+- Próximo passo: ensaio no Windows com `iniciar-mesa.bat`; depois ligar fichas/grimório completos ao combate.

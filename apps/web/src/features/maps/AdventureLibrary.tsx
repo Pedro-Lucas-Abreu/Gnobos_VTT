@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {addScene,createAdventure,deleteScene,duplicateScene,MAX_ADVENTURE_CHARS,MAX_SCENES,restoreAdventure,selectScene,serializeAdventure,updateSceneDocument,type AdventureV1} from "../../../../../packages/world/src/maps/adventure.ts";
 import {generateDungeon} from "../../../../../packages/world/src/maps/generator.ts";
 import type {MapDocumentV1} from "../../../../../packages/world/src/maps/document.ts";
@@ -11,7 +11,15 @@ import "./library.css";
 type SaveStatus="loading"|"saved"|"saving"|"error";
 const newId=()=>crypto.randomUUID();
 const labels:Record<SaveStatus,string>={loading:"Carregando",saved:"Salvo neste navegador",saving:"Salvando…",error:"Não salvo · exporte"};
-export function AdventureLibrary(){
+type LibraryProps={
+  /** First scene of a brand new library. */
+  initial?:MapDocumentV1;
+  /** Applied when a scene is opened, before editing starts. */
+  adjust?:(doc:MapDocumentV1)=>MapDocumentV1;
+  /** The scene being edited, whenever it changes. */
+  onDocument?:(doc:MapDocumentV1)=>void;
+};
+export function AdventureLibrary({initial,adjust,onDocument}:LibraryProps={}){
  const [adventure,setAdventure]=useState<AdventureV1|null>(null),[status,setStatus]=useState<SaveStatus>("loading"),[error,setError]=useState(""),[opened,setOpened]=useState(false),[importing,setImporting]=useState(false),[epoch,setEpoch]=useState(0);
  const current=useRef<AdventureV1|null>(null),pending=useRef<AdventureV1|null>(null),revision=useRef(0),inFlight=useRef(false),storageOK=useRef(true),unsaved=useRef(false);
  const dialog=useRef<HTMLDialogElement>(null),input=useRef<HTMLInputElement>(null);
@@ -41,12 +49,17 @@ export function AdventureLibrary(){
    loadAdventure().then(result=>{
      if(cancelled)return;
      revision.current=result.revision;
-     if(result.adventure){current.current=result.adventure;setAdventure(result.adventure);setStatus("saved");}
-     else commit(createAdventure(newId()));
+     if(result.adventure){
+       current.current=result.adventure;setAdventure(result.adventure);setStatus("saved");
+       // The map on the table may come from another device: keep it editable here.
+       if(initial?.image.kind==="raster"&&result.adventure.scenes.length<MAX_SCENES&&!result.adventure.scenes.some(s=>s.document.id===initial.id))
+         commit(addScene(result.adventure,newId(),initial));
+     }
+     else commit(createAdventure(newId(),initial));
    }).catch(e=>{
      if(cancelled)return;
      storageOK.current=false;setError((e as Error).message||"Biblioteca não pôde ser aberta. Exporte suas alterações.");
-     commit(createAdventure(newId()));setStatus("error");
+     commit(createAdventure(newId(),initial));setStatus("error");
    });
    const warning=(event:BeforeUnloadEvent)=>{if(unsaved.current){event.preventDefault();event.returnValue="";}};
    window.addEventListener("beforeunload",warning);
@@ -59,6 +72,7 @@ export function AdventureLibrary(){
  },[opened,adventure!==null]);
  function changeDocument(sceneId:string,doc:MapDocumentV1){
    if(current.current)commit(updateSceneDocument(current.current,sceneId,doc));
+   onDocument?.(doc);
  }
  function operation(fn:(a:AdventureV1)=>AdventureV1){
    if(!current.current)return false;
@@ -99,10 +113,13 @@ export function AdventureLibrary(){
    }catch(e){setError((e as Error).message||"Não foi possível importar a aventura.");}
    finally{setImporting(false);}
  }
+ const scene=adventure?.scenes.find(s=>s.id===adventure.activeSceneId);
+ // Worked out once per opening, not on every keystroke in the editor.
+ const opening=useMemo(()=>scene&&(adjust?adjust(scene.document):scene.document),[scene?.id,epoch]);
  if(!adventure)return <div className="library-loading">Carregando biblioteca de cenas…</div>;
  const active=adventure.scenes.find(s=>s.id===adventure.activeSceneId)!;
  return <>
-  <MapEditor key={active.id+":"+epoch} initialDocument={active.document} onDocumentChange={doc=>changeDocument(active.id,doc)} libraryControl={{open:()=>setOpened(true),count:adventure.scenes.length,status:labels[status]}}/>
+  <MapEditor key={active.id+":"+epoch} initialDocument={opening} onDocumentChange={doc=>changeDocument(active.id,doc)} libraryControl={{open:()=>setOpened(true),count:adventure.scenes.length,status:labels[status]}}/>
   <dialog ref={dialog} className="adventure-library" onCancel={e=>{e.preventDefault();if(!importing)setOpened(false);}} aria-labelledby="library-title">
     <header><div><small>Preparação da campanha</small><h2 id="library-title">Biblioteca de cenas</h2></div><button onClick={()=>setOpened(false)} disabled={importing} aria-label="Fechar biblioteca">✕</button></header>
     <section className="library-summary">

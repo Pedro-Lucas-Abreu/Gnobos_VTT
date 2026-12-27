@@ -50,6 +50,8 @@ Envie aos amigos o endereço `https://….trycloudflare.com` e o código da mesa
 
 **Combate.** O mestre cria inimigos em **Novo inimigo**, escolhe a casa no mapa e toca em **Iniciar combate**. O servidor rola a iniciativa e os ataques, controla o movimento de cada turno e desconta os pontos de vida. Cada jogador preenche a **Minha ficha de combate** antes da luta.
 
+Para deixar várias masmorras prontas, abra **Preparar mapa → Cenas**. As cenas ficam salvas no navegador do mestre; use **Exportar aventura** como cópia de segurança.
+
 ## Desenvolvimento local
 
 Requer Node.js 24+ e pnpm 11. A lógica de terreno e rotas é independente do motor gráfico.
