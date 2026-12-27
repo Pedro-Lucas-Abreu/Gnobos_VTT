@@ -16,7 +16,8 @@ ACTIONS = {"Action": "1 ação", "Bonus Action": "1 ação bônus", "Reaction": 
 
 spells = []
 for s in json.load(open(sys.argv[1], encoding="utf-8")):
-    text = s["description"]
+    # Undo words split by the PDF's line breaks, keeping "two- or three-".
+    text = re.sub(r"([a-z])- (?!(?:or|and|to)\b)([a-z])", r"\1\2", s["description"])
     save = re.search(r"(Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) saving throw", text)
     attack = bool(s.get("attack_type")) or "spell attack" in text
     kind = "attack" if attack else "save" if save else "manual"

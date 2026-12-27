@@ -6,6 +6,7 @@ import {TableShell} from "./core/table-shell.tsx";
 import {CharacterEditor} from "./features/characters/CharacterEditor.tsx";
 import {DEFAULT_APPEARANCE,type Appearance} from "@gnobos/world/characters/appearance";
 import {SPELL_CAST,DOOR_TOGGLE,FOG_PAINT} from "@gnobos/protocol";
+import {Compendium} from "./features/rules/Compendium.tsx";
 import {SpellCatalog} from "./features/rules/SpellCatalog.tsx";
 import type {Spell} from "../../../packages/rules/src/spells.ts";
 import {MasterMapTools,TOOL_HINTS,type MasterTool} from "./core/map-controls.tsx";
@@ -20,7 +21,7 @@ import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
 
 function LiveTable({session}:{session:TableSession}){
-  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"points"|"dice">("table");
+  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -30,6 +31,7 @@ function LiveTable({session}:{session:TableSession}){
   }
   const tools=<><button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}>Grimório</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("compendium")}>Compêndio</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("dice")}>Dados</button></>;
   function castAt(cell:{x:number;y:number}){
     const {width,height}=session.published.scene.grid;
@@ -103,6 +105,10 @@ function LiveTable({session}:{session:TableSession}){
       {appearanceError&&<span role="alert">{appearanceError}</span>}
     </div>
     <CharacterEditor initial={look.current} statusText="Nada é enviado até você tocar em Usar na mesa." onChange={value=>{look.current=value;}}/>
+  </main>;
+  if(screen==="compendium")return <main className="customization">
+    <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button></div>
+    <Compendium/>
   </main>;
   if(screen==="grimoire")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>

@@ -22,6 +22,8 @@ Amostra offline: seis resumos escolhidos, não substitui o SRD; traduções dos 
 
 ## Catálogo local SRD 5.2 (27/12/2026)
 
+`data/srd-5.2-options.ts` (talentos e classes) vem do mesmo repositório, por `scripts/import-srd-options.py`.
+
 `data/srd-5.2-spells.ts` é gerado por `scripts/import-srd-spells.py` a partir de [5e-bits/5e-database](https://github.com/5e-bits/5e-database) (commit a6212be, código MIT, © Adrian Padua e Christopher Ward). O texto vem do SRD 5.2.1, CC BY 4.0, em inglês. Alguns nomes em português foram acrescentados como apelidos; área, resolução e efeito visual são derivados pelo script. Não conferido magia por magia contra o PDF oficial. Este catálogo substitui o Open5e na tela do grimório.
 
 > This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.

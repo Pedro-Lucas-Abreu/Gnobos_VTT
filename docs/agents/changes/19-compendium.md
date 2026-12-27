@@ -1,0 +1,1 @@
+- Mesa: botão **Compêndio** com as 12 classes (tabela de níveis, características e uma subclasse cada) e os 17 talentos do SRD 5.2, em inglês.

@@ -144,3 +144,10 @@
 - A tela não chama mais o Open5e (`open5e.ts` permanece com seus testes). `preview.smoke.mjs` do grimório antigo não foi executado.
 - Verificado: typecheck, 122 testes, build, 11 e2e (inclui `tests/grimoire.spec.ts`).
 - Próximo: talentos e classes do SRD 5.2 (mesma fonte); "meu conteúdo" para talentos/subclasses próprias.
+
+## Compêndio de classes e talentos — 27/12/2026
+
+- Dados gerados por `scripts/import-srd-options.py` (mesma fonte do grimório).
+- A transcrição da fonte tem defeitos pontuais (ex.: frase repetida em Wizard · Spellcasting). Conferir contra o PDF oficial antes de tratar como texto definitivo.
+- Verificado: typecheck, 123 testes, build, 12 e2e. Os botões da barra lateral se movem enquanto a mesa carrega; `tests/compendium.spec.ts` espera antes de clicar.
+- Próximo: conteúdo próprio de talentos/subclasses no navegador; ligar classe e nível à ficha.
