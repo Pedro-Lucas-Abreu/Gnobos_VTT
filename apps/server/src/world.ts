@@ -1,3 +1,4 @@
+import { LIGHTS, type LightKind } from "@gnobos/protocol";
 import type { DoorViewV1, MapViewV1, PublishedSceneV1 } from "@gnobos/protocol";
 import { computeIllumination, DEFAULT_LIGHTING, type LightingConfig } from "@gnobos/world/maps/lighting";
 import { computePartyVision } from "@gnobos/world/maps/party-vision";
@@ -8,9 +9,9 @@ import { decodePng, encodePng, type Pixels } from "./png.ts";
 /** Server-only map state. None of it may reach a player except through viewFor. */
 export type MapSecret = { vision: boolean; doors: Door[]; fog?: ManualFog; lighting?: LightingConfig };
 export type MapSnapshot = MapSecret & { seen: string };
-export type Observer = { id: string; cell: Cell };
+export type Observer = { id: string; cell: Cell; light?: LightKind };
 
-const SIGHT = 12, TORCH = 6, FOG_RADIUS = 2, ATLAS_PIXELS = 1 << 20;
+const SIGHT = 12, FOG_RADIUS = 2, ATLAS_PIXELS = 1 << 20;
 
 export class MapWorld {
   private published: PublishedSceneV1;
@@ -58,9 +59,10 @@ export class MapWorld {
     this.visible.clear();
     if (!this.fogged) return false;
     const lighting = this.secret.lighting ?? { ...DEFAULT_LIGHTING, ambient: "day" as const };
-    const torch = lighting.ambient === "day" ? 0 : TORCH;
+    // By day nothing carried makes a difference. A torch is what someone holds until told otherwise.
+    const night = lighting.ambient !== "day";
     const frames = computePartyVision(this.grid, computeIllumination(this.grid, lighting),
-      observers.slice(0, 16).map(o => ({ id: o.id, cell: o.cell, sight: SIGHT, darkvision: 0, torch })), this.secret.fog);
+      observers.slice(0, 16).map(o => ({ id: o.id, cell: o.cell, sight: SIGHT, darkvision: 0, torch: night ? LIGHTS[o.light ?? "torch"].radius : 0 })), this.secret.fog);
     for (const frame of frames.values()) frame.visible.forEach((v, i) => { if (v) this.visible.add(i); });
     const before = this.seen.slice();
     if (!lighting.remember) this.seen.fill(0);

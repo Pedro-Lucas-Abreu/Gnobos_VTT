@@ -28,7 +28,7 @@ test("a point holds a photo and treasure that reach a player only when examined"
     await gm.getByRole("button",{name:"Adicionar item"}).click();
     await gm.getByLabel("Item 1",{exact:true}).fill("Chave de ferro");
     await gm.getByLabel("Ouro",{exact:true}).fill("15");
-    await gm.getByRole("button",{name:"Salvar foto e tesouro"}).click();
+    await gm.getByRole("button",{name:"Salvar foto, tesouro e loja"}).click();
     await expect(gm.getByText("Guardado.")).toBeVisible();
     await gm.getByRole("button",{name:"Voltar à mesa"}).click();
 

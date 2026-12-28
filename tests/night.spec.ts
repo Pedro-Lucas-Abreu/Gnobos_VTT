@@ -37,6 +37,16 @@ test("an imported open field at night: the player only receives what is lit",asy
     await expect(gm.getByRole("button",{name:"Revelar área"})).toBeVisible({timeout:15000});
     await p.waitForTimeout(2500);
     await p.screenshot({path:info.outputPath("player-night.png")});
+    // The player puts the torch out and lights a lantern; the choice survives a reload.
+    await p.getByLabel("Sua luz").selectOption("none");
+    await p.waitForTimeout(500);
+    await p.screenshot({path:"/tmp/night/torch-out.png"});
+    await p.getByLabel("Sua luz").selectOption("lantern");
+    await p.waitForTimeout(500);
+    await p.screenshot({path:"/tmp/night/lantern.png"});
+    await p.reload();
+    await p.getByRole("button",{name:/^Voltar como jogador/}).click();
+    await expect(p.getByLabel("Sua luz")).toHaveValue("lantern",{timeout:10000});
     await gm.screenshot({path:info.outputPath("master-night.png")});
     expect(errors).toEqual([]);
   }finally{await gm.close();await p.close();}

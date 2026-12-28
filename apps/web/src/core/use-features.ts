@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -21,6 +21,8 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [gmPoi,setGmPoi]=useState<{scene:PoiScene;state:PoiState;extras:Readonly<Record<string,ExtraInfo>>}|null>(null);
   // The point card on screen: opened by a tap, or pushed by the server when something is found.
   const [card,setCard]=useState<{id:string;found?:Found}>();
+  const [light,setLightState]=useState<LightKind>("torch");
+  const [photos,setPhotos]=useState<Readonly<Record<string,string>>>({});
   const [images,setImages]=useState<Readonly<Record<string,string>>>({});
   const [notice,setNotice]=useState<Notice|null>(null);
   const [effects,setEffects]=useState<ActiveEffect[]>([]);
@@ -36,7 +38,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [notes,setNotes]=useState<Note[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
@@ -49,6 +51,8 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(SHEET_PARTY,(next:PartySheet[])=>setParty(next)),
       room.onMessage(SHEET_VIEW,(next:Sheet|null)=>setSheet(next)),
       room.onMessage(POI_VIEW,(next:Pois)=>setPois(next)),
+      room.onMessage(LIGHT_VIEW,(next:LightKind)=>setLightState(next)),
+      room.onMessage(ITEM_PHOTO_DATA,(data:{id:string;image:string})=>setPhotos(all=>({...all,[data.id]:data.image}))),
       room.onMessage(POI_FOUND,(found:Found)=>setCard({id:found.poiId,found})),
       room.onMessage(POI_IMAGE_DATA,(data:{poiId:string;image:string})=>setImages(all=>({...all,[data.poiId]:data.image}))),
       room.onMessage(POI_GM,(next:NonNullable<typeof gmPoi>)=>setGmPoi(next)),
@@ -80,6 +84,8 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const fetchImage=(id:string)=>{if(room&&online)room.send(POI_IMAGE,{poiId:id});};
   function openCard(id:string){setCard({id});fetchImage(id);}
   const closeCard=()=>setCard(undefined);
+  const setLight=(next:LightKind)=>{if(room&&online){setLightState(next);room.send(LIGHT_SET,{light:next});}};
+  const fetchPhoto=(id:string)=>{if(room&&online)room.send(ITEM_PHOTO_GET,{id});};
   /** The server rolls; this only waits for its answer. A hidden result comes back without a record. */
   function roll(request:RollRequest):Promise<{id:string;record?:TableRoll}>{
     const {id,expression,advantage,purpose,visibility}=request;
@@ -106,5 +112,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
+  return {photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
 }

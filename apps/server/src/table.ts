@@ -1,3 +1,4 @@
+import {LIGHT_SET,LIGHT_VIEW,isLight,type LightKind} from "@gnobos/protocol";
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
@@ -31,6 +32,8 @@ export class TableRoom extends Room {
   private published: PublishedSceneV1 = initialScene;
   private entries: Cell[] = [...spawnCells];
   private world = new MapWorld(initialScene);
+  private lights = new Map<string, LightKind>();
+  private lastLight = new Map<string, number>();
   private viewTimer: ReturnType<typeof setTimeout> | undefined;
   private lastPublish=0;
   private lastSceneRequest=new Map<string,number>();
@@ -127,6 +130,17 @@ export class TableRoom extends Room {
       this.look();
       this.touch();
     });
+    this.onMessage(LIGHT_SET, (client, message: unknown) => {
+      const command = parseTableCommand(LIGHT_SET, message), actor = this.state.players.get(client.sessionId), seat = this.seats.get(client.sessionId);
+      if (command?.type !== "light:set" || !actor || !seat || !isLight(command.light) || !mayExecute(command, client.sessionId, this.hostId, actor.connected)) return;
+      const now = Date.now();
+      if ((client.sessionId !== this.hostId && this.state.paused) || now - (this.lastLight.get(client.sessionId) ?? 0) < 250) return this.sendLight(client);
+      this.lastLight.set(client.sessionId, now);
+      this.lights.set(seat.memberId, command.light);
+      this.sendLight(client);
+      this.look();
+      this.touch();
+    });
     this.onMessage(FOG_PAINT, (client, message: unknown) => {
       const command = parseTableCommand(FOG_PAINT, message);
       if (command?.type !== "fog:paint" || !mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) return;
@@ -161,6 +175,7 @@ export class TableRoom extends Room {
         if(now-(this.lastSceneRequest.get(client.sessionId)??0)<sceneCooldown(this.published.raster?.dataUrl))return;
         this.lastSceneRequest.set(client.sessionId,now);
         client.send(SCENE_UPDATE,this.world.sceneFor(client.sessionId===this.hostId));
+        this.sendLight(client);
         if(this.observe()){this.features.publishPoi();this.touch();}
         client.send(MAP_VIEW,this.world.viewFor(client.sessionId,client.sessionId===this.hostId,true));
         this.sendCombat(client);
@@ -222,6 +237,7 @@ export class TableRoom extends Room {
     this.state.paused = saved.paused;
     this.state.sceneRevision = saved.published.revision;
     this.features.restore(saved.features);
+    this.lights = new Map(saved.lights ?? []);
     this.combat = this.newCombat(saved.combat);
     this.combat.prune(new Set(Object.values(saved.members).map(m => m.id)));
   }
@@ -387,7 +403,11 @@ export class TableRoom extends Room {
 
   /** The master's own token does not reveal the map to the party. */
   private observe() {
-    return this.world.observe([...this.state.players].filter(([id]) => id !== this.hostId).map(([id, a]) => ({ id, cell: { x: a.x, y: a.y } })));
+    return this.world.observe([...this.state.players].filter(([id]) => id !== this.hostId).map(([id, a]) => ({ id, cell: { x: a.x, y: a.y }, light: this.lights.get(this.seats.get(id)?.memberId ?? "") })));
+  }
+
+  private sendLight(client: Client) {
+    client.send(LIGHT_VIEW, this.lights.get(this.seats.get(client.sessionId)?.memberId ?? "") ?? "torch");
   }
 
   /** Saves shortly after a change, grouping bursts such as walking. */
@@ -408,6 +428,7 @@ export class TableRoom extends Room {
       members: Object.fromEntries(this.members), published: this.published,
       map: this.world.snapshot(),
       combat: this.combat.snapshot(),
+      lights: [...this.lights],
       features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
     };
     try { this.store.save(campaign); }

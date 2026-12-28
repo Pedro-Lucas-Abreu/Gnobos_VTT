@@ -35,6 +35,8 @@ export * from "./marks.ts";
 export * from "./chat.ts";
 export * from "./notes.ts";
 export * from "./handout.ts";
+export * from "./lights.ts";
+export * from "./item-photo.ts";
 export * from "./inventory.ts";
 
 export type TableCommand =
@@ -51,6 +53,9 @@ export type TableCommand =
   | { type: "sheet:get" }
   | { type: "chat:get" }
   | { type: "poi:extra"; extra: unknown }
+  | { type: "poi:buy"; poiId: string; index: number; name: string; price: number }
+  | { type: "light:set"; light: string }
+  | { type: "item:photo"; id: string }
   | { type: "poi:image"; poiId: string }
   | { type: "poi:show"; poiId: string }
   | { type: "note:get" }
@@ -157,6 +162,19 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
   if (type === "inv:save") return { type, inventory: payload };
   if (type === "inv:give") return { type, gift: payload };
   if (type === "note:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "poi:buy") {
+    const d = exact(payload, ["poiId", "index", "name", "price"]);
+    if (d && typeof d.poiId === "string" && d.poiId.length <= 64 && uint(d.index, 99) && typeof d.name === "string" && d.name.length <= 60 && uint(d.price)) return { type, poiId: d.poiId, index: d.index, name: d.name, price: d.price };
+    return;
+  }
+  if (type === "item:photo") {
+    const d = exact(payload, ["id"]);
+    return d && typeof d.id === "string" && d.id.length <= 40 ? { type, id: d.id } : undefined;
+  }
+  if (type === "light:set") {
+    const d = exact(payload, ["light"]);
+    return d && typeof d.light === "string" && d.light.length <= 16 ? { type, light: d.light } : undefined;
+  }
   if (type === "poi:extra") return { type, extra: payload };
   if (type === "poi:image" || type === "poi:show") {
     const d = payload as { poiId?: unknown } | null;

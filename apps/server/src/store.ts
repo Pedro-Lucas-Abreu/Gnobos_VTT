@@ -18,6 +18,7 @@ export type Campaign = {
   features: FeatureSnapshot;
   map?: MapSnapshot;
   combat?: CombatSnapshot;
+  lights?: [string, import("@gnobos/protocol").LightKind][];
 };
 
 // The code becomes a file name, so nothing outside this alphabet is ever accepted.
