@@ -53,6 +53,10 @@ export class TableRoom extends Room {
     explored: cell => this.world.explored(cell),
     memberOf: sessionId => this.seats.get(sessionId)?.memberId ?? sessionId,
     changed: () => this.touch(),
+    combat: {
+      fighting: () => this.combat.fighting, known: id => this.combat.hasStats(id),
+      follow: (id, build, next) => { this.combat.follow(id, build, next); this.sendCombat(); },
+    },
   });
   // Internal preparation reference; never attach private data to the broadcast schema.
   private readonly gmContext: GmContextV1 = { schemaVersion: 1, preparationId: randomUUID() };

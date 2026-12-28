@@ -1,17 +1,21 @@
-import {useEffect,useState} from "react";
+import {Suspense,lazy,useEffect,useState} from "react";
 import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_GET,SHEET_SAVE,SKILL_IDS,SKILLS,
-  abilityMod,attackMod,emptySheet,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
+  abilityMod,attackMod,emptySheet,initiativeMod,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
   type Check,type ClassId,type PartySheet,type Sheet,type SheetAttack} from "@gnobos/protocol";
 import type {Advantage} from "../../../../packages/rules/src/dice/roller.ts";
 import {CLASS_NAMES} from "./character-sheet.tsx";
 import type {TableSession} from "./session.ts";
 import type {TableRoll} from "./use-features.ts";
 
+// The rules tables are only fetched by people who open a sheet with a class.
+const LevelUp=lazy(()=>import("../features/characters/LevelUp.tsx")),HeroSummary=lazy(()=>import("../features/characters/HeroSummary.tsx"));
 const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",disadvantage:"Desvantagem"};
 
 export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
   const {sheet,notice,rolls,party}=session.features;
   const [draft,setDraft]=useState<Sheet|null>(null);
+  // Holds the level being left, so the screen closes by itself once the server raises it.
+  const [leaving,setLeaving]=useState<number|null>(null);
   const [advantage,setAdvantage]=useState<Advantage>("normal"),[secret,setSecret]=useState(false);
   const [last,setLast]=useState<TableRoll|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   // The GM opens this screen to look at the group, so no empty form is pushed on them.
@@ -30,24 +34,28 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
     finally{setBusy(false);}
   }
   function save(){
-    const clean=editing&&parseSheet(editing);
+    // Guided choices stay on the server; the form only sends what it edits.
+    const {hero:_,...typed}=editing??emptySheet(),clean=parseSheet(typed);
     if(!clean){setError("Confira os valores: atributos de 1 a 30 e ataques com nome e dado.");return;}
     setError("");session.features.send(SHEET_SAVE,clean);setDraft(null);
   }
   const button=(check:Check,name:string,value:number,mark="")=><button key={check.kind+check.key} className="check-button" disabled={busy||!session.online}
     onClick={()=>void roll(check)}><span>{mark&&<i aria-hidden="true">{mark} </i>}{name}</span><b>{signed(value)}</b></button>;
 
+  if(sheet&&leaving===sheet.level)return <Suspense fallback={<main className="customization"><p className="sheet">Carregando regras…</p></main>}><LevelUp session={session} sheet={sheet} onClose={()=>setLeaving(null)}/></Suspense>;
   return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à mesa</button>
       <span>Toque num teste para rolar. O servidor calcula com a ficha salva.</span>
       {sheet!==undefined&&!editing&&<button className="subtle" onClick={()=>{setDraft(sheet??emptySheet());setError("");}}>{sheet?"Editar ficha":"Criar minha ficha"}</button>}
+      {sheet?.classId&&sheet.level<20&&!editing&&<button className="primary" disabled={!session.online} onClick={()=>{setLeaving(sheet.level);setError("");}}>Subir de nível</button>}
       {editing&&<><button className="primary" disabled={!session.online} onClick={save}>Salvar ficha</button>
         {(sheet||session.gm)&&<button className="subtle" onClick={()=>{setDraft(null);setError("");}}>Cancelar</button>}</>}
       {error&&<span role="alert">{error}</span>}
       {!error&&notice&&!notice.ok&&<span role="alert">{notice.text}</span>}
+      {!error&&notice?.ok&&<span role="status">{notice.text}</span>}
     </div>
     {session.gm&&!editing&&<Party party={party}/>}
-    {sheet===undefined?<p className="sheet">Carregando ficha…</p>:editing?<SheetForm value={editing} onChange={setDraft}/>:sheet&&<div className="sheet">
+    {sheet===undefined?<p className="sheet">Carregando ficha…</p>:editing?<SheetForm value={editing} guided={sheet?.hero?sheet.classId:undefined} onChange={setDraft}/>:sheet&&<div className="sheet">
       <div className="roll-options">
         <div role="group" aria-label="Vantagem">{(Object.keys(ADVANTAGE) as Advantage[]).map(a=><button key={a} aria-pressed={a===advantage} onClick={()=>setAdvantage(a)}>{ADVANTAGE[a]}</button>)}</div>
         <label className="inline"><input type="checkbox" checked={secret} onChange={e=>setSecret(e.target.checked)}/> Só eu e o mestre</label>
@@ -55,7 +63,8 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
           <small>{last.result.dice.map(d=>d.values.join(", ")).join(" + ")}{last.result.modifier?` (${signed(last.result.modifier)})`:""}</small></>:<span className="muted">O resultado aparece aqui.</span>}</output>
       </div>
       <p>{sheet.classId?`${CLASS_NAMES[sheet.classId]} ${sheet.level}`:`Nível ${sheet.level}`} · Proficiência {signed(proficiencyBonus(sheet.level))} · Percepção passiva {10+skillMod(sheet,"perception")}</p>
-      {button({kind:"initiative",key:"dex"},"Iniciativa",abilityMod(sheet.abilities.dex))}
+      {button({kind:"initiative",key:"dex"},"Iniciativa",initiativeMod(sheet))}
+      {sheet.classId&&<Suspense fallback={null}><HeroSummary sheet={sheet}/></Suspense>}
       {sheet.attacks.length>0&&<><h2>Ataques</h2>{sheet.attacks.map((attack,i)=><div className="attack-row" key={i}>
         {button({kind:"attack",key:String(i)},attack.name,attackMod(sheet,attack))}
         {(["damage","critical"] as const).map(kind=><button key={kind} disabled={busy||!session.online} onClick={()=>void roll({kind,key:String(i)})}
@@ -80,15 +89,17 @@ function Party({party}:{party:readonly PartySheet[]}){
       <p><b>Resistências:</b> {list(ABILITY_IDS.map(a=>[ABILITY_NAMES[a],saveMod(sheet,a)]))}</p>
       <p><b>Perícias:</b> {list(SKILL_IDS.map(s=>[SKILLS[s][0],skillMod(sheet,s)]))}</p>
       {sheet.attacks.length>0&&<p><b>Ataques:</b> {list(sheet.attacks.map(a=>[a.name,attackMod(sheet,a)]))}</p>}
+      {sheet.classId&&<Suspense fallback={null}><HeroSummary sheet={sheet}/></Suspense>}
     </details>)}
   </section>;
 }
 
-function SheetForm({value,onChange}:{value:Sheet;onChange:(next:Sheet)=>void}){
+function SheetForm({value,guided,onChange}:{value:Sheet;/** Class the guided choices belong to. */guided?:ClassId|"";onChange:(next:Sheet)=>void}){
   const set=(patch:Partial<Sheet>)=>onChange({...value,...patch});
   const attack=(index:number,patch:Partial<SheetAttack>)=>set({attacks:value.attacks.map((a,i)=>i===index?{...a,...patch}:a)});
   const abilityOptions=ABILITY_IDS.map(a=><option key={a} value={a}>{ABILITY_NAMES[a]}</option>);
   return <div className="sheet">
+    {guided&&guided!==value.classId&&<p role="alert">Trocar de classe apaga as escolhas feitas na criação e nas subidas de nível.</p>}
     <div className="check-grid">
       <label>Classe<select value={value.classId} onChange={e=>{const classId=e.target.value as ClassId|"";set({classId,...(classId?{saves:CLASS_SAVES[classId]}:{})});}}>
         <option value="">Sem classe</option>{CLASS_IDS.map(c=><option key={c} value={c}>{CLASS_NAMES[c]}</option>)}</select></label>

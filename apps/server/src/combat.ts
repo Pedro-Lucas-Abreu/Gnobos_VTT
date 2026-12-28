@@ -65,6 +65,17 @@ export class Combat {
     for (const id of this.npcs.keys()) this.drop(id);
   }
   forget(memberId: string) { this.drop(memberId); }
+  /**
+   * Numbers from a sheet the server has just built. The wounded stay wounded: only someone
+   * at full health follows the new maximum.
+   */
+  follow(id: string, build: Build | undefined, next: (stats: StatBlock) => StatBlock) {
+    const before = this.statsOf(id), after = next(before), current = this.hpOf(id);
+    this.stats.set(id, after);
+    this.hp.set(id, current >= before.hpMax ? after.hpMax : Math.min(current, after.hpMax));
+    if (build) this.builds.set(id, build);
+  }
+  hasStats(id: string) { return this.stats.has(id); }
   private drop(id: string) {
     this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id);
     if (!this.encounter) return;

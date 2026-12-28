@@ -4,7 +4,7 @@ import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, type SpellEffect, type TableCommand,
-  CHECK_KINDS, SHEET_GET, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
+  CHECK_KINDS, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
 import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
@@ -12,6 +12,8 @@ import { validatePoiScene } from "@gnobos/world/interactions/validate";
 import type { PoiScene, PoiState, TrustedActor } from "@gnobos/world/interactions/model";
 import type { Grid } from "@gnobos/world/terrain";
 import { RollLedger, canView, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
+import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/progression/derive.ts";
+import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
 import { mayExecute } from "./access.ts";
 import { validatePublishedPng } from "./png.ts";
 
@@ -25,6 +27,12 @@ type Host = {
   /** Players only learn about points in places the party has explored. */
   explored: (cell: { x: number; y: number }) => boolean;
   changed: () => void;
+  /** Combat numbers move along with the sheet. */
+  combat: {
+    fighting: () => boolean;
+    known: (memberId: string) => boolean;
+    follow: (memberId: string, build: Build | undefined, next: (stats: StatBlock) => StatBlock) => void;
+  };
 };
 type NamedRoll = RollRecord & { actorName: string; label?: string };
 export type FeatureSnapshot = {
@@ -74,12 +82,25 @@ export class TableFeatures {
     this.on(SHEET_SAVE, 300, (client, _actor, command) => {
       const sheet = parseSheet(command.sheet);
       if (!sheet) return this.notice(client, false, "Ficha inválida. Confira os valores e os ataques.");
-      this.sheets.set(this.host.memberOf(client.sessionId), sheet);
-      this.host.changed();
-      this.sendSheet(client);
-      this.sendParty();
+      const memberId = this.host.memberOf(client.sessionId), hero = this.sheets.get(memberId)?.hero;
+      // The form knows nothing about guided choices, so they are kept, unless the class they belong to is gone.
+      this.storeSheet(client, hero && this.sheets.get(memberId)!.classId === sheet.classId ? { ...sheet, hero } : sheet);
       this.notice(client, true, "Ficha salva.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
+    this.on(SHEET_LEVELUP, 700, (client, _actor, command) => {
+      const memberId = this.host.memberOf(client.sessionId), before = this.sheets.get(memberId);
+      if (!before) return this.notice(client, false, "Salve a ficha antes de subir de nível.");
+      if (before.level !== command.from) { this.sendSheet(client); return this.notice(client, false, "A ficha mudou. Confira o nível e tente de novo."); }
+      if (this.host.combat.fighting()) return this.notice(client, false, "Termine o combate antes de subir de nível.");
+      // The new sheet is computed here from the stored one; the client only sent what it picked.
+      const result = applyLevelUp(before, command.picks);
+      if ("error" in result) return this.notice(client, false, result.error);
+      const after = result.sheet;
+      this.storeSheet(client, after);
+      if (client.sessionId !== this.host.hostId()) this.host.combat.follow(memberId, buildOf(after), stats =>
+        this.host.combat.known(memberId) ? advanceStats(stats, before, after) : combatStats(after, 1));
+      this.notice(client, true, `Nível ${after.level} alcançado!`);
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     // Rolls answer on the dice channel, so they share the history and its visibility rules.
     this.on(SHEET_ROLL, 500, (client, actor, command) => {
       try {
@@ -187,6 +208,12 @@ export class TableFeatures {
     client.send(DICE_RESULT, { id: requestId, ...(visible ? { record: this.named(visible) } : {}) });
     for (const other of this.room.clients) this.sendDice(other);
     this.host.changed();
+  }
+  private storeSheet(client: Client, sheet: Sheet) {
+    this.sheets.set(this.host.memberOf(client.sessionId), sheet);
+    this.host.changed();
+    this.sendSheet(client);
+    this.sendParty();
   }
   private sendSheet(client: Client) {
     client.send(SHEET_VIEW, this.sheets.get(this.host.memberOf(client.sessionId)) ?? null);

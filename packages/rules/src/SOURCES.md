@@ -29,3 +29,10 @@ Amostra offline: seis resumos escolhidos, não substitui o SRD; traduções dos 
 > This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
 `data/srd-5.2-monsters.ts` vem do mesmo repositório, por `scripts/import-srd-monsters.py`.
+
+`data/srd-5.2-progression.ts` (tabelas de nível, espécies, antecedentes, armas, armaduras e feras) vem do mesmo repositório e commit, por `scripts/import-srd-progression.py`. Correções feitas pelo script, onde a tabela contradiz o texto da própria fonte:
+- Druida: as linhas 7 e 16 trazem um truque a mais que as seguintes; o texto dá truques extras só nos níveis 4 e 10.
+- Feiticeiro: a lista estruturada do equipamento A diz armadura de couro; o texto diz lança.
+- Bardo: a lista estruturada do equipamento A omite o instrumento musical que o texto traz.
+
+`progression/features-pt.ts` e `progression/gear-pt.ts` são nomes e resumos em português escritos para este projeto a partir do SRD 5.2.1; não são tradução oficial.
