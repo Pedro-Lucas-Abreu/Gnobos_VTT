@@ -8,7 +8,7 @@ import {SRD_52_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
 
 const DEFAULTS:StatBlock={hpMax:10,ac:12,attack:3,damage:"1d6+1",initiative:1,speed:6,range:1};
 const LABELS:Record<CombatCondition,string>={prone:"Caído",poisoned:"Envenenado",restrained:"Imobilizado",stunned:"Atordoado"};
-const HEALTH={ok:"bem",hurt:"ferido",down:"derrubado"};
+const HEALTH={ok:"bem",hurt:"ferido",bloodied:"ensanguentado",down:"derrubado",unknown:""};
 const FIELDS:[keyof StatBlock,string][]=[["hpMax","PV máximos"],["ac","Defesa (CA)"],["attack","Bônus de ataque"],["damage","Dano (ex.: 1d8+3)"],["initiative","Iniciativa"],["speed","Casas por turno"],["range","Alcance (casas)"]];
 
 function StatForm({initial,label,disabled,onSave}:{initial:StatBlock;label:string;disabled?:boolean;onSave:(stats:StatBlock)=>void}){
@@ -44,7 +44,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {combat.active&&<p className="muted" data-testid="turn">Turno: <strong>{turn?turn.name:"mestre"}</strong>{combat.turn===combat.you?" (você)":""}</p>}
     {combat.resources&&<p className="muted">Movimento: {combat.resources.movement} · Ação: {combat.resources.action?"disponível":"usada"} · Espaços de magia: {combat.resources.slots}</p>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
-      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health]}{f.conditions.map(c=>` · ${LABELS[c]}`).join("")}</small></button>)}
+      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>LABELS[c]),f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
     {target&&<div className="poi-card">
       {mine&&target.id!==combat.turn&&<button className="primary" disabled={!online} onClick={()=>session.fight({op:"attack",target:target.id})}>Atacar {target.name}</button>}
       {mine&&combat.resources&&<details><summary>Magias</summary>{spellsFor(actor?.build).length===0&&<p className="muted">Essa classe não tem magias de combate.</p>}{spellsFor(actor?.build).filter(s=>s.kind==="heal"||target.id!==combat.turn).map(s=>
@@ -56,6 +56,8 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta:-delta})}>Causar dano</button>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta})}>Curar</button>
         {COMBAT_CONDITIONS.map(c=><button className="subtle" key={c} aria-pressed={target.conditions.includes(c)} onClick={()=>session.fight({op:"condition",id:target.id,kind:c,on:!target.conditions.includes(c)})}>{LABELS[c]}</button>)}
+        {target.kind==="npc"&&<fieldset><legend>Jogadores veem</legend>{([["health","Estado de saúde"],["conditions","Condições"]] as const).map(([what,text])=>
+          <label key={what}><input type="checkbox" checked={!target.hides?.includes(what)} onChange={e=>session.fight({op:"reveal",id:target.id,what,on:e.target.checked})}/> {text}</label>)}</fieldset>}
         {target.kind==="npc"&&<><button className="subtle" onClick={()=>onPlace({kind:"move",id:target.id,name:target.name})}>Mover no mapa</button>
           <button className="subtle" onClick={()=>session.fight({op:"npc:remove",id:target.id})}>Remover</button></>}
         {target.stats&&<details><summary>Ficha</summary><StatForm key={target.id} initial={target.stats} label="Salvar ficha" onSave={stats=>session.fight({op:"stats",id:target.id,stats})}/></details>}

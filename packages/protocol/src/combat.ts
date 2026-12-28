@@ -61,11 +61,19 @@ export type CombatOp =
   | { op: "rest" }
   | { op: "hp"; id: string; delta: number }
   | { op: "condition"; id: string; kind: CombatCondition; on: boolean }
+  | { op: "reveal"; id: string; what: Secret; on: boolean }
   | { op: "start" } | { op: "end" } | { op: "next" } | { op: "dash" };
+
+/** What the master may keep from players about a foe. Exact hit points are never theirs. */
+export const SECRETS = ["health", "conditions"] as const;
+export type Secret = (typeof SECRETS)[number];
 
 export type FighterViewV1 = Readonly<{
   id: string; name: string; kind: "player" | "npc"; x: number; y: number;
-  health: "ok" | "hurt" | "down"; conditions: readonly CombatCondition[];
+  /** "bloodied" is half the hit points or less; "unknown" when the master hides it. */
+  health: "ok" | "hurt" | "bloodied" | "down" | "unknown"; conditions: readonly CombatCondition[];
+  /** Present for the master only. */
+  hides?: readonly Secret[];
   /** Exact numbers: the master sees all, players see only the party's. */
   hp?: number; stats?: StatBlock; build?: Build;
 }>;
@@ -114,6 +122,10 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (op === "npc:remove") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
   if (op === "npc:move") return exact(o, ["op", "id", "x", "y"]) && ident(o.id) && int(o.x, 0, 65535) && int(o.y, 0, 65535) ? { op, id: o.id, x: o.x as number, y: o.y as number } : undefined;
   if (op === "hp") return exact(o, ["op", "id", "delta"]) && ident(o.id) && int(o.delta, -999, 999) ? { op, id: o.id, delta: o.delta as number } : undefined;
+  if (op === "reveal") {
+    return exact(o, ["op", "id", "what", "on"]) && ident(o.id) && typeof o.on === "boolean" && SECRETS.includes(o.what as Secret)
+      ? { op, id: o.id, what: o.what as Secret, on: o.on } : undefined;
+  }
   if (op === "condition") {
     return exact(o, ["op", "id", "kind", "on"]) && ident(o.id) && typeof o.on === "boolean" && COMBAT_CONDITIONS.includes(o.kind as CombatCondition)
       ? { op, id: o.id, kind: o.kind as CombatCondition, on: o.on } : undefined;

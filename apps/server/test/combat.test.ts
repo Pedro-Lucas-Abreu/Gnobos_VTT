@@ -52,6 +52,22 @@ test("turns, resources, reach and unseen foes are enforced by the server",()=>{
   const resumed=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true},JSON.parse(JSON.stringify(combat.snapshot())));
   assert.deepEqual(resumed.viewFor("gm",true).fighters,combat.viewFor("gm",true).fighters);
 });
+test("the master chooses what players learn about a foe; exact hit points never", () => {
+  const combat=new Combat({heroes:()=>[{id:"ana",name:"Ana",x:1,y:0}],grid:()=>open,seen:()=>true});
+  const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false};
+  combat.apply(gm,{op:"npc:add",name:"Lobo",x:2,y:0,stats});
+  const id=combat.viewFor("gm",true).fighters.find(f=>f.kind==="npc")!.id;
+  const seen=(master=false)=>combat.viewFor(master?"gm":"ana",master).fighters.find(f=>f.id===id)!;
+  combat.apply(gm,{op:"hp",id,delta:-5});combat.apply(gm,{op:"condition",id,kind:"poisoned",on:true});
+  assert.equal(seen().health,"bloodied");assert.deepEqual(seen().conditions,["poisoned"]);assert.equal(seen().hp,undefined);
+  assert.match(combat.apply(ana,{op:"reveal",id,what:"health",on:true})!,/mestre/);
+  combat.apply(gm,{op:"reveal",id,what:"health",on:false});combat.apply(gm,{op:"reveal",id,what:"conditions",on:false});
+  assert.equal(seen().health,"unknown");assert.deepEqual(seen().conditions,[]);assert.equal(seen().hides,undefined);
+  assert.equal(seen(true).health,"bloodied");assert.deepEqual(seen(true).conditions,["poisoned"]);
+  const resumed=new Combat({heroes:()=>[],grid:()=>open,seen:()=>true},JSON.parse(JSON.stringify(combat.snapshot())));
+  assert.deepEqual(resumed.viewFor("x",false).fighters[0]!.conditions,[]);
+  assert.ok(parseCombatOp({op:"reveal",id,what:"health",on:false}));assert.equal(parseCombatOp({op:"reveal",id,what:"hp",on:true}),undefined);
+});
 test("real transport: roles come from the server and fogged foes never reach players",async()=>{
   const server=createGameServer();await server.listen(2582,"127.0.0.1");
   const sdk=new Client("ws://127.0.0.1:2582");

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -16,7 +16,7 @@ type Npc = { id: string; name: string; x: number; y: number };
 type Entry = { gm: string; player: string | null };
 export type CombatSnapshot = {
   stats: [string, StatBlock][]; hp: [string, number][]; conditions: [string, CombatCondition[]][];
-  npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][]; builds?: [string, Build][];
+  npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][]; builds?: [string, Build][]; secrets?: [string, Secret[]][];
 };
 /** A player character currently at the table. */
 export type Hero = { id: string; name: string; x: number; y: number };
@@ -46,16 +46,18 @@ export class Combat {
   private used = new Map<string, number>();
   private names = new Map<string, string>();
   private builds = new Map<string, Build>();
+  /** Per foe, what players are not told. */
+  private secrets = new Map<string, Secret[]>();
   private host: CombatHost;
 
   constructor(host: CombatHost, saved?: CombatSnapshot) {
     this.host = host;
     if (!saved) return;
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
-    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.builds = new Map(saved.builds ?? []);
+    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds] };
+    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -64,7 +66,7 @@ export class Combat {
   }
   forget(memberId: string) { this.drop(memberId); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -291,6 +293,12 @@ export class Combat {
       case "npc:remove":
         if (this.npcs.has(command.id)) this.drop(command.id);
         return;
+      case "reveal": {
+        if (!this.npcs.has(command.id)) return "Alvo indisponível.";
+        const others = (this.secrets.get(command.id) ?? []).filter(k => k !== command.what);
+        this.secrets.set(command.id, command.on ? others : [...others, command.what]);
+        return;
+      }
       case "hp":
         if (!this.position(command.id)) return "Alvo indisponível.";
         this.update(command.id, c => command.delta >= 0 ? heal(c, command.delta) : command.delta ? applyDamage(c, [{ type: "force", amount: -command.delta }]).combatant : c);
@@ -316,10 +324,13 @@ export class Combat {
     const ids = [...heroes.map(h => h.id), ...[...this.npcs.keys()].filter(id => gm || !this.hidden(id))];
     const fighters = ids.map((id): FighterViewV1 => {
       const npc = this.npcs.get(id), at = this.position(id)!, hp = this.hpOf(id), stats = this.statsOf(id);
+      const hides = npc ? this.secrets.get(id) ?? [] : [];
+      // A fallen foe shows on the map either way.
+      const health = hp === 0 ? "down" : !gm && hides.includes("health") ? "unknown" : hp * 2 <= stats.hpMax ? "bloodied" : hp < stats.hpMax ? "hurt" : "ok";
       return {
         id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y,
-        health: hp === 0 ? "down" : hp < stats.hpMax ? "hurt" : "ok",
-        conditions: this.conditions.get(id) ?? [],
+        health, conditions: !gm && hides.includes("conditions") ? [] : this.conditions.get(id) ?? [],
+        ...(gm && npc ? { hides } : {}),
         ...(gm || !npc ? { hp, stats } : {}), ...(this.builds.has(id) ? { build: this.builds.get(id)! } : {}),
       };
     });
