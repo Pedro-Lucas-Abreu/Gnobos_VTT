@@ -31,6 +31,7 @@ export * from "./map.ts";
 export * from "./combat.ts";
 export * from "./sheet.ts";
 export * from "./marks.ts";
+export * from "./chat.ts";
 
 export type TableCommand =
   | { type: "move"; direction: Direction; sceneRevision?: number; expectedMoves?: number }
@@ -44,6 +45,8 @@ export type TableCommand =
   | { type: "dice:roll"; id: string; expression: string; advantage: string; purpose: string; visibility: string }
   | { type: "dice:get" }
   | { type: "sheet:get" }
+  | { type: "chat:get" }
+  | { type: "chat:send"; text: string; to: string }
   | { type: "map:mark"; kind: string; x: number; y: number; toX: number; toY: number; show: boolean }
   | { type: "sheet:save"; sheet: unknown }
   | { type: "sheet:roll"; id: string; kind: string; key: string; advantage: string; visibility: string }
@@ -129,6 +132,13 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (d && text(d.id) && text(d.kind) && text(d.key) && text(d.advantage) && text(d.visibility))
       return { type, id: d.id, kind: d.kind, key: d.key, advantage: d.advantage, visibility: d.visibility };
     return;
+  }
+  if (type === "chat:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "chat:send") {
+    const d = exact(payload, ["text", "to"]);
+    if (!d || typeof d.text !== "string" || typeof d.to !== "string" || d.to.length > 64 || d.text.length > 300) return;
+    const text = d.text.replace(/[\u0000-\u001F\u007F]/g, " ").trim();
+    return text ? { type, text, to: d.to } : undefined;
   }
   if (type === "map:mark") {
     const d = exact(payload, ["kind", "x", "y", "toX", "toY", "show"]);

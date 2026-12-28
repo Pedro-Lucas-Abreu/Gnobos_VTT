@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -27,14 +27,16 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [sheet,setSheet]=useState<Sheet|null>();
   const [impacts,setImpacts]=useState<ActiveImpact[]>([]);
   const [marks,setMarks]=useState<ActiveMark[]>([]);
+  const [chat,setChat]=useState<ChatMessage[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
       room.onMessage(COMBAT_IMPACT,(next:CombatImpact)=>setImpacts(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
       room.onMessage(MARK_SHOWN,(next:ShownMark)=>setMarks(list=>[...list.filter(m=>m.by!==next.by),{...next,at:performance.now()}])),
+      room.onMessage(CHAT_HISTORY,(next:ChatMessage[])=>setChat(next)),
       room.onMessage(SHEET_PARTY,(next:PartySheet[])=>setParty(next)),
       room.onMessage(SHEET_VIEW,(next:Sheet|null)=>setSheet(next)),
       room.onMessage(POI_VIEW,(next:PublicView)=>setPois(next)),
@@ -53,7 +55,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
     ];
     return ()=>off.forEach(stop=>stop());
   },[room]);
-  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);}},[room,online]);
+  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);}},[room,online]);
   const wanted=Object.values(view.players).map(p=>p.appearanceId??"").filter(id=>SPRITE_ID.test(id)).join(" ");
   useEffect(()=>{
     if(!room||!online||!wanted)return;
@@ -84,5 +86,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,rollCheck};
+  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,rollCheck};
 }

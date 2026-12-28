@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_GET, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -26,12 +26,16 @@ type Host = {
   explored: (cell: { x: number; y: number }) => boolean;
   changed: () => void;
 };
+/** to is null for the whole table, "gm" for the master, or the member it was whispered to. */
+type StoredChat = { id: string; at: number; from: string; fromName: string; to: string | null; toName?: string; text: string };
+const MAX_HISTORY = 100;
 type NamedRoll = RollRecord & { actorName: string; label?: string };
 export type FeatureSnapshot = {
   sprites: [string, { id: string; sprite: SpriteAppearance }][];
   scene: PoiScene; poi: PoiState; rolls: NamedRoll[];
   /** Absent in tables saved before character sheets existed. */
   sheets?: [string, Sheet][];
+  chat?: StoredChat[];
 };
 type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
 
@@ -44,6 +48,7 @@ export class TableFeatures {
   private poi: PoiState = initialPoiState(emptyScene());
   private last = new Map<string, number>();
   private sheets = new Map<string, Sheet>();
+  private chat: StoredChat[] = [];
   private labels = new Map<string, string>();
   private ledger = new RollLedger();
   // Kept per roll, so history still reads well after the roller leaves.
@@ -70,6 +75,21 @@ export class TableFeatures {
       }
     }, { throttled: client => this.notice(client, false, "Aguarde um instante para rolar de novo.") });
     this.on(DICE_GET, 200, client => this.sendDice(client));
+    this.on(CHAT_GET, 200, client => this.sendChat(client));
+    this.on(CHAT_SEND, 500, (client, actor, command) => {
+      const gm = client.sessionId === this.host.hostId();
+      let to: string | null = null, toName: string | undefined;
+      if (command.to === "gm" && !gm) { to = "gm"; toName = "Mestre"; }
+      else if (command.to !== "all") {
+        // Only the master picks a particular person.
+        const target = this.host.state().players.get(command.to);
+        if (!gm || !target || command.to === client.sessionId) return this.notice(client, false, "Destinatário indisponível.");
+        to = this.host.memberOf(command.to); toName = target.name;
+      }
+      this.chat = [...this.chat, { id: randomUUID(), at: Date.now(), from: this.host.memberOf(client.sessionId), fromName: actor.name, to, ...(toName ? { toName } : {}), text: command.text }].slice(-MAX_HISTORY);
+      for (const other of this.room.clients) this.sendChat(other);
+      this.host.changed();
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e envie de novo.") });
     this.on(MARK, 250, (client, actor, command) => {
       const grid = this.host.grid(), kind = MARK_KINDS.find(k => k === command.kind);
       const from = { x: command.x, y: command.y }, to = { x: command.toX, y: command.toY };
@@ -197,6 +217,11 @@ export class TableFeatures {
     for (const other of this.room.clients) this.sendDice(other);
     this.host.changed();
   }
+  private sendChat(client: Client) {
+    const viewer = this.host.memberOf(client.sessionId), gm = client.sessionId === this.host.hostId();
+    client.send(CHAT_HISTORY, this.chat.filter(m => gm || m.to === null || m.from === viewer || m.to === viewer)
+      .map(({ from, to: _to, ...message }): ChatMessage => ({ ...message, mine: from === viewer })));
+  }
   private sendSheet(client: Client) {
     client.send(SHEET_VIEW, this.sheets.get(this.host.memberOf(client.sessionId)) ?? null);
     if (client.sessionId === this.host.hostId()) this.sendParty();
@@ -231,6 +256,7 @@ export class TableFeatures {
     return {
       sprites: [...this.sprites].filter(([id]) => members.has(id)),
       sheets: [...this.sheets].filter(([id]) => members.has(id)),
+      chat: this.chat,
       scene: this.scene, poi: this.poi, rolls: [...rolls, ...this.past].slice(0, 100),
     };
   }
@@ -239,6 +265,7 @@ export class TableFeatures {
     this.scene = validatePoiScene(saved.scene);
     this.poi = saved.poi;
     this.past = saved.rolls;
+    this.chat = saved.chat ?? [];
     this.sheets = new Map(saved.sheets ?? []);
   }
   /** A guest cannot come back to the same inventory, so
