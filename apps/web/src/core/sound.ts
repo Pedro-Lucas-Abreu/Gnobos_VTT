@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import type {TableSession} from "./session.ts";
+import {spellSound} from "./spell-sound.ts";
 
 // Short sounds synthesised in the browser: no audio files and no licences to track.
 type Note=[from:number,to:number,seconds:number,wave:OscillatorType|"noise",delay?:number];
@@ -9,6 +10,15 @@ const SOUNDS={
   circle:[[440,440,.25,"sine"],[660,660,.35,"sine",.12]],
   burst:[[900,80,.5,"noise"],[120,40,.45,"sine"]],
   none:[[520,780,.2,"sine"]],
+  // By element: crackle, glassy chime, zap, bright chord, low drone, fizz, pulse and rising notes.
+  fire:[[500,120,.7,"noise"],[110,55,.6,"sawtooth"],[900,300,.15,"noise",.18]],
+  cold:[[2400,1800,.18,"sine"],[3100,2600,.22,"sine",.08],[1900,900,.4,"triangle",.14]],
+  lightning:[[4000,300,.09,"noise"],[1500,90,.12,"sawtooth",.05],[3000,200,.25,"noise",.14]],
+  radiant:[[523,523,.6,"triangle"],[659,659,.55,"triangle",.07],[784,784,.6,"triangle",.14]],
+  necrotic:[[160,60,.8,"sawtooth"],[170,66,.8,"sine",.05]],
+  acid:[[800,2200,.12,"noise"],[1100,2600,.14,"noise",.13],[700,1900,.2,"noise",.27]],
+  force:[[220,880,.14,"square"],[880,220,.2,"sine",.1]],
+  heal:[[440,440,.3,"sine"],[554,554,.3,"sine",.13],[880,880,.5,"sine",.26]],
   hit:[[1200,200,.12,"noise"],[160,60,.18,"square"]],
   miss:[[500,1400,.18,"noise"]],
   door:[[140,90,.3,"sawtooth"],[90,60,.15,"square",.3]],
@@ -57,7 +67,7 @@ export function useTableSounds(session:TableSession){
     const before=last.current,log=`${count} ${line}`;
     last.current={effect:effect?.key,log,doors,myTurn};
     if(!on)return;
-    if(effect&&effect.key!==before.effect)play(effect.visual);
+    if(effect&&effect.key!==before.effect)play(spellSound(effect));
     if(line&&log!==before.log&&line.includes("atacou"))play(line.includes("errou")?"miss":"hit");
     // Only a door already known that changed state, not one that just came into view.
     if(doors.some(d=>!before.doors.includes(d)&&before.doors.some(old=>old.split(":")[0]===d.split(":")[0])))play("door");
