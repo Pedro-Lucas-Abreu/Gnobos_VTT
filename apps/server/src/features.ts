@@ -3,7 +3,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_GET, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -36,6 +36,7 @@ export type FeatureSnapshot = {
   /** Absent in tables saved before character sheets existed. */
   sheets?: [string, Sheet][];
   chat?: StoredChat[];
+  inventories?: [string, Inventory][];
 };
 type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
 
@@ -49,6 +50,7 @@ export class TableFeatures {
   private last = new Map<string, number>();
   private sheets = new Map<string, Sheet>();
   private chat: StoredChat[] = [];
+  private bags = new Map<string, Inventory>();
   private labels = new Map<string, string>();
   private ledger = new RollLedger();
   // Kept per roll, so history still reads well after the roller leaves.
@@ -75,6 +77,29 @@ export class TableFeatures {
       }
     }, { throttled: client => this.notice(client, false, "Aguarde um instante para rolar de novo.") });
     this.on(DICE_GET, 200, client => this.sendDice(client));
+    this.on(INV_GET, 200, client => this.sendBag(client));
+    this.on(INV_SAVE, 50, (client, _actor, command) => {
+      const next = parseInventory(command.inventory), id = this.host.memberOf(client.sessionId);
+      if (!next) { this.sendBag(client); return this.notice(client, false, "Inventário inválido."); }
+      if (next.revision !== (this.bags.get(id)?.revision ?? 0)) { this.sendBag(client); return this.notice(client, false, "O inventário mudou. Confira e refaça a alteração."); }
+      this.bags.set(id, { ...next, revision: next.revision + 1 });
+      this.host.changed();
+      this.sendBag(client);
+      this.sendBags();
+    }, { throttled: client => { this.sendBag(client); this.notice(client, false, "Aguarde um instante e refaça a alteração."); } });
+    this.on(INV_GIVE, 200, (client, _actor, command) => {
+      const gift = parseGift(command.gift);
+      const target = gift && this.room.clients.find(c => c.sessionId === gift.to && c !== client);
+      if (!gift || !target) return this.notice(client, false, "Escolha um jogador e o que entregar.");
+      const id = this.host.memberOf(target.sessionId), next = receive(this.bags.get(id) ?? emptyInventory(), gift);
+      if (!next) return this.notice(client, false, "A mochila desse jogador está cheia.");
+      this.bags.set(id, next);
+      this.host.changed();
+      this.sendBag(target);
+      this.sendBags();
+      this.notice(client, true, "Entregue.");
+      this.notice(target, true, "O mestre entregou algo: veja o inventário.");
+    });
     this.on(CHAT_GET, 200, client => this.sendChat(client));
     this.on(CHAT_SEND, 500, (client, actor, command) => {
       const gm = client.sessionId === this.host.hostId();
@@ -217,6 +242,19 @@ export class TableFeatures {
     for (const other of this.room.clients) this.sendDice(other);
     this.host.changed();
   }
+  private sendBag(client: Client) {
+    client.send(INV_VIEW, this.bags.get(this.host.memberOf(client.sessionId)) ?? emptyInventory());
+    if (client.sessionId === this.host.hostId()) this.sendBags();
+  }
+  /** Other people's belongings leave the server only towards the host. */
+  private sendBags() {
+    const gm = this.room.clients.find(c => c.sessionId === this.host.hostId());
+    if (!gm) return;
+    gm.send(INV_PARTY, this.room.clients.flatMap(client => {
+      const actor = this.host.state().players.get(client.sessionId);
+      return client !== gm && actor ? [{ id: client.sessionId, name: actor.name, inventory: this.bags.get(this.host.memberOf(client.sessionId)) ?? emptyInventory() }] : [];
+    }));
+  }
   private sendChat(client: Client) {
     const viewer = this.host.memberOf(client.sessionId), gm = client.sessionId === this.host.hostId();
     client.send(CHAT_HISTORY, this.chat.filter(m => gm || m.to === null || m.from === viewer || m.to === viewer)
@@ -242,6 +280,7 @@ export class TableFeatures {
     if (!remembered) {
       this.forgetSprite(sessionId);
       this.sheets.delete(this.host.memberOf(sessionId));
+      this.bags.delete(this.host.memberOf(sessionId));
       this.returnItems(this.host.memberOf(sessionId));
     }
     for (const key of this.last.keys()) if (key.startsWith(sessionId + " ")) this.last.delete(key);
@@ -249,6 +288,7 @@ export class TableFeatures {
   forget(memberId: string) {
     this.sprites.delete(memberId);
     this.sheets.delete(memberId);
+    this.bags.delete(memberId);
     this.returnItems(memberId);
   }
   snapshot(members: ReadonlySet<string>): FeatureSnapshot {
@@ -257,6 +297,7 @@ export class TableFeatures {
       sprites: [...this.sprites].filter(([id]) => members.has(id)),
       sheets: [...this.sheets].filter(([id]) => members.has(id)),
       chat: this.chat,
+      inventories: [...this.bags].filter(([id]) => members.has(id)),
       scene: this.scene, poi: this.poi, rolls: [...rolls, ...this.past].slice(0, 100),
     };
   }
@@ -266,6 +307,7 @@ export class TableFeatures {
     this.poi = saved.poi;
     this.past = saved.rolls;
     this.chat = saved.chat ?? [];
+    this.bags = new Map(saved.inventories ?? []);
     this.sheets = new Map(saved.sheets ?? []);
   }
   /** A guest cannot come back to the same inventory, so
