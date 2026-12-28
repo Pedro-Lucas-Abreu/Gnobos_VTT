@@ -33,6 +33,7 @@ export * from "./combat.ts";
 export * from "./sheet.ts";
 export * from "./marks.ts";
 export * from "./chat.ts";
+export * from "./notes.ts";
 export * from "./inventory.ts";
 
 export type TableCommand =
@@ -48,6 +49,9 @@ export type TableCommand =
   | { type: "dice:get" }
   | { type: "sheet:get" }
   | { type: "chat:get" }
+  | { type: "note:get" }
+  | { type: "note:save"; note: unknown }
+  | { type: "note:delete"; id: string }
   | { type: "inv:get" }
   | { type: "inv:save"; inventory: unknown }
   | { type: "inv:give"; gift: unknown }
@@ -148,6 +152,12 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
   if (type === "inv:get" && (payload === undefined || payload === null)) return { type };
   if (type === "inv:save") return { type, inventory: payload };
   if (type === "inv:give") return { type, gift: payload };
+  if (type === "note:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "note:save") return { type, note: payload };
+  if (type === "note:delete") {
+    const d = exact(payload, ["id"]);
+    return d && typeof d.id === "string" && d.id.length <= 64 ? { type, id: d.id } : undefined;
+  }
   if (type === "map:mark") {
     const d = exact(payload, ["kind", "x", "y", "toX", "toY", "show"]);
     if (d && typeof d.kind === "string" && d.kind.length <= 8 && typeof d.show === "boolean" && uint(d.x, 65535) && uint(d.y, 65535) && uint(d.toX, 65535) && uint(d.toY, 65535))

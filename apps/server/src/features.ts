@@ -3,7 +3,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_GET, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -29,6 +29,7 @@ type Host = {
 /** to is null for the whole table, "gm" for the master, or the member it was whispered to. */
 type StoredChat = { id: string; at: number; from: string; fromName: string; to: string | null; toName?: string; text: string };
 const MAX_HISTORY = 100;
+type StoredNote = { id: string; title: string; text: string; by: string; author: string; shared: boolean; updatedAt: number };
 type NamedRoll = RollRecord & { actorName: string; label?: string };
 export type FeatureSnapshot = {
   sprites: [string, { id: string; sprite: SpriteAppearance }][];
@@ -36,6 +37,7 @@ export type FeatureSnapshot = {
   /** Absent in tables saved before character sheets existed. */
   sheets?: [string, Sheet][];
   chat?: StoredChat[];
+  notes?: StoredNote[];
   inventories?: [string, Inventory][];
 };
 type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
@@ -50,6 +52,7 @@ export class TableFeatures {
   private last = new Map<string, number>();
   private sheets = new Map<string, Sheet>();
   private chat: StoredChat[] = [];
+  private notes: StoredNote[] = [];
   private bags = new Map<string, Inventory>();
   private labels = new Map<string, string>();
   private ledger = new RollLedger();
@@ -99,6 +102,33 @@ export class TableFeatures {
       this.sendBags();
       this.notice(client, true, "Entregue.");
       this.notice(target, true, "O mestre entregou algo: veja o inventário.");
+    });
+    this.on(NOTE_GET, 200, client => this.sendNotes(client));
+    this.on(NOTE_SAVE, 200, (client, actor, command) => {
+      const draft = parseNote(command.note), by = this.host.memberOf(client.sessionId), gm = client.sessionId === this.host.hostId();
+      if (!draft) return this.notice(client, false, "A anotação precisa de um título.");
+      const old = this.notes.find(n => n.id === draft.id);
+      // The same answer for a note that does not exist and one that may not be touched.
+      if (draft.id && (!old || (!gm && (old.by !== by || !old.shared)))) return this.notice(client, false, "Anotação indisponível.");
+      if (!old && this.notes.length >= MAX_NOTES) return this.notice(client, false, "O diário está cheio.");
+      const note: StoredNote = {
+        id: old?.id ?? randomUUID(), title: draft.title, text: draft.text, updatedAt: Date.now(),
+        by: old?.by ?? by, author: old?.author ?? actor.name,
+        // Only the master keeps secrets here; what a player writes belongs to the party.
+        shared: gm ? draft.shared : old?.shared ?? true,
+      };
+      this.notes = [note, ...this.notes.filter(n => n.id !== note.id)];
+      this.host.changed();
+      for (const other of this.room.clients) this.sendNotes(other);
+      this.notice(client, true, "Anotação salva.");
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
+    this.on(NOTE_DELETE, 200, (client, _actor, command) => {
+      const by = this.host.memberOf(client.sessionId), gm = client.sessionId === this.host.hostId();
+      const found = this.notes.find(n => n.id === command.id);
+      if (!found || (!gm && (found.by !== by || !found.shared))) return this.notice(client, false, "Anotação indisponível.");
+      this.notes = this.notes.filter(n => n !== found);
+      this.host.changed();
+      for (const other of this.room.clients) this.sendNotes(other);
     });
     this.on(CHAT_GET, 200, client => this.sendChat(client));
     this.on(CHAT_SEND, 500, (client, actor, command) => {
@@ -255,6 +285,11 @@ export class TableFeatures {
       return client !== gm && actor ? [{ id: client.sessionId, name: actor.name, inventory: this.bags.get(this.host.memberOf(client.sessionId)) ?? emptyInventory() }] : [];
     }));
   }
+  private sendNotes(client: Client) {
+    const viewer = this.host.memberOf(client.sessionId), gm = client.sessionId === this.host.hostId();
+    client.send(NOTE_VIEW, this.notes.filter(n => gm || n.shared)
+      .map(({ by, ...note }): Note => ({ ...note, editable: gm || by === viewer })));
+  }
   private sendChat(client: Client) {
     const viewer = this.host.memberOf(client.sessionId), gm = client.sessionId === this.host.hostId();
     client.send(CHAT_HISTORY, this.chat.filter(m => gm || m.to === null || m.from === viewer || m.to === viewer)
@@ -297,6 +332,7 @@ export class TableFeatures {
       sprites: [...this.sprites].filter(([id]) => members.has(id)),
       sheets: [...this.sheets].filter(([id]) => members.has(id)),
       chat: this.chat,
+      notes: this.notes,
       inventories: [...this.bags].filter(([id]) => members.has(id)),
       scene: this.scene, poi: this.poi, rolls: [...rolls, ...this.past].slice(0, 100),
     };
@@ -307,6 +343,7 @@ export class TableFeatures {
     this.poi = saved.poi;
     this.past = saved.rolls;
     this.chat = saved.chat ?? [];
+    this.notes = saved.notes ?? [];
     this.bags = new Map(saved.inventories ?? []);
     this.sheets = new Map(saved.sheets ?? []);
   }

@@ -15,6 +15,7 @@ import type {FoeTool} from "./core/combat-panel.tsx";
 import {PoiManager} from "./core/poi-manager.tsx";
 import {DiceScreen} from "./core/dice-screen.tsx";
 import {InventoryScreen} from "./core/inventory-screen.tsx";
+import {JournalScreen} from "./core/journal-screen.tsx";
 import {SheetScreen} from "./core/sheet-screen.tsx";
 import {loadSavedAppearance} from "./core/appearance-store.ts";
 import "./features/interactions/poi.css";
@@ -24,7 +25,7 @@ import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
 
 function LiveTable({session}:{session:TableSession}){
-  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory">("table");
+  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -34,6 +35,7 @@ function LiveTable({session}:{session:TableSession}){
   }
   const tools=<><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}>Ficha</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("inventory")}>Inventário</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("journal")}>Diário</button>
     <button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}>Grimório</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("compendium")}>Compêndio</button>
@@ -125,6 +127,7 @@ function LiveTable({session}:{session:TableSession}){
   </main>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="inventory")return <InventoryScreen session={session} onClose={()=>setScreen("table")}/>;
+  if(screen==="journal")return <JournalScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="dice")return <DiceScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="points"&&session.gm)return <PoiManager session={session} onClose={()=>setScreen("table")}/>;
   return view;
