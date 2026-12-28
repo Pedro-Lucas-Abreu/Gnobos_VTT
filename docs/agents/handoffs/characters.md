@@ -17,7 +17,9 @@
 - Catálogos em `packages/rules/src/data` estavam ignorados pelo `.gitignore` e faltavam num clone limpo. Agora são versionados; quem os regenerar precisa de `git add -f`.
 
 ## Testes executados (Node 22.24; o projeto pede 24)
-@@TESTS@@
+- `pnpm typecheck` e `pnpm build`: aprovados (aviso de chunk grande já existente).
+- `pnpm test`: 161/161. Inclui as 12 classes do nível 1 ao 20 e 432 combinações de classe, espécie e antecedente.
+- `pnpm test:e2e`: 18/18, com subida de nível e criação em tela de 390x844.
 
 ## Pendências / riscos
 - O formulário manual ainda deixa o jogador mudar nível e atributos sem validação, como antes.
