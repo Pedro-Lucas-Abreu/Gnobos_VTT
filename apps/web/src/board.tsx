@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
 import { spriteFrame } from "@gnobos/world/characters/appearance";
 import type { FogImage } from "./core/map-memory.ts";
-import type { ActiveEffect, LoadedSprite } from "./core/use-features.ts";
+import type { ActiveEffect,ActiveImpact, LoadedSprite } from "./core/use-features.ts";
 import type { PublicPoi } from "@gnobos/world/interactions/model";
 import { decodeAppearanceId } from "@gnobos/world/characters/ref";
 import { createCompositionCache } from "@gnobos/world/characters/cache";
@@ -92,7 +92,7 @@ function drawPoint(g:Phaser.GameObjects.Graphics,p:MapPoint){
   else g.fillTriangle(X+16,Y+7,X+24,Y+23,X+8,Y+23);
   g.lineStyle(1,p.used?0x6b756c:0xf4d48a,alpha).strokeRect(X+5,Y+5,22,22);
 }
-const EFFECT_MS=1200;
+const EFFECT_MS=1200,IMPACT_DELAY=350,SHAKE_MS=450;
 function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
   const t=(now-e.at)/EFFECT_MS;
   if(t<0||t>=1||e.visual==="none")return;
@@ -104,14 +104,14 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
   else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
 }
 
-export function Board({ fog, points=[], effects=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], impacts=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const W=raster?raster.width*scale:scene.grid.width*TILE,H=raster?raster.height*scale:scene.grid.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, sprites, fog });
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, sprites, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, sprites, fog };
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, sprites, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
@@ -125,6 +125,8 @@ export function Board({ fog, points=[], effects=[], sprites, scene, raster, rend
       labels = new Map<string, Phaser.GameObjects.Text>();
       positions = new Map<string, {x:number;y:number}>();
       walkingUntil = new Map<string, number>();
+      shaking: ActiveImpact[] = [];
+      shown = new Set<number>();
       create() {
         this.terrain = this.add.graphics();
         this.markers = this.add.graphics();
@@ -184,7 +186,9 @@ export function Board({ fog, points=[], effects=[], sprites, scene, raster, rend
           const moving=Math.abs(pos.x-X)+Math.abs(pos.y-Y)>1;
           const f=Math.min(1,delta/75);
           pos.x+=(X-pos.x)*f;pos.y+=(Y-pos.y)*f;
-          const x=Math.round(pos.x),y=Math.round(pos.y);
+          // Whoever stands where damage landed trembles for a moment.
+          const since=this.shaking.map(i=>i.x===a.x&&i.y===a.y?performance.now()-i.at-IMPACT_DELAY:-1).find(t=>t>=0&&t<SHAKE_MS);
+          const x=Math.round(pos.x+(since===undefined?0:Math.sin(since/18)*5*(1-since/SHAKE_MS))),y=Math.round(pos.y);
           const bob=moving?Math.floor(time/90)%2:0;
           g.fillStyle(0x18221f,0.65).fillEllipse(x,y+10,22,9);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
@@ -202,6 +206,7 @@ export function Board({ fog, points=[], effects=[], sprites, scene, raster, rend
           label.setPosition(x,custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
         }
         this.spreadLabels();
+        this.showImpacts();
         this.overlay.clear();
         current.current.renderers?.overlay?.(this.overlay,view,scene);
         const now=performance.now();
@@ -218,6 +223,21 @@ export function Board({ fog, points=[], effects=[], sprites, scene, raster, rend
         if(!node){node=this.add.image(x,y,key,name).setOrigin(.5,1).setDepth(.5);this.images.set(id,node);}
         const scale=48/Math.max(f.width,f.height);
         node.setTexture(key,name).setScale(scale).setPosition(x,y+15).setAlpha(a.connected?1:.4);
+      }
+      // Numbers rise over the target, after a spell has had time to arrive.
+      showImpacts(){
+        const now=performance.now();
+        this.shaking=current.current.impacts.filter(i=>i.kind==="damage"&&now-i.at<IMPACT_DELAY+SHAKE_MS);
+        for(const i of current.current.impacts){
+          if(this.shown.has(i.key)||now-i.at>IMPACT_DELAY+1000)continue;
+          this.shown.add(i.key);
+          const text=i.kind==="miss"?"errou":(i.kind==="heal"?"+":"−")+i.amount+(i.critical?"!":"");
+          const color={damage:"#ff6b5e",heal:"#8ee6a0",miss:"#d9d5c5"}[i.kind];
+          const node=this.add.text(i.x*TILE+16,i.y*TILE+8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#10140f",strokeThickness:4})
+            .setOrigin(.5,1).setDepth(3).setVisible(false);
+          this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,IMPACT_DELAY-(now-i.at)),duration:1100,ease:"Quad.easeIn",
+            onStart:()=>node.setVisible(true),onComplete:()=>node.destroy()});
+        }
       }
       // Neighbouring names would cover each other: lift the later ones until they are free.
       spreadLabels(){

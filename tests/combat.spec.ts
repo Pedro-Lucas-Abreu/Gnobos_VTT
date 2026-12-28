@@ -26,6 +26,8 @@ test("the master places a foe, starts a fight and turns pass to the player",asyn
     await p.getByRole("button",{name:/Goblin/}).click();
     await p.getByRole("button",{name:"Atacar Goblin"}).click();
     await expect(p.getByText(/Jogador atacou Goblin|Alvo fora de alcance/).first()).toBeVisible();
+    await p.waitForTimeout(650);
+    await p.screenshot({path:"/tmp/night/impact.png"});
     await p.screenshot({path:info.outputPath("player-combat.png")});
     await gm.screenshot({path:info.outputPath("master-combat.png")});
     expect(errors).toEqual([]);

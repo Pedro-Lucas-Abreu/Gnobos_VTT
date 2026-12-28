@@ -19,7 +19,8 @@ test("commands are exact: no extra fields, no free-form damage",()=>{
 test("turns, resources, reach and unseen foes are enforced by the server",()=>{
   const heroes=[{id:"ana",name:"Ana",x:1,y:0},{id:"bia",name:"Bia",x:1,y:1}];
   let seen=false;
-  const combat=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>seen});
+  const impacts:{kind:string;x:number;y:number}[]=[];
+  const combat=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>seen,impact:i=>impacts.push(i)});
   const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false},bia={id:"bia",gm:false,paused:false};
   assert.equal(combat.apply(ana,{op:"stats",stats}),undefined);
   assert.equal(combat.apply(gm,{op:"npc:add",name:"Lobo",x:2,y:0,stats:{...stats,initiative:-20}}),undefined);
@@ -39,6 +40,8 @@ test("turns, resources, reach and unseen foes are enforced by the server",()=>{
   assert.match(combat.apply(ana,{op:"stats",stats:{...stats,hpMax:999}})!,/fora do combate/);
   assert.equal(combat.apply(ana,{op:"attack",target:wolfId}),undefined);
   assert.match(combat.apply(ana,{op:"attack",target:wolfId})!,/não pode/);
+  // Refused attacks animate nothing; the resolved one animates once, on the target's cell.
+  assert.deepEqual(impacts.map(i=>[i.x,i.y,i.kind!=="heal"]),[[2,0,true]]);
   const view=combat.viewFor("ana",false),wolf=view.fighters.find(f=>f.id===wolfId)!;
   assert.equal(wolf.hp,undefined);assert.equal(wolf.stats,undefined);
   // A natural 1 misses; otherwise 20+ damage drops the wolf.

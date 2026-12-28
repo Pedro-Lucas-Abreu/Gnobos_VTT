@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
+import { type CombatImpact, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -27,6 +27,8 @@ export type CombatHost = {
   seen: (cell: Cell) => boolean;
   /** True when nobody is there to run the foes. */
   masterAway?: () => boolean;
+  /** Animates a hit, miss or healing for whoever can see the target. */
+  impact?: (impact: CombatImpact) => void;
   /** Draws a spell for whoever can see both ends of it. */
   effect?: (spell: CombatSpell, caster: string, from: Cell, to: Cell) => void;
 };
@@ -160,17 +162,19 @@ export class Combat {
     catch { return "Você não pode atacar agora."; }
     const die = rollExpression("1d20").total, total = die + stats.attack;
     const critical = die === 20, hit = critical || (die !== 1 && total >= this.statsOf(targetId).ac);
-    let outcome = "errou";
+    let outcome = "errou", dealt = 0;
     if (hit) {
       const [, count, rest] = /^(\d+)(d.*)$/.exec(stats.damage)!;
       const amount = Math.max(0, rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total);
       this.update(targetId, c => amount ? applyDamage(c, [{ type: "slashing", amount }]).combatant : c);
+      dealt = amount;
       outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
     this.record(`${a} atacou ${t} (${total}): ${outcome}.`,
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} atacou ${unseen(targetId, t)}: ${outcome}.`);
+    this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical: hit && critical });
   }
 
   private cast(actorId: string, spellId: string, targetId: string): string | undefined {
@@ -188,11 +192,12 @@ export class Combat {
     try { this.encounter = spend(encounter, actorId, spell.bonus ? "bonus" : "action"); }
     catch { return "Você não pode conjurar agora."; }
     if (spell.slot) this.used.set(actorId, used + 1);
-    let outcome: string;
+    let outcome: string, impact: Omit<CombatImpact, "x" | "y">;
     if (healing) {
       const amount = Math.max(0, rollExpression(dice).total);
       this.update(targetId, c => heal(c, amount));
       outcome = `recuperou ${amount} PV`;
+      impact = { kind: "heal", amount, critical: false };
     } else {
       let hit = true, critical = false;
       if (spell.kind === "attack") {
@@ -204,11 +209,13 @@ export class Combat {
         hit = rollExpression("1d20").total + this.statsOf(targetId).initiative < 8 + magic;
       }
       outcome = spell.kind === "save" ? "resistiu" : "errou";
+      impact = { kind: "miss", amount: 0, critical: false };
       if (hit) {
         const [, count, rest] = /^(\d+)(d.*)$/.exec(dice)!;
         const amount = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total;
         this.update(targetId, c => applyDamage(c, [{ type: "force", amount }]).combatant);
         outcome = `${amount} de dano${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+        impact = { kind: "damage", amount, critical };
       }
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
@@ -216,6 +223,7 @@ export class Combat {
     this.record(`${a} conjurou ${spell.name} em ${t}: ${outcome}.`,
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} conjurou ${spell.name} em ${unseen(targetId, t)}: ${outcome}.`);
     this.host.effect?.(spell, unseen(actorId, a), from, to);
+    this.host.impact?.({ x: to.x, y: to.y, ...impact });
   }
 
   /** Applies a command already parsed. Returns a message when it is refused. */

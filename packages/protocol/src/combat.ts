@@ -1,5 +1,8 @@
 export const COMBAT = "combat:command" as const;
 export const COMBAT_VIEW = "combat:view" as const;
+/** What just happened on a cell, only for animation. Sent to those who can see the cell. */
+export const COMBAT_IMPACT = "combat:impact" as const;
+export type CombatImpact = Readonly<{ x: number; y: number; kind: "damage" | "heal" | "miss"; amount: number; critical: boolean }>;
 export const COMBAT_CONDITIONS = ["prone", "poisoned", "restrained", "stunned"] as const;
 export type CombatCondition = (typeof COMBAT_CONDITIONS)[number];
 
