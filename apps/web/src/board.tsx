@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
 import { spriteFrame } from "@gnobos/world/characters/appearance";
 import type { FogImage } from "./core/map-memory.ts";
-import type { ActiveEffect,ActiveImpact, LoadedSprite } from "./core/use-features.ts";
+import {areaCells,distanceText,squares} from "@gnobos/protocol";
+import type { ActiveEffect,ActiveImpact,ActiveMark, LoadedSprite } from "./core/use-features.ts";
 import type { PublicPoi } from "@gnobos/world/interactions/model";
 import { decodeAppearanceId } from "@gnobos/world/characters/ref";
 import { createCompositionCache } from "@gnobos/world/characters/cache";
@@ -92,6 +93,13 @@ function drawPoint(g:Phaser.GameObjects.Graphics,p:MapPoint){
   else g.fillTriangle(X+16,Y+7,X+24,Y+23,X+8,Y+23);
   g.lineStyle(1,p.used?0x6b756c:0xf4d48a,alpha).strokeRect(X+5,Y+5,22,22);
 }
+const PING_MS=3000,MARK_MS=15000;
+function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number){
+  const x0=m.from.x*TILE+16,y0=m.from.y*TILE+16,x=m.to.x*TILE+16,y=m.to.y*TILE+16;
+  if(m.kind==="ping"){const t=((now-m.at)%900)/900;g.lineStyle(3,0xffd166,1-t).strokeCircle(x0,y0,6+t*30);g.fillStyle(0xffd166,1).fillCircle(x0,y0,4);return;}
+  for(const c of areaCells(m))g.fillStyle(0xffa53c,.3).fillRect(c.x*TILE+1,c.y*TILE+1,TILE-2,TILE-2);
+  g.lineStyle(2,0xfff3c8,.95).lineBetween(x0,y0,x,y);g.fillStyle(0xfff3c8,1).fillCircle(x0,y0,4).fillCircle(x,y,4);
+}
 const EFFECT_MS=1200,IMPACT_DELAY=350,SHAKE_MS=450;
 function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
   const t=(now-e.at)/EFFECT_MS;
@@ -104,14 +112,14 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
   else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
 }
 
-export function Board({ fog, points=[], effects=[], impacts=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const W=raster?raster.width*scale:scene.grid.width*TILE,H=raster?raster.height*scale:scene.grid.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, sprites, fog });
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, sprites, fog };
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
@@ -127,6 +135,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], sprites, scene, 
       walkingUntil = new Map<string, number>();
       shaking: ActiveImpact[] = [];
       shown = new Set<number>();
+      markLabels = new Map<string, Phaser.GameObjects.Text>();
       create() {
         this.terrain = this.add.graphics();
         this.markers = this.add.graphics();
@@ -211,6 +220,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], sprites, scene, 
         current.current.renderers?.overlay?.(this.overlay,view,scene);
         const now=performance.now();
         for(const effect of current.current.effects)drawEffect(this.overlay,effect,now);
+        this.showMarks(now);
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}
       }
       drawSprite(id:string,{sprite,image}:LoadedSprite,a:Avatar,x:number,y:number,walking:boolean,time:number){
@@ -223,6 +233,17 @@ export function Board({ fog, points=[], effects=[], impacts=[], sprites, scene, 
         if(!node){node=this.add.image(x,y,key,name).setOrigin(.5,1).setDepth(.5);this.images.set(id,node);}
         const scale=48/Math.max(f.width,f.height);
         node.setTexture(key,name).setScale(scale).setPosition(x,y+15).setAlpha(a.connected?1:.4);
+      }
+      showMarks(now:number){
+        const live=current.current.marks.filter(m=>now-m.at<(m.kind==="ping"?PING_MS:MARK_MS));
+        for(const m of live){
+          drawMark(this.overlay,m,now);
+          let label=this.markLabels.get(m.by);
+          if(!label){label=this.add.text(0,0,"",{fontFamily:"monospace",fontSize:"10px",color:"#fff3c8",backgroundColor:"#10140fcc",padding:{x:3,y:2}}).setOrigin(.5,1).setDepth(4);this.markLabels.set(m.by,label);}
+          const end=m.kind==="ping"?m.from:m.to;
+          label.setText(m.kind==="ping"?m.name:`${m.name}: ${distanceText(squares(m.from,m.to))}`).setPosition(end.x*TILE+16,end.y*TILE);
+        }
+        for(const [by,label] of this.markLabels)if(!live.some(m=>m.by===by)){label.destroy();this.markLabels.delete(by);}
       }
       // Numbers rise over the target, after a spell has had time to arrive.
       showImpacts(){

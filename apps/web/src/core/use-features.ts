@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -11,6 +11,7 @@ import type {PoiScene,PoiState,PublicView} from "@gnobos/world/interactions/mode
 export type ActiveEffect=SpellEffect&{key:number;at:number};
 export type LoadedSprite={sprite:SpriteAppearance;image:HTMLImageElement};
 export type ActiveImpact=CombatImpact&{key:number;at:number};
+export type ActiveMark=ShownMark&{at:number};
 export type TableRoll=RollRecord&{actorName:string;label?:string};
 const NO_POI:PublicView={revision:0,points:[],items:[]};
 
@@ -25,13 +26,15 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   // undefined until the server answers; null when there is no sheet yet.
   const [sheet,setSheet]=useState<Sheet|null>();
   const [impacts,setImpacts]=useState<ActiveImpact[]>([]);
+  const [marks,setMarks]=useState<ActiveMark[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
       room.onMessage(COMBAT_IMPACT,(next:CombatImpact)=>setImpacts(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
+      room.onMessage(MARK_SHOWN,(next:ShownMark)=>setMarks(list=>[...list.filter(m=>m.by!==next.by),{...next,at:performance.now()}])),
       room.onMessage(SHEET_PARTY,(next:PartySheet[])=>setParty(next)),
       room.onMessage(SHEET_VIEW,(next:Sheet|null)=>setSheet(next)),
       room.onMessage(POI_VIEW,(next:PublicView)=>setPois(next)),
@@ -81,5 +84,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,rollCheck};
+  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,rollCheck};
 }

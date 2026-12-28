@@ -30,6 +30,7 @@ export * from "./integration.ts";
 export * from "./map.ts";
 export * from "./combat.ts";
 export * from "./sheet.ts";
+export * from "./marks.ts";
 
 export type TableCommand =
   | { type: "move"; direction: Direction; sceneRevision?: number; expectedMoves?: number }
@@ -43,6 +44,7 @@ export type TableCommand =
   | { type: "dice:roll"; id: string; expression: string; advantage: string; purpose: string; visibility: string }
   | { type: "dice:get" }
   | { type: "sheet:get" }
+  | { type: "map:mark"; kind: string; x: number; y: number; toX: number; toY: number; show: boolean }
   | { type: "sheet:save"; sheet: unknown }
   | { type: "sheet:roll"; id: string; kind: string; key: string; advantage: string; visibility: string }
   | { type: "sprite:set"; sprite: unknown }
@@ -126,6 +128,12 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;
     if (d && text(d.id) && text(d.kind) && text(d.key) && text(d.advantage) && text(d.visibility))
       return { type, id: d.id, kind: d.kind, key: d.key, advantage: d.advantage, visibility: d.visibility };
+    return;
+  }
+  if (type === "map:mark") {
+    const d = exact(payload, ["kind", "x", "y", "toX", "toY", "show"]);
+    if (d && typeof d.kind === "string" && d.kind.length <= 8 && typeof d.show === "boolean" && uint(d.x, 65535) && uint(d.y, 65535) && uint(d.toX, 65535) && uint(d.toY, 65535))
+      return { type, kind: d.kind, x: d.x, y: d.y, toX: d.toX, toY: d.toY, show: d.show };
     return;
   }
   if (type === "sprite:set") return { type, sprite: payload };

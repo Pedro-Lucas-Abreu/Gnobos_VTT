@@ -3,7 +3,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, type SpellEffect, type TableCommand,
+  parseTableCommand, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_GET, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -70,6 +70,15 @@ export class TableFeatures {
       }
     }, { throttled: client => this.notice(client, false, "Aguarde um instante para rolar de novo.") });
     this.on(DICE_GET, 200, client => this.sendDice(client));
+    this.on(MARK, 250, (client, actor, command) => {
+      const grid = this.host.grid(), kind = MARK_KINDS.find(k => k === command.kind);
+      const from = { x: command.x, y: command.y }, to = { x: command.toX, y: command.toY };
+      if (!kind || [from, to].some(c => c.x >= grid.width || c.y >= grid.height) || squares(from, to) > 40) return;
+      const mark: ShownMark = { kind, from, to, by: client.sessionId, name: actor.name };
+      // The master may be measuring towards something hidden, so theirs is shown only on request.
+      if (client.sessionId === this.host.hostId() && !command.show) client.send(MARK_SHOWN, mark);
+      else this.room.broadcast(MARK_SHOWN, mark);
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(SHEET_GET, 200, client => this.sendSheet(client));
     this.on(SHEET_SAVE, 300, (client, _actor, command) => {
       const sheet = parseSheet(command.sheet);
