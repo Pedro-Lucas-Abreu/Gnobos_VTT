@@ -122,6 +122,15 @@ backgrounds = [{"id": b["index"], "name": b["name"], "abilities": [a["index"] fo
                          + (["any-gaming-set"] if b.get("proficiency_choices") else []),
                 "packages": packages(b["equipment_options"], b["index"])} for b in load("Backgrounds")]
 
+# Where the structured data falls short of the SRD 5.2.1 text (checked against the document itself).
+by_id = lambda items, i: next(x for x in items if x["id"] == i)
+by_id(species, "human")["sizes"] = ["Medium", "Small"]
+for owner, i in (("dragonborn", "draconic-flight"), ("goliath", "large-form")):
+    by_id(by_id(species, owner)["traits"], i)["level"] = 5
+by_id(backgrounds, "sage")["note"] = "Wizard"
+# Rogues are proficient with martial weapons that are Finesse or Light; the longsword is neither.
+classes["rogue"]["training"].remove("longswords")
+
 beasts = [{"id": m["index"], "name": m["name"], "cr": m["challenge_rating"], "fly": "fly" in m["speed"]}
           for m in load("Monsters") if m["type"].lower() == "beast"]
 

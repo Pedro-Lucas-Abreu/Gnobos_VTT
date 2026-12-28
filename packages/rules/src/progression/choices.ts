@@ -17,10 +17,8 @@ export type Option = Readonly<{
 export type Choice = Readonly<{
   id: string; title: string; hint: string; step: string; min: number; max: number;
   options: readonly Option[]; picked: readonly string[];
-  /** The catalog has no list for this one, so the player types the names. */
-  text: boolean;
 }>;
-type Ask = { id: string; title: string; hint?: string; min?: number; max: number; options?: readonly Option[]; text?: boolean };
+type Ask = { id: string; title: string; hint?: string; min?: number; max: number; options?: readonly Option[] };
 
 export const NO_HERO: Hero = { subclass: "", species: "", lineage: "", background: "", size: "", lists: {} };
 
@@ -51,28 +49,26 @@ export class Run {
   /** Picks for choices that were never offered. */
   strays(): string[] { return Object.keys(this.picks).filter(id => !this.read.has(id) && this.picks[id]!.length > 0); }
 
-  ask({ id, title, hint = "", max, min = max, options = [], text = false }: Ask): string[] {
+  ask({ id, title, hint = "", max, min = max, options = [] }: Ask): string[] {
     // Asking for more than there is would block the character for good.
-    if (!text) {
-      const room = options.reduce((sum, o) => sum + (o.locked ? 0 : o.times ?? 1), 0);
-      min = Math.min(min, room); max = Math.min(max, room);
-      if (max <= 0 && !options.some(o => o.locked)) return [];
-    }
-    if (max < 0 || (text && max === 0)) return [];
+    const room = options.reduce((sum, o) => sum + (o.locked ? 0 : o.times ?? 1), 0);
+    min = Math.min(min, room); max = Math.min(max, room);
+    if (max <= 0 && !options.some(o => o.locked)) return [];
     this.read.add(id);
     const picked: string[] = [], known = new Map(options.map(o => [o.id, o]));
-    for (const raw of Object.hasOwn(this.picks, id) ? this.picks[id]! : []) {
-      const value = text ? raw.replace(/[\u0000-\u001F\u007F]/g, "").trim() : raw, option = known.get(value);
+    for (const value of this.peek(id)) {
+      const option = known.get(value);
       const times = picked.filter(p => p === value).length;
-      const problem = picked.length >= max ? "opções demais" : text ? (value && !times ? "" : "nome vazio ou repetido")
-        : !option ? "opção desconhecida" : option.locked ? `${option.name}: ${option.locked}` : times >= (option.times ?? 1) ? `${option.name} repetida` : "";
+      const problem = picked.length >= max ? "opções demais" : !option ? "opção desconhecida" : option.locked ? `${option.name}: ${option.locked}` : times >= (option.times ?? 1) ? `${option.name} repetida` : "";
       if (problem) this.refused.push(`${title}: ${problem}.`); else picked.push(value);
     }
     if (picked.length < min) this.missing.push(title);
-    this.choices.push({ id, title, hint, step: this.step, min, max, options, picked, text });
+    this.choices.push({ id, title, hint, step: this.step, min, max, options, picked });
     return picked;
   }
 
+  /** What was asked for, before any check. */
+  peek(id: string): readonly string[] { return Object.hasOwn(this.picks, id) ? this.picks[id]! : []; }
   has(list: HeroList, id: string) { return listOf(this.sheet, list).includes(id); }
   hero(patch: Partial<Hero>) { this.sheet = { ...this.sheet, hero: { ...this.sheet.hero!, ...patch } }; }
   set(list: HeroList, ids: readonly string[]) { this.hero({ lists: { ...this.sheet.hero!.lists, [list]: ids } }); }

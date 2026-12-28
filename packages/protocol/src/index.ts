@@ -26,7 +26,7 @@ export function playerName(value: unknown): string {
     : "Aventureiro";
 }
 
-import { parsePicks, type Picks } from "./sheet.ts";
+import { parseCreation, parsePicks, type Creation, type Picks } from "./sheet.ts";
 export * from "./integration.ts";
 export * from "./map.ts";
 export * from "./combat.ts";
@@ -46,6 +46,7 @@ export type TableCommand =
   | { type: "sheet:get" }
   | { type: "sheet:save"; sheet: unknown }
   | { type: "sheet:levelup"; from: number; picks: Picks }
+  | { type: "sheet:create"; creation: Creation }
   | { type: "sheet:roll"; id: string; kind: string; key: string; advantage: string; visibility: string }
   | { type: "sprite:set"; sprite: unknown }
   | { type: "sprite:get"; id: string }
@@ -123,6 +124,10 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
   }
   if (type === "sheet:get" && (payload === undefined || payload === null)) return { type };
   if (type === "sheet:save") return { type, sheet: payload };
+  if (type === "sheet:create") {
+    const creation = parseCreation(payload);
+    return creation && { type, creation };
+  }
   if (type === "sheet:levelup") {
     const data = exact(payload, ["from", "picks"]), picks = parsePicks(data?.picks);
     // `from` is the level the player was looking at, so a repeated tap cannot raise two levels.

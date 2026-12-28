@@ -1,9 +1,12 @@
 /** Readable lines for what a character has gathered. */
 import type { HeroList, Sheet } from "../../../protocol/src/index.ts";
-import { ABILITY_NAMES, type AbilityId } from "../../../protocol/src/index.ts";
-import { BEASTS, SPELLS } from "./catalog.ts";
-import { alwaysPrepared, listOf } from "./derive.ts";
+import { ABILITY_NAMES, CLASS_NAMES, type AbilityId } from "../../../protocol/src/index.ts";
+import { BEASTS, SPELLS, type TraitRef } from "./catalog.ts";
+import { alwaysPrepared, listOf, traitsOf } from "./derive.ts";
 import { FEATS, OPTIONS } from "./features-pt.ts";
+import { invocationName } from "./invocations.ts";
+import { BACKGROUND_NAMES, LINEAGE_TEXT, SPECIES_TEXT, TRAIT_TEXT } from "./origins-pt.ts";
+import { METAMAGIC } from "./options-pt.ts";
 import { ITEM_NAMES, LANGUAGE_NAMES, TOOL_NAMES, WEAPON_NAMES } from "./gear-pt.ts";
 
 const LISTS: Readonly<Record<HeroList, string>> = {
@@ -18,6 +21,7 @@ function optionName(id: string): string {
   const [kind, value] = id.split(":") as [string, string];
   if (kind === "magic-initiate") return `Iniciado em Magia: lista de ${CASTERS[value]}`;
   if (kind.startsWith("magic-initiate-")) return `Magias de ${CASTERS[kind.slice(15)]} usam ${ABILITY_NAMES[value as AbilityId]}`;
+  if (kind === "species-casting") return `Magias da espécie usam ${ABILITY_NAMES[value as AbilityId]}`;
   if (kind === "mastered") return `Maestria: ${SPELLS.get(value)?.name}`;
   if (kind === "signature") return `Assinatura: ${SPELLS.get(value)?.name}`;
   return id;
@@ -26,14 +30,40 @@ export function entryName(list: HeroList, id: string): string {
   if (list === "feats" || list === "styles") return FEATS[id]?.[0] ?? OPTIONS[id]?.[0] ?? id;
   if (list === "options") return optionName(id);
   if (list === "masteries") return WEAPON_NAMES[id] ?? id;
+  if (list === "metamagic") return METAMAGIC[id]?.[0] ?? id;
+  if (list === "invocations") return invocationName(id);
   if (list === "forms") return BEASTS.get(id)?.name ?? id;
   if (list === "languages") return LANGUAGE_NAMES[id] ?? id;
   if (list === "tools") return TOOL_NAMES[id] ?? id;
-  if (list === "gear") { const [item, count] = id.split(" x") as [string, string?]; return (count ? `${count}× ` : "") + (ITEM_NAMES[item] ?? item); }
+  if (list === "gear") { const [item, count] = id.split(" x") as [string, string?]; return (count ? `${count}× ` : "") + (ITEM_NAMES[item] ?? TOOL_NAMES[item] ?? item); }
   return SPELLS.get(id)?.name ?? id;
+}
+/** A species trait as a name and a line; nothing for the ones the lineage already tells. */
+export function traitText({ id }: TraitRef): readonly [string, string] | undefined {
+  if (id.startsWith("lineage-spell-")) { const spell = SPELLS.get(id.slice(14))!; return [spell.name, spell.level ? "Magia da linhagem: sempre preparada, e grátis uma vez por descanso longo." : "Truque da linhagem."]; }
+  return TRAIT_TEXT[id];
+}
+export const speciesTraits = (sheet: Sheet, level?: number): [id: string, name: string, summary: string][] =>
+  traitsOf(sheet).filter(t => !level || t.level === level).flatMap(t => { const text = traitText(t); return text ? [[t.id, ...text] as [string, string, string]] : []; });
+
+export function originLine({ hero, classId, level }: Sheet): string {
+  if (!hero) return "";
+  const species = SPECIES_TEXT[hero.species]?.[0], lineage = LINEAGE_TEXT[hero.lineage]?.[0];
+  return [species && lineage ? `${species} (${lineage})` : species, classId && `${CLASS_NAMES[classId]} ${level}`, BACKGROUND_NAMES[hero.background]].filter(Boolean).join(" · ");
 }
 export function heroLines(sheet: Sheet): [label: string, entries: string[]][] {
   const lines = (Object.keys(LISTS) as HeroList[]).map((list): [string, string[]] => [LISTS[list], listOf(sheet, list).map(id => entryName(list, id))]);
   lines.push(["Sempre preparadas", alwaysPrepared(sheet).map(id => SPELLS.get(id)?.name ?? id)]);
   return lines.filter(([, entries]) => entries.length);
+}
+/** Entries that came in or went out between two sheets. */
+export function listChanges(before: Sheet, after: Sheet): { label: string; added: string[]; removed: string[] }[] {
+  const from = new Map(heroLines(before)), to = new Map(heroLines(after));
+  const traits = (sheet: Sheet) => speciesTraits(sheet).map(([, name]) => name);
+  from.set("Traços da espécie", traits(before)); to.set("Traços da espécie", traits(after));
+  return [...new Set([...from.keys(), ...to.keys()])].flatMap(label => {
+    const old = from.get(label) ?? [], now = to.get(label) ?? [];
+    const added = now.filter(e => !old.includes(e)), removed = old.filter(e => !now.includes(e));
+    return added.length || removed.length ? [{ label, added, removed }] : [];
+  });
 }

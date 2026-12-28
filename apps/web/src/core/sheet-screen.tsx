@@ -8,7 +8,7 @@ import type {TableSession} from "./session.ts";
 import type {TableRoll} from "./use-features.ts";
 
 // The rules tables are only fetched by people who open a sheet with a class.
-const LevelUp=lazy(()=>import("../features/characters/LevelUp.tsx")),HeroSummary=lazy(()=>import("../features/characters/HeroSummary.tsx"));
+const LevelUp=lazy(()=>import("../features/characters/LevelUp.tsx")),CharacterWizard=lazy(()=>import("../features/characters/CharacterWizard.tsx")),HeroSummary=lazy(()=>import("../features/characters/HeroSummary.tsx"));
 const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",disadvantage:"Desvantagem"};
 
 export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
@@ -16,6 +16,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
   const [draft,setDraft]=useState<Sheet|null>(null);
   // Holds the level being left, so the screen closes by itself once the server raises it.
   const [leaving,setLeaving]=useState<number|null>(null);
+  const [creating,setCreating]=useState(false);
   const [advantage,setAdvantage]=useState<Advantage>("normal"),[secret,setSecret]=useState(false);
   const [last,setLast]=useState<TableRoll|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   // The GM opens this screen to look at the group, so no empty form is pushed on them.
@@ -42,11 +43,13 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
   const button=(check:Check,name:string,value:number,mark="")=><button key={check.kind+check.key} className="check-button" disabled={busy||!session.online}
     onClick={()=>void roll(check)}><span>{mark&&<i aria-hidden="true">{mark} </i>}{name}</span><b>{signed(value)}</b></button>;
 
+  if(creating)return <Suspense fallback={<main className="customization"><p className="sheet">Carregando regras…</p></main>}><CharacterWizard session={session} replacing={!!sheet} onClose={()=>setCreating(false)}/></Suspense>;
   if(sheet&&leaving===sheet.level)return <Suspense fallback={<main className="customization"><p className="sheet">Carregando regras…</p></main>}><LevelUp session={session} sheet={sheet} onClose={()=>setLeaving(null)}/></Suspense>;
   return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à mesa</button>
       <span>Toque num teste para rolar. O servidor calcula com a ficha salva.</span>
       {sheet!==undefined&&!editing&&<button className="subtle" onClick={()=>{setDraft(sheet??emptySheet());setError("");}}>{sheet?"Editar ficha":"Criar minha ficha"}</button>}
+      {(!sheet||!editing)&&<button className={sheet?"subtle":"primary"} disabled={!session.online} onClick={()=>{setCreating(true);setDraft(null);setError("");}}>{sheet?"Novo personagem":"Criar passo a passo"}</button>}
       {sheet?.classId&&sheet.level<20&&!editing&&<button className="primary" disabled={!session.online} onClick={()=>{setLeaving(sheet.level);setError("");}}>Subir de nível</button>}
       {editing&&<><button className="primary" disabled={!session.online} onClick={save}>Salvar ficha</button>
         {(sheet||session.gm)&&<button className="subtle" onClick={()=>{setDraft(null);setError("");}}>Cancelar</button>}</>}

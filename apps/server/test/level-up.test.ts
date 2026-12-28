@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Client,type Room} from "@colyseus/sdk";
-import {COMBAT,COMBAT_VIEW,NOTICE,ROOM,SHEET_GET,SHEET_LEVELUP,SHEET_PARTY,SHEET_SAVE,SHEET_VIEW,emptySheet,parseTableCommand,type CombatViewV1,type Notice,type PartySheet,type Sheet} from "@gnobos/protocol";
+import {COMBAT,COMBAT_VIEW,NOTICE,ROOM,SHEET_CREATE,SHEET_GET,SHEET_LEVELUP,SHEET_PARTY,SHEET_SAVE,SHEET_VIEW,emptySheet,parseTableCommand,type CombatViewV1,type Notice,type PartySheet,type Sheet} from "@gnobos/protocol";
 import {createGameServer} from "../src/server.ts";
 
 const delay=(ms:number)=>new Promise(r=>setTimeout(r,ms));
@@ -76,5 +76,31 @@ test("the server builds the next level, moves combat along and keeps it private"
     await delay(350);
     await reply(()=>p.send(SHEET_SAVE,{...plain,classId:"wizard"}));
     assert.equal(mine.sheet!.hero,undefined);
+  }finally{await server.gracefullyShutdown(false);}
+});
+
+test("a created character is checked by the server and enters combat with its own numbers",async()=>{
+  const server=createGameServer();await server.listen(2592,"127.0.0.1");
+  const sdk=new Client("ws://127.0.0.1:2592");
+  try{
+    const gm=await sdk.create(ROOM,{name:"GM"}),p=await sdk.joinById(gm.roomId,{name:"P"});
+    let sheet:Sheet|null|undefined,combat:CombatViewV1|undefined;const notices:Notice[]=[];
+    p.onMessage(SHEET_VIEW,(m:Sheet|null)=>{sheet=m;});p.onMessage(COMBAT_VIEW,(m:CombatViewV1)=>{combat=m;});p.onMessage(NOTICE,(m:Notice)=>notices.push(m));
+    for(const type of [SHEET_VIEW,SHEET_PARTY,NOTICE,COMBAT_VIEW])gm.onMessage(type,()=>{});
+    const reply=async(message:unknown)=>{const n=notices.length;p.send(SHEET_CREATE,message);await until(()=>notices.length>n);await delay(750);return notices.at(-1)!;};
+    await delay(300);
+    const creation={method:"array",scores:{str:15,dex:14,con:13,int:8,wis:10,cha:12},picks:{
+      species:["dwarf"],class:["fighter"],background:["soldier"],"tool-soldier":["dice"],"boost-soldier":["str","str","con"],"skills-fighter":["perception","survival"],
+      languages:["dwarvish","giant"],"style-fighter":["defense"],"masteries-fighter":["greatsword","flail","javelin"],"gear-fighter":["pack-0"],"gear-soldier":["pack-0"]}};
+    assert.match((await reply({...creation,scores:{...creation.scores,dex:15}})).text,/uma vez/);
+    assert.match((await reply({...creation,picks:{...creation.picks,"skills-fighter":["perception"]}})).text,/Falta escolher/);
+    assert.equal(sheet??null,null);
+    const done=await reply(creation);
+    assert.equal(done.ok,true,done.text);
+    await until(()=>sheet?.hero?.species==="dwarf");
+    const me=()=>combat!.fighters.find(f=>f.id===combat!.you)!;
+    await until(()=>me()?.stats?.hpMax===13);
+    assert.deepEqual({...me().stats},{hpMax:13,ac:17,attack:5,damage:"2d6+3",initiative:2,speed:6,range:1});
+    assert.equal(me().hp,13);assert.equal(me().build?.classId,"fighter");
   }finally{await server.gracefullyShutdown(false);}
 });

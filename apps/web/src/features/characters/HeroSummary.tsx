@@ -1,6 +1,6 @@
 import {CASTING_ABILITY,abilityMod,proficiencyBonus,signed,type Sheet} from "@gnobos/protocol";
 import {maxHp,resourcesOf,slotsOf} from "../../../../../packages/rules/src/progression/derive.ts";
-import {heroLines} from "../../../../../packages/rules/src/progression/display.ts";
+import {heroLines,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
 import {SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
 import "./guided.css";
@@ -17,7 +17,8 @@ export default function HeroSummary({sheet}:{sheet:Sheet}){
     <p className="pills"><span>PV pela média: <b>{maxHp(sheet)}</b></span>{casting&&<><span>CD das magias <b>{8+magic}</b></span><span>Ataque mágico <b>{signed(magic)}</b></span></>}
       {slots.map((n,i)=>n?<span key={i}>Espaços nv. {i+1}: <b>{n}</b></span>:null)}
       {resourcesOf(sheet).map(([label,value])=><span key={label}>{label}: <b>{value}</b></span>)}</p>
+    {hero?.species&&<p><strong>Origem:</strong> {originLine(sheet)}</p>}
     {heroLines(sheet).map(([label,entries])=><p key={label}><strong>{label}:</strong> {entries.join(", ")}</p>)}
-    <h3>Traços</h3>{features.map(f=><p key={f.id}><strong>{f.name}</strong> <small>nível {f.level}</small><br/>{f.summary}</p>)}
+    <h3>Traços</h3>{speciesTraits(sheet).map(([id,name,summary])=><p key={id}><strong>{name}</strong> <small>espécie</small><br/>{summary}</p>)}{features.map(f=><p key={f.id}><strong>{f.name}</strong> <small>nível {f.level}</small><br/>{f.summary}</p>)}
   </details>;
 }

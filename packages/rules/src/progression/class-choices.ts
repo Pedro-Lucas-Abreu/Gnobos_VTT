@@ -6,11 +6,10 @@ import { listOf, topSlot } from "./derive.ts";
 import { featOption, featOptions } from "./feats.ts";
 import { OPTIONS } from "./features-pt.ts";
 import { LANGUAGE_NAMES } from "./gear-pt.ts";
+import { METAMAGIC } from "./options-pt.ts";
 import { spellOptions } from "./spells.ts";
 
-/** Lists the project's data source does not include, so they cannot be offered as cards. */
-const UNLISTED = "A base do SRD usada pelo projeto não traz esta lista. Confira com o mestre e anote os nomes; pode ficar para depois.";
-const METAMAGIC = Array.from({ length: 20 }, (_, i) => i < 1 ? 0 : i < 9 ? 2 : i < 16 ? 4 : 6);
+const METAMAGIC_KNOWN = Array.from({ length: 20 }, (_, i) => i < 1 ? 0 : i < 9 ? 2 : i < 16 ? 4 : 6);
 const FORMS = Array.from({ length: 20 }, (_, i) => i < 1 ? 0 : i < 3 ? 4 : i < 7 ? 6 : 8);
 const STUDY: SkillId[] = ["arcana", "history", "investigation", "medicine", "nature", "religion"];
 const optionCard = (id: string): Option => ({ id, name: OPTIONS[id]![0], summary: OPTIONS[id]![1] });
@@ -25,12 +24,14 @@ export function classChoices(run: Run, before: number) {
     run.add("options", picked);
     return picked[0];
   };
+  /** Asked next to the skills when a character is being made. */
+  const beside = (ask: () => void) => { const step = run.step; run.step = "skills"; ask(); run.step = step; };
   const expertise = (at: number, count: number, only?: readonly SkillId[]) => {
-    if (now(at)) run.train(run.ask({ id: `expertise-${classId}-${at}`, title: "Especialização", hint: "Dobre a proficiência em perícias que você já domina.", max: count, options: run.expertiseOptions(only) }), 2);
+    if (now(at)) beside(() => run.train(run.ask({ id: `expertise-${classId}-${at}`, title: "Especialização", hint: "Dobre a proficiência em perícias que você já domina.", max: count, options: run.expertiseOptions(only) }), 2));
   };
   const languages = (at: number, count: number) => {
-    if (now(at)) run.add("languages", run.ask({ id: `languages-${classId}`, title: "Idiomas", max: count,
-      options: Object.entries(LANGUAGE_NAMES).map(([id, name]) => ({ id, name, summary: "", ...(run.has("languages", id) ? { locked: "Você já fala" } : {}) })) }));
+    if (now(at)) beside(() => run.add("languages", run.ask({ id: `languages-${classId}`, title: "Idiomas", max: count,
+      options: Object.entries(LANGUAGE_NAMES).map(([id, name]) => ({ id, name, summary: "", ...(run.has("languages", id) ? { locked: "Você já fala" } : {}) })) })));
   };
   const style = (wanted: number, extra?: string) => {
     if (level < 2 && classId !== "fighter") return;
@@ -40,17 +41,6 @@ export function classChoices(run: Run, before: number) {
     run.add("styles", picked);
     if (extra && picked.includes(extra)) run.fresh.add("bonus-cantrips");
   };
-  /** Free text, for lists the catalog lacks. */
-  const written = (list: "metamagic" | "invocations", title: string, column: readonly (number | string)[]) => {
-    const have = listOf(run.sheet, list);
-    if (before && have.length) {
-      const [out] = run.ask({ id: `${list}-out`, title: `${title}: trocar`, hint: "Opcional, a cada nível. A escolhida sai e abre uma vaga.", min: 0, max: 1, options: have.map(id => ({ id, name: id, summary: "" })) });
-      if (out) run.set(list, have.filter(id => id !== out));
-    }
-    const { max } = shortage(column, level, before, listOf(run.sheet, list).length);
-    run.add(list, run.ask({ id: list, title, hint: UNLISTED, min: 0, max, text: true }));
-  };
-
   switch (classId) {
     case "barbarian":
       if (now(3)) run.train(run.ask({ id: "primal-knowledge", title: "Conhecimento Primitivo: perícia", max: 1, options: run.skillOptions(table.skills.from) }), 1);
@@ -103,12 +93,16 @@ export function classChoices(run: Run, before: number) {
       expertise(1, 2); expertise(6, 2); languages(1, 1);
       if (now(15)) run.save(["wis", "cha"]);
       break;
-    case "sorcerer":
-      written("metamagic", "Metamagia", METAMAGIC);
+    case "sorcerer": {
+      const option = (id: string): Option => ({ id, name: METAMAGIC[id]![0], summary: METAMAGIC[id]![1] });
+      const options = () => Object.keys(METAMAGIC).map(id => ({ ...option(id), ...(run.has("metamagic", id) ? { locked: "Você já tem esta opção" } : {}) }));
+      if (before) run.swap("metamagic", "metamagic", "Trocar uma Metamagia", "Opcional, a cada nível.", option, options);
+      const { min, max } = shortage(METAMAGIC_KNOWN, level, before, listOf(run.sheet, "metamagic").length);
+      run.add("metamagic", run.ask({ id: "metamagic", title: "Metamagia", hint: "Jeitos de moldar suas magias com Pontos de Feitiçaria.", min, max, options: max ? options() : [] }));
       if (subclass === "draconic-sorcery") pickOne(6, "elemental-affinity", "Afinidade Elemental");
       break;
+    }
     case "warlock": {
-      written("invocations", "Invocações Místicas", table.resources.eldritch_invocations!);
       const arcanum = (spell: number) => spellOptions(run, s => s.level === spell && s.classes.includes("warlock"));
       if (before) run.swap("arcanum", "arcanum", "Trocar um Arcano Místico", "Opcional, por outra magia do mesmo nível.", id => ({ id, name: SPELLS.get(id)!.name, summary: `Nível ${SPELLS.get(id)!.level}` }), out => arcanum(SPELLS.get(out)!.level));
       for (const [at, spell] of [[11, 6], [13, 7], [15, 8], [17, 9]] as const) {

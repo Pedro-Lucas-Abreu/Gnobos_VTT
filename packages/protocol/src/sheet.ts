@@ -23,6 +23,10 @@ export const SKILLS = {
 export type SkillId = keyof typeof SKILLS;
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[];
 
+export const CLASS_NAMES: Record<ClassId, string> = {
+  barbarian: "Bárbaro", bard: "Bardo", cleric: "Clérigo", druid: "Druida", fighter: "Guerreiro", monk: "Monge",
+  paladin: "Paladino", ranger: "Patrulheiro", rogue: "Ladino", sorcerer: "Feiticeiro", warlock: "Bruxo", wizard: "Mago",
+};
 export const CLASS_SAVES: Record<ClassId, readonly AbilityId[]> = {
   barbarian: ["str", "con"], bard: ["dex", "cha"], cleric: ["wis", "cha"], druid: ["int", "wis"],
   fighter: ["str", "con"], monk: ["str", "dex"], paladin: ["wis", "cha"], ranger: ["str", "dex"],
@@ -122,6 +126,17 @@ export function parsePicks(value: unknown): Picks | undefined {
     if (!list.every(v => typeof v === "string" && v.length > 0 && v.length <= 60)) return;
   }
   return data as Picks;
+}
+
+export const SCORE_METHODS = ["array", "points", "manual"] as const;
+/** A new character: how the scores were made, the scores before the background's bonus, and the picks. */
+export type Creation = Readonly<{ method: (typeof SCORE_METHODS)[number]; scores: Sheet["abilities"]; picks: Picks }>;
+export function parseCreation(value: unknown): Creation | undefined {
+  const data = record(value, ["method", "scores", "picks"]), scores = record(data?.scores, ABILITY_IDS), picks = parsePicks(data?.picks);
+  const method = SCORE_METHODS.find(m => m === data?.method);
+  // The rules check each method; these are only the bounds of three dice.
+  if (!method || !scores || !picks || !ABILITY_IDS.every(a => int(scores[a], 3, 18))) return;
+  return { method, scores: scores as Sheet["abilities"], picks };
 }
 
 /** A sheet typed by the player. It never carries `hero`: that part belongs to the server. */

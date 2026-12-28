@@ -17,7 +17,7 @@ export const ITEM_NAMES: Readonly<Record<string, string>> = {
   "explorers-pack": "Kit de aventureiro", "entertainers-pack": "Kit de artista", "priests-pack": "Kit de sacerdote", "dungeoneer-pack": "Kit de explorador de masmorras",
   "burglars-pack": "Kit de assaltante", "scholars-pack": "Kit de estudioso", "holy-symbols": "Símbolo sagrado", "herbalism-kit": "Kit de herbalismo",
   arrows: "Flechas", quiver: "Aljava", "sprig-of-mistletoe": "Foco druídico (ramo de visco)", crystal: "Foco arcano (cristal)", orb: "Foco arcano (orbe)", book: "Livro",
-  robe: "Manto", spellbook: "Grimório", parchment: "Pergaminho (folhas)", crowbar: "Pé de cabra", pouch: "Bolsa", "clothes-travelers": "Roupas de viajante",
+  robe: "Manto", gp: "Peças de ouro", spellbook: "Grimório", parchment: "Pergaminho (folhas)", crowbar: "Pé de cabra", pouch: "Bolsa", "clothes-travelers": "Roupas de viajante",
   "healers-kit": "Kit de curandeiro", "any-tool": "Ferramenta ou instrumento à escolha", "any-instrument": "Instrumento musical à escolha", "any-gaming-set": "Jogo à escolha",
 };
 export const TOOL_NAMES: Readonly<Record<string, string>> = {

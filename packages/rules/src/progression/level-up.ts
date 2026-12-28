@@ -4,9 +4,11 @@ import { CATALOG, WEAPONS, type ClassTable, type WeaponRef } from "./catalog.ts"
 import { Run, shortage, type Choice, type Option } from "./choices.ts";
 import { classChoices } from "./class-choices.ts";
 import { compare, listOf, type Change } from "./derive.ts";
+import { speciesTraits } from "./display.ts";
 import { featOptions, takeFeat } from "./feats.ts";
 import { FEATURES, SUBCLASSES } from "./features-pt.ts";
 import { MASTERY_NAMES, WEAPON_NAMES } from "./gear-pt.ts";
+import { invocationChoices } from "./invocations.ts";
 import { spellChoices } from "./spells.ts";
 
 export const MAX_LEVEL = 20;
@@ -18,7 +20,7 @@ export type Plan = Readonly<{
   missing: readonly string[]; refused: readonly string[];
 }>;
 
-const usesWeapon = (training: readonly string[], w: WeaponRef) => training.includes(w.martial ? "martial-weapons" : "simple-weapons") || training.includes(`${w.id}s`);
+export const usesWeapon = (training: readonly string[], w: WeaponRef) => training.includes(w.martial ? "martial-weapons" : "simple-weapons") || training.includes(`${w.id}s`);
 export function masteryOptions(run: Run, table: ClassTable): Option[] {
   const melee = run.sheet.classId === "barbarian";
   return [...WEAPONS.values()].filter(w => usesWeapon(table.training, w) && !(melee && w.ranged)).map(w => ({
@@ -47,6 +49,7 @@ export function advance(run: Run, from: number) {
     if (feat) takeFeat(run, feat, `feat-${feat}`);
   }
   spellChoices(run, from);
+  if (classId === "warlock") { run.step = "class"; invocationChoices(run, from); }
 }
 
 /** Names of everything a class gives at a level. */
@@ -73,7 +76,7 @@ export function planLevelUp(sheet: Sheet, picks: Picks): Plan {
   const level = sheet.level + 1, run = new Run({ ...sheet, level }, picks);
   advance(run, sheet.level);
   return {
-    sheet: run.sheet, level, gains: gainsAt(sheet.classId as ClassId, level, run.sheet.hero!.subclass), choices: run.choices, changes: compare(sheet, run.sheet),
+    sheet: run.sheet, level, gains: [...gainsAt(sheet.classId as ClassId, level, run.sheet.hero!.subclass), ...speciesTraits(run.sheet, level).map(([id, name, summary]) => ({ id, name, summary, choice: false }))], choices: run.choices, changes: compare(sheet, run.sheet),
     missing: run.missing, refused: [...run.refused, ...run.strays().map(() => "Há uma escolha que não pertence a este nível.")],
   };
 }

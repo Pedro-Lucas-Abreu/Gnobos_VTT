@@ -36,3 +36,8 @@ Amostra offline: seis resumos escolhidos, não substitui o SRD; traduções dos 
 - Bardo: a lista estruturada do equipamento A omite o instrumento musical que o texto traz.
 
 `progression/features-pt.ts` e `progression/gear-pt.ts` são nomes e resumos em português escritos para este projeto a partir do SRD 5.2.1; não são tradução oficial.
+
+O texto do SRD 5.2.1 foi consultado diretamente em duas transcrições públicas em Markdown (`springbov/dndsrd5.2_markdown` @ 6a3547c e `downfallx/dnd-5e-srd-markdown` @ 1b4b99d) para o que a base 5e-bits não traz ou traz diferente. Nada foi copiado delas além de números, nomes de regras e pré-requisitos:
+- Conjunto padrão e sugestão por classe, custo da compra de pontos, bônus do antecedente (+2/+1 ou +1 em três) e idiomas iniciais.
+- Listas de Metamagia e de Invocações Místicas, com nível e pré-requisito.
+- Humano Médio ou Pequeno; lista de Mago no talento do Sábio; Voo Dracônico e Forma Grande no nível 5; ladino sem espada longa.

@@ -4,7 +4,7 @@ import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, type SpellEffect, type TableCommand,
-  CHECK_KINDS, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
+  CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
 import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
@@ -13,6 +13,7 @@ import type { PoiScene, PoiState, TrustedActor } from "@gnobos/world/interaction
 import type { Grid } from "@gnobos/world/terrain";
 import { RollLedger, canView, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
 import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/progression/derive.ts";
+import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
 import { mayExecute } from "./access.ts";
 import { validatePublishedPng } from "./png.ts";
@@ -31,7 +32,7 @@ type Host = {
   combat: {
     fighting: () => boolean;
     known: (memberId: string) => boolean;
-    follow: (memberId: string, build: Build | undefined, next: (stats: StatBlock) => StatBlock) => void;
+    follow: (memberId: string, build: Build | undefined, next: (stats: StatBlock) => StatBlock, fresh?: boolean) => void;
   };
 };
 type NamedRoll = RollRecord & { actorName: string; label?: string };
@@ -87,6 +88,16 @@ export class TableFeatures {
       this.storeSheet(client, hero && this.sheets.get(memberId)!.classId === sheet.classId ? { ...sheet, hero } : sheet);
       this.notice(client, true, "Ficha salva.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
+    this.on(SHEET_CREATE, 700, (client, _actor, command) => {
+      if (this.host.combat.fighting()) return this.notice(client, false, "Termine o combate antes de criar um personagem.");
+      const result = applyCreation(command.creation);
+      if ("error" in result) return this.notice(client, false, result.error);
+      const { sheet } = result;
+      this.storeSheet(client, sheet);
+      // A new character starts whole, whatever the previous one had been through.
+      if (client.sessionId !== this.host.hostId()) this.host.combat.follow(this.host.memberOf(client.sessionId), buildOf(sheet), () => combatStats(sheet, attackRange(sheet)), true);
+      this.notice(client, true, "Personagem criado!");
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(SHEET_LEVELUP, 700, (client, _actor, command) => {
       const memberId = this.host.memberOf(client.sessionId), before = this.sheets.get(memberId);
       if (!before) return this.notice(client, false, "Salve a ficha antes de subir de nível.");
@@ -98,7 +109,7 @@ export class TableFeatures {
       const after = result.sheet;
       this.storeSheet(client, after);
       if (client.sessionId !== this.host.hostId()) this.host.combat.follow(memberId, buildOf(after), stats =>
-        this.host.combat.known(memberId) ? advanceStats(stats, before, after) : combatStats(after, 1));
+        this.host.combat.known(memberId) ? advanceStats(stats, before, after) : combatStats(after, attackRange(after)));
       this.notice(client, true, `Nível ${after.level} alcançado!`);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     // Rolls answer on the dice channel, so they share the history and its visibility rules.

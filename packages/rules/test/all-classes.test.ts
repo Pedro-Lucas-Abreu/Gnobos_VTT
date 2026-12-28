@@ -10,7 +10,6 @@ import {applyLevelUp,planLevelUp} from "../src/progression/level-up.ts";
 /** Fills a choice up to its limit with whatever is unlocked, honouring earlier preferences. */
 function fill(choice:Choice,wish:Picks):string[]{
   if(wish[choice.id])return [...wish[choice.id]!];
-  if(choice.text)return Array.from({length:choice.max},(_,i)=>`Opção ${choice.picked.length+i}`);
   const out:string[]=[];
   for(const o of choice.options)for(let i=0;i<(o.times??1)&&!o.locked&&out.length<choice.max;i++)out.push(o.id);
   return out;
@@ -57,6 +56,7 @@ for(const classId of CLASS_IDS)test(`${classId} goes from 1 to 20 with the total
   if(classId==="warlock")assert.deepEqual(listOf(sheet,"arcanum").map(id=>SPELLS.get(id)!.level).sort(),[6,7,8,9]);
   if(classId==="monk")assert.equal(sheet.saves.length,6);
   if(classId==="sorcerer")assert.equal(listOf(sheet,"metamagic").length,6);
+  if(classId==="warlock")assert.equal(listOf(sheet,"invocations").length,10);
   if(classId==="barbarian")assert.ok(sheet.abilities.str>=18&&sheet.abilities.con>=18);
 });
 
