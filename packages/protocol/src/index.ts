@@ -34,6 +34,7 @@ export * from "./sheet.ts";
 export * from "./marks.ts";
 export * from "./chat.ts";
 export * from "./notes.ts";
+export * from "./handout.ts";
 export * from "./inventory.ts";
 
 export type TableCommand =
@@ -49,6 +50,9 @@ export type TableCommand =
   | { type: "dice:get" }
   | { type: "sheet:get" }
   | { type: "chat:get" }
+  | { type: "poi:extra"; extra: unknown }
+  | { type: "poi:image"; poiId: string }
+  | { type: "poi:show"; poiId: string }
   | { type: "note:get" }
   | { type: "note:save"; note: unknown }
   | { type: "note:delete"; id: string }
@@ -153,6 +157,11 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
   if (type === "inv:save") return { type, inventory: payload };
   if (type === "inv:give") return { type, gift: payload };
   if (type === "note:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "poi:extra") return { type, extra: payload };
+  if (type === "poi:image" || type === "poi:show") {
+    const d = payload as { poiId?: unknown } | null;
+    return d && typeof d.poiId === "string" && d.poiId.length <= 64 ? { type, poiId: d.poiId } : undefined;
+  }
   if (type === "note:save") return { type, note: payload };
   if (type === "note:delete") {
     const d = exact(payload, ["id"]);

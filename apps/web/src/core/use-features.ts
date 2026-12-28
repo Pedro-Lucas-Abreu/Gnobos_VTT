@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -13,11 +13,15 @@ export type LoadedSprite={sprite:SpriteAppearance;image:HTMLImageElement};
 export type ActiveImpact=CombatImpact&{key:number;at:number};
 export type ActiveMark=ShownMark&{at:number};
 export type TableRoll=RollRecord&{actorName:string;label?:string};
-const NO_POI:PublicView={revision:0,points:[],items:[]};
+type Pois=PublicView&{cards:Readonly<Record<string,Discovery>>};
+const NO_POI:Pois={revision:0,points:[],items:[],cards:{}};
 
 export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
-  const [pois,setPois]=useState<PublicView>(NO_POI);
-  const [gmPoi,setGmPoi]=useState<{scene:PoiScene;state:PoiState}|null>(null);
+  const [pois,setPois]=useState<Pois>(NO_POI);
+  const [gmPoi,setGmPoi]=useState<{scene:PoiScene;state:PoiState;extras:Readonly<Record<string,ExtraInfo>>}|null>(null);
+  // The point card on screen: opened by a tap, or pushed by the server when something is found.
+  const [card,setCard]=useState<{id:string;found?:Found}>();
+  const [images,setImages]=useState<Readonly<Record<string,string>>>({});
   const [notice,setNotice]=useState<Notice|null>(null);
   const [effects,setEffects]=useState<ActiveEffect[]>([]);
   const sprites=useRef(new Map<string,LoadedSprite>());
@@ -32,7 +36,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [notes,setNotes]=useState<Note[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
@@ -44,8 +48,10 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(NOTE_VIEW,(next:Note[])=>setNotes(next)),
       room.onMessage(SHEET_PARTY,(next:PartySheet[])=>setParty(next)),
       room.onMessage(SHEET_VIEW,(next:Sheet|null)=>setSheet(next)),
-      room.onMessage(POI_VIEW,(next:PublicView)=>setPois(next)),
-      room.onMessage(POI_GM,(next:{scene:PoiScene;state:PoiState})=>setGmPoi(next)),
+      room.onMessage(POI_VIEW,(next:Pois)=>setPois(next)),
+      room.onMessage(POI_FOUND,(found:Found)=>setCard({id:found.poiId,found})),
+      room.onMessage(POI_IMAGE_DATA,(data:{poiId:string;image:string})=>setImages(all=>({...all,[data.poiId]:data.image}))),
+      room.onMessage(POI_GM,(next:NonNullable<typeof gmPoi>)=>setGmPoi(next)),
       room.onMessage(NOTICE,(next:Notice)=>setNotice(next)),
       room.onMessage(SPELL_EFFECT,(next:SpellEffect)=>setEffects(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
       room.onMessage(SPRITE_DATA,(data:{id:string;sprite:unknown})=>{
@@ -70,6 +76,10 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
     return ()=>clearInterval(timer);
   },[room,online,wanted]);
   const send=(type:string,payload:unknown)=>{if(room&&online){setNotice(null);room.send(type,payload);}};
+  // Asked again each time a card opens, so a replaced photo is not shown stale.
+  const fetchImage=(id:string)=>{if(room&&online)room.send(POI_IMAGE,{poiId:id});};
+  function openCard(id:string){setCard({id});fetchImage(id);}
+  const closeCard=()=>setCard(undefined);
   /** The server rolls; this only waits for its answer. A hidden result comes back without a record. */
   function roll(request:RollRequest):Promise<{id:string;record?:TableRoll}>{
     const {id,expression,advantage,purpose,visibility}=request;
@@ -96,5 +106,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
+  return {fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
 }

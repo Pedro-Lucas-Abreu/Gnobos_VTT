@@ -176,3 +176,8 @@ Próximo passo: ensaio real com amigos; depois a rolagem já aparece sobre o map
 `sheet:party` vai somente ao anfitrião (`features.ts`, `sendParty`); o e2e da ficha confere que o jogador não o recebe. Só lista jogadores conectados.
 Também: a lousa antiga é retirada na hora ao remontar (antes apareciam dois canvas por um quadro em `fog.spec`).
 Verificado: typecheck, 129 unitários, build, 15 e2e.
+
+## 2026-12-28
+
+Entregues depois das fichas do grupo: sons e números de dano, visão de inimigos pelo mestre, régua/áreas/ping, chat, inventário, condições do SRD 5.2, diário e pontos de interesse com foto e tesouro (ver `docs/agents/changes/19-*.md`).
+Próximo passo: testar `iniciar-mesa.bat` no Windows (depende do usuário, cerca de 9 de janeiro).

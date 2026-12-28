@@ -2,13 +2,14 @@ import {useState} from "react";
 import {POI_OVERRIDE,POI_SAVE} from "@gnobos/protocol";
 import type {Poi,PoiScene} from "@gnobos/world/interactions/model";
 import {validatePoiScene} from "@gnobos/world/interactions/validate";
+import {PoiExtras} from "./poi-extras.tsx";
 import {PoiEditor} from "../features/interactions/PoiPreview.tsx";
 import type {TableSession} from "./session.ts";
 
 /** Host-only screen. The server rejects these commands from anyone else. */
-export function PoiManager({session,onClose}:{session:TableSession;onClose:()=>void}){
+export function PoiManager({session,onClose,initial=""}:{session:TableSession;onClose:()=>void;initial?:string}){
   const {features,me}=session,data=features.gmPoi;
-  const [selected,setSelected]=useState(""),[error,setError]=useState("");
+  const [selected,setSelected]=useState(initial),[error,setError]=useState("");
   const grid=session.published.scene.grid;
   const points=data?.scene.points??[];
   const point=points.find(p=>p.id===selected)??points[0];
@@ -41,9 +42,9 @@ export function PoiManager({session,onClose}:{session:TableSession;onClose:()=>v
         {!points.length&&<p>Nenhum ponto nesta cena.</p>}
         {point&&<button onClick={()=>{setSelected("");save(points.filter(p=>p.id!==point.id).map(p=>({...p,actions:p.actions.filter(a=>!("poiId" in a)||a.poiId!==point.id)})));}}>Apagar ponto</button>}
       </aside>
-      {point&&data&&<PoiEditor key={JSON.stringify(point)} point={point} points={points} maxX={grid.width-1} maxY={grid.height-1} saveLabel="Salvar ponto"
+      {point&&data&&<div className="poi-column"><PoiExtras key={point.id+JSON.stringify(data.extras[point.id])} session={session} poiId={point.id}/><PoiEditor key={JSON.stringify(point)} point={point} points={points} maxX={grid.width-1} maxY={grid.height-1} saveLabel="Salvar ponto"
         onSave={next=>save(points.map(p=>p.id===next.id?next:p))}
-        onOverride={(poiId,operation)=>features.send(POI_OVERRIDE,{poiId,operation,expectedRevision:data.state.revision})}/>}
+        onOverride={(poiId,operation)=>features.send(POI_OVERRIDE,{poiId,operation,expectedRevision:data.state.revision})}/></div>}
     </div></div>
   </main>;
 }

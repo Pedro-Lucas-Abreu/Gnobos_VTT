@@ -37,6 +37,7 @@ test("imported sprite, saved look, spell and point of interest work between two 
     await gm.getByRole("button",{name:"Voltar à mesa"}).click();
     await p.getByRole("button",{name:/Placa do bosque/}).click();
     await expect(p.getByText("Siga ao norte.")).toBeVisible();
+    await p.getByRole("button",{name:"Fechar"}).click();
 
     // Spell from the grimoire, seen by the other browser.
     await p.getByRole("button",{name:"Grimório"}).click();

@@ -3,7 +3,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, parseExtra, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_GET, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -39,7 +39,10 @@ export type FeatureSnapshot = {
   chat?: StoredChat[];
   notes?: StoredNote[];
   inventories?: [string, Inventory][];
+  poiExtras?: [string, Extra][];
+  poiSeen?: [string, [string, string[]][]][];
 };
+type Extra = { items: Loot[]; gold: number; taken: boolean; image?: string };
 type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
 
 const emptyScene = (): PoiScene => ({ schemaVersion: 1, id: "mesa", points: [] });
@@ -55,6 +58,9 @@ export class TableFeatures {
   private notes: StoredNote[] = [];
   private bags = new Map<string, Inventory>();
   private labels = new Map<string, string>();
+  private extras = new Map<string, Extra>();
+  /** member -> point -> messages they got there. Only these points may show them a photo. */
+  private seen = new Map<string, Map<string, string[]>>();
   private ledger = new RollLedger();
   // Kept per roll, so history still reads well after the roller leaves.
   private rollers = new Map<string, string>();
@@ -234,6 +240,10 @@ export class TableFeatures {
           return visibilityChanged ? { ...old, revealed: runtime.revealed } : old;
         });
         this.scene = next;
+        // What belonged to a deleted point must not reappear on a new one with the same id.
+        const alive = new Set(next.points.map(p => p.id));
+        for (const id of this.extras.keys()) if (!alive.has(id)) this.extras.delete(id);
+        for (const found of this.seen.values()) for (const id of found.keys()) if (!alive.has(id)) found.delete(id);
         this.poi = { ...this.poi, revision: this.poi.revision + 1, points };
         this.publishPoi();
         this.host.changed();
@@ -247,16 +257,57 @@ export class TableFeatures {
       // Ids are easy to guess, so a point the party has not found cannot be used.
       if (target && client.sessionId !== this.host.hostId() && !this.host.explored(target.position)) return this.notice(client, false, "Nada acontece.");
       if (this.host.state().paused) return this.notice(client, false, "A mesa está pausada.");
+      const member = this.host.memberOf(client.sessionId), extra = this.extras.get(command.poiId);
+      const loot = extra && !extra.taken ? extra.items : [], gold = extra && !extra.taken ? extra.gold : 0;
       const result = interact(this.scene, this.poi, this.trusted(client.sessionId, actor), command);
       if (!result.ok) {
         this.sendPoi(client);
         return this.notice(client, false, result.reason === "stale" ? "Algo mudou. Tente de novo." : "Nada acontece.");
       }
+      let bag = this.bags.get(member) ?? emptyInventory();
+      if (bag.items.length + loot.length > MAX_ITEMS) return this.notice(client, false, "Sua mochila está cheia.");
+      for (const item of loot) bag = receive(bag, { to: "", name: item.name, qty: item.qty, coin: "gp", amount: 0 })!;
+      if (gold) bag = receive(bag, { to: "", name: "", qty: 1, coin: "gp", amount: gold })!;
       this.poi = result.state;
+      if (loot.length || gold) { extra!.taken = true; this.bags.set(member, bag); this.sendBag(client); this.sendBags(); }
+      const messages = [...result.messages];
+      this.learn(member, command.poiId, messages);
       this.publishPoi();
       this.host.changed();
+      client.send(POI_FOUND, this.found(command.poiId, messages, loot, gold));
       this.notice(client, true, result.messages.join(" ") || "Feito.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
+    this.on(POI_EXTRA, 200, (client, _actor, command) => {
+      const draft = parseExtra(command.extra);
+      if (!draft || !this.scene.points.some(p => p.id === draft.poiId)) return this.notice(client, false, "Não foi possível guardar. Confira os itens e a foto.");
+      const old = this.extras.get(draft.poiId);
+      const image = draft.image === "" ? old?.image : draft.image ?? undefined;
+      if (image && !old?.image && [...this.extras.values()].filter(e => e.image).length >= MAX_IMAGES) return this.notice(client, false, `A mesa guarda no máximo ${MAX_IMAGES} fotos.`);
+      // New treasure can be picked up again; changing only the photo does not refill the chest.
+      const same = !!old && old.gold === draft.gold && JSON.stringify(old.items) === JSON.stringify(draft.items);
+      this.extras.set(draft.poiId, { items: [...draft.items], gold: draft.gold, taken: same && old.taken, ...(image ? { image } : {}) });
+      this.host.changed();
+      this.publishPoi();
+      this.notice(client, true, "Guardado.");
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
+    this.on(POI_IMAGE, 100, (client, _actor, command) => {
+      const image = this.extras.get(command.poiId)?.image;
+      const allowed = client.sessionId === this.host.hostId() || this.seen.get(this.host.memberOf(client.sessionId))?.has(command.poiId);
+      if (image && allowed) client.send(POI_IMAGE_DATA, { poiId: command.poiId, image });
+    }, { key: command => command.poiId.slice(0, 64) });
+    // The master hands a card to everyone at the table, without putting the point on their map.
+    this.on(POI_SHOW, 500, (client, _actor, command) => {
+      if (!this.scene.points.some(p => p.id === command.poiId)) return;
+      for (const other of this.room.clients) {
+        if (other === client || !this.host.state().players.get(other.sessionId)) continue;
+        const member = this.host.memberOf(other.sessionId), messages = this.seen.get(member)?.get(command.poiId) ?? [];
+        this.learn(member, command.poiId, messages);
+        other.send(POI_FOUND, this.found(command.poiId, messages, [], 0));
+      }
+      this.publishPoi();
+      this.host.changed();
+      this.notice(client, true, "Mostrado aos jogadores.");
+    });
     this.on(POI_OVERRIDE, 200, (client, actor, command) => {
       const result = overridePoi(this.scene, this.poi, this.trusted(client.sessionId, actor), command.poiId, command.operation, command.expectedRevision);
       if (!result.ok) { this.sendPoi(client); return this.notice(client, false, "Operação indisponível."); }
@@ -284,6 +335,15 @@ export class TableFeatures {
       const actor = this.host.state().players.get(client.sessionId);
       return client !== gm && actor ? [{ id: client.sessionId, name: actor.name, inventory: this.bags.get(this.host.memberOf(client.sessionId)) ?? emptyInventory() }] : [];
     }));
+  }
+  private learn(member: string, poiId: string, messages: string[]) {
+    const found = this.seen.get(member) ?? new Map<string, string[]>();
+    found.set(poiId, messages);
+    this.seen.set(member, found);
+  }
+  private found(poiId: string, messages: readonly string[], items: readonly Loot[], gold: number): Found {
+    const point = this.scene.points.find(p => p.id === poiId)!, image = this.extras.get(poiId)?.image;
+    return { poiId, title: point.label, text: point.publicText, messages, items, gold, ...(image ? { image } : {}) };
   }
   private sendNotes(client: Client) {
     const viewer = this.host.memberOf(client.sessionId), gm = client.sessionId === this.host.hostId();
@@ -316,6 +376,7 @@ export class TableFeatures {
       this.forgetSprite(sessionId);
       this.sheets.delete(this.host.memberOf(sessionId));
       this.bags.delete(this.host.memberOf(sessionId));
+      this.seen.delete(this.host.memberOf(sessionId));
       this.returnItems(this.host.memberOf(sessionId));
     }
     for (const key of this.last.keys()) if (key.startsWith(sessionId + " ")) this.last.delete(key);
@@ -324,6 +385,7 @@ export class TableFeatures {
     this.sprites.delete(memberId);
     this.sheets.delete(memberId);
     this.bags.delete(memberId);
+    this.seen.delete(memberId);
     this.returnItems(memberId);
   }
   snapshot(members: ReadonlySet<string>): FeatureSnapshot {
@@ -334,6 +396,8 @@ export class TableFeatures {
       chat: this.chat,
       notes: this.notes,
       inventories: [...this.bags].filter(([id]) => members.has(id)),
+      poiExtras: [...this.extras],
+      poiSeen: [...this.seen].filter(([id]) => members.has(id)).map(([id, found]) => [id, [...found]]),
       scene: this.scene, poi: this.poi, rolls: [...rolls, ...this.past].slice(0, 100),
     };
   }
@@ -346,6 +410,8 @@ export class TableFeatures {
     this.notes = saved.notes ?? [];
     this.bags = new Map(saved.inventories ?? []);
     this.sheets = new Map(saved.sheets ?? []);
+    this.extras = new Map(saved.poiExtras ?? []);
+    this.seen = new Map((saved.poiSeen ?? []).map(([id, found]) => [id, new Map(found)]));
   }
   /** A guest cannot come back to the same inventory, so
    *  their items go back to the points that granted them. */
@@ -363,6 +429,8 @@ export class TableFeatures {
   /** A new map makes old positions meaningless. */
   resetScene() {
     this.scene = emptyScene();
+    this.extras.clear();
+    this.seen.clear();
     this.poi = { ...initialPoiState(this.scene), revision: this.poi.revision + 1 };
     this.publishPoi();
   }
@@ -398,10 +466,20 @@ export class TableFeatures {
   private notice(client: Client, ok: boolean, text: string) { client.send(NOTICE, { ok, text }); }
   /** Each client gets only its own projection; the full scene goes to the host alone. */
   private sendPoi(client: Client) {
-    const view = projectPoi(this.scene, this.poi, this.host.memberOf(client.sessionId));
+    const member = this.host.memberOf(client.sessionId);
+    const view = projectPoi(this.scene, this.poi, member);
     const gm = client.sessionId === this.host.hostId();
-    client.send(POI_VIEW, gm ? view : { ...view, points: view.points.filter(p => this.host.explored(p.position)) });
-    if (client.sessionId === this.host.hostId()) client.send(POI_GM, { scene: this.scene, state: this.poi });
+    const points = gm ? view.points : view.points.filter(p => this.host.explored(p.position));
+    const cards: Record<string, Discovery> = {};
+    for (const point of points) {
+      const messages = this.seen.get(member)?.get(point.id);
+      const hasImage = !!this.extras.get(point.id)?.image;
+      if (messages || gm) cards[point.id] = { messages: messages ?? [], hasImage };
+    }
+    client.send(POI_VIEW, { ...view, points, cards });
+    if (!gm) return;
+    const extras: Record<string, ExtraInfo> = Object.fromEntries([...this.extras].map(([id, e]) => [id, { items: e.items, gold: e.gold, taken: e.taken, hasImage: !!e.image }]));
+    client.send(POI_GM, { scene: this.scene, state: this.poi, extras });
   }
   publishPoi() { for (const client of this.room.clients) this.sendPoi(client); }
 }

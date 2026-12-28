@@ -5,7 +5,7 @@ import {Lobby} from "./core/lobby.tsx";
 import {TableShell} from "./core/table-shell.tsx";
 import {CharacterEditor} from "./features/characters/CharacterEditor.tsx";
 import {DEFAULT_APPEARANCE,type Appearance} from "@gnobos/world/characters/appearance";
-import {SPELL_CAST,DOOR_TOGGLE,FOG_PAINT} from "@gnobos/protocol";
+import {POI_SAVE,SPELL_CAST,DOOR_TOGGLE,FOG_PAINT} from "@gnobos/protocol";
 import {Compendium} from "./features/rules/Compendium.tsx";
 import {CLASSES,type SpellClass} from "../../../packages/rules/src/spells.ts";
 import {SpellCatalog} from "./features/rules/SpellCatalog.tsx";
@@ -68,6 +68,21 @@ function LiveTable({session}:{session:TableSession}){
   }
   const [tool,setTool]=useState<MasterTool|null>(null);
   const [placing,setPlacing]=useState<FoeTool|null>(null);
+  const [placingPoint,setPlacingPoint]=useState(false),[pointId,setPointId]=useState("");
+  /** Creates a hidden point where the master tapped, or opens the one already there. */
+  function placePointAt(cell:{x:number;y:number}){
+    const data=session.features.gmPoi,grid=session.published.scene.grid;
+    if(!data||cell.x<0||cell.y<0||cell.x>=grid.width||cell.y>=grid.height)return;
+    const points=data.scene.points;
+    let point=points.find(p=>p.position.x===cell.x&&p.position.y===cell.y);
+    if(!point){
+      if(points.length>=128)return;
+      let n=points.length+1;while(points.some(p=>p.id===`ponto-${n}`))n++;
+      point={id:`ponto-${n}`,kind:"sign",position:cell,range:1,visibility:"hidden",label:"Novo ponto",publicText:"",gmNotes:"",actions:[],once:false};
+      session.features.send(POI_SAVE,{...data.scene,points:[...points,point]});
+    }
+    setPointId(point.id);setPlacingPoint(false);setScreen("points");
+  }
   function placeAt(cell:{x:number;y:number}){
     if(!placing||cell.x<0||cell.y<0)return;
     session.fight(placing.kind==="add"?{op:"npc:add",name:placing.name,stats:placing.stats,...cell}:{op:"npc:move",id:placing.id,...cell});
@@ -103,8 +118,8 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
-  </main>:<TableShell onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {casting.aliases[0]??casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
-    slots={{master:<><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>setScreen("points")}>Editar pontos de interesse</button>{tools}</>,player:tools}}/>;
+  </main>:<TableShell onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {casting.aliases[0]??casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+    slots={{master:<><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}>Colocar ponto no mapa</button>{tools}</>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Fica visível para todos da mesa e salvo neste navegador.</span>
@@ -129,7 +144,7 @@ function LiveTable({session}:{session:TableSession}){
   if(screen==="inventory")return <InventoryScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="journal")return <JournalScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="dice")return <DiceScreen session={session} onClose={()=>setScreen("table")}/>;
-  if(screen==="points"&&session.gm)return <PoiManager session={session} onClose={()=>setScreen("table")}/>;
+  if(screen==="points"&&session.gm)return <PoiManager initial={pointId} session={session} onClose={()=>setScreen("table")}/>;
   return view;
 }
 function App(){
