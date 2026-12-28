@@ -42,3 +42,4 @@
 .roll-options output{display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 14px;border:1px solid var(--line);border-radius:6px}.roll-options output strong{font-size:32px;color:var(--gold);margin-left:auto}
 .roll-feed{list-style:none;padding:0;margin:0}.roll-feed li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .roll-toast{position:absolute;top:54px;right:10px;z-index:3;display:flex;gap:12px;align-items:center;max-width:90%;padding:8px 14px;background:#293b2f;border:1px solid var(--gold);border-radius:6px;pointer-events:none}.roll-toast[hidden]{display:none}.roll-toast b{font-size:24px;color:var(--gold)}
+.sheet details{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin-bottom:8px}.sheet summary{cursor:pointer}.sheet summary small{display:block;color:var(--muted);margin-top:4px}

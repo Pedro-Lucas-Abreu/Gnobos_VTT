@@ -4,7 +4,7 @@ import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, type SpellEffect, type TableCommand,
-  CHECK_KINDS, SHEET_GET, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
+  CHECK_KINDS, SHEET_GET, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type CheckKind, type Sheet,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
 import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
@@ -77,6 +77,7 @@ export class TableFeatures {
       this.sheets.set(this.host.memberOf(client.sessionId), sheet);
       this.host.changed();
       this.sendSheet(client);
+      this.sendParty();
       this.notice(client, true, "Ficha salva.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
     // Rolls answer on the dice channel, so they share the history and its visibility rules.
@@ -187,7 +188,19 @@ export class TableFeatures {
     for (const other of this.room.clients) this.sendDice(other);
     this.host.changed();
   }
-  private sendSheet(client: Client) { client.send(SHEET_VIEW, this.sheets.get(this.host.memberOf(client.sessionId)) ?? null); }
+  private sendSheet(client: Client) {
+    client.send(SHEET_VIEW, this.sheets.get(this.host.memberOf(client.sessionId)) ?? null);
+    if (client.sessionId === this.host.hostId()) this.sendParty();
+  }
+  /** Other people's sheets leave the server only towards the host. */
+  private sendParty() {
+    const gm = this.room.clients.find(c => c.sessionId === this.host.hostId());
+    if (!gm) return;
+    gm.send(SHEET_PARTY, this.room.clients.flatMap(client => {
+      const id = this.host.memberOf(client.sessionId), sheet = this.sheets.get(id), actor = this.host.state().players.get(client.sessionId);
+      return client !== gm && sheet && actor ? [{ id, name: actor.name, sheet }] : [];
+    }));
+  }
 
   forgetSprite(sessionId: string) { this.sprites.delete(this.host.memberOf(sessionId)); }
   /** A remembered member keeps sprite and items for next time; a guest does not. */

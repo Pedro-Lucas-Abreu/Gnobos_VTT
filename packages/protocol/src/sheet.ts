@@ -3,6 +3,9 @@
 import { CLASS_IDS, proficiencyBonus, type ClassId } from "./combat.ts";
 
 export const SHEET_GET = "sheet:get", SHEET_SAVE = "sheet:save", SHEET_ROLL = "sheet:roll", SHEET_VIEW = "sheet:view";
+/** Sent to the GM only. */
+export const SHEET_PARTY = "sheet:party";
+export type PartySheet = Readonly<{ id: string; name: string; sheet: Sheet }>;
 export const ABILITY_IDS = ["str", "dex", "con", "int", "wis", "cha"] as const;
 export type AbilityId = (typeof ABILITY_IDS)[number];
 export const ABILITY_NAMES: Record<AbilityId, string> = { str: "Força", dex: "Destreza", con: "Constituição", int: "Inteligência", wis: "Sabedoria", cha: "Carisma" };

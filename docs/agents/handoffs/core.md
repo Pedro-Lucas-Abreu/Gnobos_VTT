@@ -170,3 +170,9 @@
 Regras em `packages/protocol/src/sheet.ts`; armazenamento e rolagem em `apps/server/src/features.ts`; tela em `apps/web/src/core/sheet-screen.tsx`.
 Verificado: typecheck, 129 testes unitários, build, 14 e2e existentes e `tests/dnd-sheet.spec.ts`. Sem revisão independente.
 Próximo passo: ensaio real com amigos; depois a rolagem já aparece sobre o mapa (roll-toast.tsx).
+
+## Fichas do grupo para o mestre
+
+`sheet:party` vai somente ao anfitrião (`features.ts`, `sendParty`); o e2e da ficha confere que o jogador não o recebe. Só lista jogadores conectados.
+Também: a lousa antiga é retirada na hora ao remontar (antes apareciam dois canvas por um quadro em `fog.spec`).
+Verificado: typecheck, 129 unitários, build, 15 e2e.

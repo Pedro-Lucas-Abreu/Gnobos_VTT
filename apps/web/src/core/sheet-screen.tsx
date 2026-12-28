@@ -1,7 +1,7 @@
-import {useState} from "react";
-import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_SAVE,SKILL_IDS,SKILLS,
+import {useEffect,useState} from "react";
+import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_GET,SHEET_SAVE,SKILL_IDS,SKILLS,
   abilityMod,attackMod,emptySheet,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
-  type Check,type ClassId,type Sheet,type SheetAttack} from "@gnobos/protocol";
+  type Check,type ClassId,type PartySheet,type Sheet,type SheetAttack} from "@gnobos/protocol";
 import type {Advantage} from "../../../../packages/rules/src/dice/roller.ts";
 import {CLASS_NAMES} from "./character-sheet.tsx";
 import type {TableSession} from "./session.ts";
@@ -10,11 +10,13 @@ import type {TableRoll} from "./use-features.ts";
 const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",disadvantage:"Desvantagem"};
 
 export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
-  const {sheet,notice,rolls}=session.features;
+  const {sheet,notice,rolls,party}=session.features;
   const [draft,setDraft]=useState<Sheet|null>(null);
   const [advantage,setAdvantage]=useState<Advantage>("normal"),[secret,setSecret]=useState(false);
   const [last,setLast]=useState<TableRoll|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
-  const editing=draft??(sheet===null?emptySheet():null);
+  // The GM opens this screen to look at the group, so no empty form is pushed on them.
+  const editing=draft??(sheet===null&&!session.gm?emptySheet():null);
+  useEffect(()=>{if(session.gm)session.features.send(SHEET_GET,null);},[session.gm]);
 
   async function roll(check:Check){
     if(busy)return;
@@ -38,12 +40,13 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
   return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à mesa</button>
       <span>Toque num teste para rolar. O servidor calcula com a ficha salva.</span>
-      {sheet&&!editing&&<button className="subtle" onClick={()=>{setDraft(sheet);setError("");}}>Editar ficha</button>}
+      {sheet!==undefined&&!editing&&<button className="subtle" onClick={()=>{setDraft(sheet??emptySheet());setError("");}}>{sheet?"Editar ficha":"Criar minha ficha"}</button>}
       {editing&&<><button className="primary" disabled={!session.online} onClick={save}>Salvar ficha</button>
-        {sheet&&<button className="subtle" onClick={()=>{setDraft(null);setError("");}}>Cancelar</button>}</>}
+        {(sheet||session.gm)&&<button className="subtle" onClick={()=>{setDraft(null);setError("");}}>Cancelar</button>}</>}
       {error&&<span role="alert">{error}</span>}
       {!error&&notice&&!notice.ok&&<span role="alert">{notice.text}</span>}
     </div>
+    {session.gm&&!editing&&<Party party={party}/>}
     {sheet===undefined?<p className="sheet">Carregando ficha…</p>:editing?<SheetForm value={editing} onChange={setDraft}/>:sheet&&<div className="sheet">
       <div className="roll-options">
         <div role="group" aria-label="Vantagem">{(Object.keys(ADVANTAGE) as Advantage[]).map(a=><button key={a} aria-pressed={a===advantage} onClick={()=>setAdvantage(a)}>{ADVANTAGE[a]}</button>)}</div>
@@ -65,6 +68,20 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
       <p className="muted"><small>● proficiente · ◆ especialização. Condições e bônus de itens não entram sozinhos.</small></p>
     </div>}
   </main>;
+}
+
+function Party({party}:{party:readonly PartySheet[]}){
+  const list=(entries:[string,number][])=>entries.map(([name,value])=>`${name} ${signed(value)}`).join(" · ");
+  return <section className="sheet"><h2>Fichas do grupo</h2>
+    {!party.length&&<p className="muted">Nenhum jogador conectado salvou a ficha ainda.</p>}
+    {party.map(({id,name,sheet})=><details key={id}><summary><strong>{name}</strong> · {sheet.classId?`${CLASS_NAMES[sheet.classId]} ${sheet.level}`:`Nível ${sheet.level}`}
+      <small>Passivas: Percepção {10+skillMod(sheet,"perception")} · Intuição {10+skillMod(sheet,"insight")} · Investigação {10+skillMod(sheet,"investigation")}</small></summary>
+      <p>{list(ABILITY_IDS.map(a=>[`${ABILITY_NAMES[a]} ${sheet.abilities[a]}`,abilityMod(sheet.abilities[a])]))}</p>
+      <p><b>Resistências:</b> {list(ABILITY_IDS.map(a=>[ABILITY_NAMES[a],saveMod(sheet,a)]))}</p>
+      <p><b>Perícias:</b> {list(SKILL_IDS.map(s=>[SKILLS[s][0],skillMod(sheet,s)]))}</p>
+      {sheet.attacks.length>0&&<p><b>Ataques:</b> {list(sheet.attacks.map(a=>[a.name,attackMod(sheet,a)]))}</p>}
+    </details>)}
+  </section>;
 }
 
 function SheetForm({value,onChange}:{value:Sheet;onChange:(next:Sheet)=>void}){

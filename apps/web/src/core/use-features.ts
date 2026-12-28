@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,SHEET_GET,SHEET_ROLL,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -23,11 +23,13 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [rolls,setRolls]=useState<TableRoll[]>([]);
   // undefined until the server answers; null when there is no sheet yet.
   const [sheet,setSheet]=useState<Sheet|null>();
+  const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
+      room.onMessage(SHEET_PARTY,(next:PartySheet[])=>setParty(next)),
       room.onMessage(SHEET_VIEW,(next:Sheet|null)=>setSheet(next)),
       room.onMessage(POI_VIEW,(next:PublicView)=>setPois(next)),
       room.onMessage(POI_GM,(next:{scene:PoiScene;state:PoiState})=>setGmPoi(next)),
@@ -76,5 +78,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,rollCheck};
+  return {pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,rollCheck};
 }

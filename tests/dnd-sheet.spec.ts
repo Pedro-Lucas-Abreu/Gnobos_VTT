@@ -1,6 +1,8 @@
 import {test,expect} from "@playwright/test";
 test("a player fills a D&D sheet and rolls a skill with one tap, seen by the GM",async({browser})=>{
   const gm=await browser.newPage(),p=await browser.newPage({viewport:{width:390,height:844}});
+  // What reaches the player over the wire, to prove that the group list is the GM's alone.
+  const received:string[]=[];p.on("websocket",ws=>ws.on("framereceived",f=>received.push(String(f.payload))));
   const errors:string[]=[];for(const page of [gm,p])page.on("pageerror",e=>errors.push(e.message));
   try{
     await gm.goto("/");await gm.getByPlaceholder("Nome de aventureiro").fill("Mestre");
@@ -30,6 +32,13 @@ test("a player fills a D&D sheet and rolls a skill with one tap, seen by the GM"
     await gm.screenshot({path:"/tmp/night/toast.png"});
     await gm.getByRole("button",{name:"Dados"}).click();
     await expect(gm.locator(".gd-history")).toContainText("Intimidação");
+    await gm.getByRole("button",{name:"Voltar à mesa"}).click();
+    await gm.getByRole("button",{name:"Ficha",exact:true}).click();
+    await gm.locator("summary",{hasText:"Jogador · Ladino 5"}).click();
+    await expect(gm.getByText(/Intimidação \+6/)).toBeVisible();
+    await gm.screenshot({path:"/tmp/night/party.png"});
+    expect(received.some(f=>f.includes("sheet:view"))).toBe(true);
+    expect(received.some(f=>f.includes("sheet:party"))).toBe(false);
     // The sheet lives on the server, so it survives a reload.
     await p.reload();
     await p.getByPlaceholder("Nome de aventureiro").fill("Jogador");

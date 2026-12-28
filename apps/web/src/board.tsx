@@ -234,7 +234,7 @@ export function Board({ fog, points=[], effects=[], sprites, scene, raster, rend
       }
     }
     const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#171e1d",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
-    return ()=>{disposed=true;game.destroy(true);};
+    return ()=>{disposed=true;/* Phaser removes it only on its next frame; a new board must not sit beside the old one. */game.canvas?.remove();game.destroy(true);};
   },[scene,raster,renderers?.terrain,W,H,left,top,scale]);
   return <div className="board" ref={node} data-testid="board" aria-label="Mapa da masmorra, clique numa célula para andar"/>;
 }
