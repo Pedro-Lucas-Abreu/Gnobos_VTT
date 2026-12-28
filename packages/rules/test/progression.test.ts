@@ -33,7 +33,7 @@ test("a fighter goes from 1 to 20 with the gains of the SRD table", () => {
   const asi = (...abilities: string[]): Picks => ({ feat: ["ability-score-improvement"], "feat-ability-score-improvement-abilities": abilities });
   const steps: Record<number, Picks> = {
     3: { "subclass-fighter": ["champion"] },
-    4: { ...asi("str", "str"), "masteries-fighter": ["greatsword"] }, 6: asi("str", "str"), 7: { style: ["archery"] }, 8: asi("con", "con"),
+    4: { ...asi("str", "str"), "masteries-fighter": ["greatsword"] }, 6: asi("str", "str"), 7: { "style-fighter": ["archery"] }, 8: asi("con", "con"),
     10: { "masteries-fighter": ["maul"] }, 12: asi("con", "con"), 14: asi("con", "con"),
     16: { feat: ["grappler"], "feat-grappler-abilities": ["dex"], "masteries-fighter": ["spear"] },
     19: { feat: ["boon-of-combat-prowess"], "feat-boon-of-combat-prowess-abilities": ["str"] },

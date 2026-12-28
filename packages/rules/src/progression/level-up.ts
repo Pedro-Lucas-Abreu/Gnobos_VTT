@@ -1,14 +1,14 @@
 /** Level-up for a stored sheet: what comes with the level, what must be chosen, and the resulting sheet. */
 import type { ClassId, Picks, Sheet } from "../../../protocol/src/index.ts";
 import { CATALOG, WEAPONS, type ClassTable, type WeaponRef } from "./catalog.ts";
-import { Run, type Choice, type Option } from "./choices.ts";
+import { Run, shortage, type Choice, type Option } from "./choices.ts";
+import { classChoices } from "./class-choices.ts";
 import { compare, listOf, type Change } from "./derive.ts";
-import { featOption, featOptions, takeFeat } from "./feats.ts";
+import { featOptions, takeFeat } from "./feats.ts";
 import { FEATURES, SUBCLASSES } from "./features-pt.ts";
 import { MASTERY_NAMES, WEAPON_NAMES } from "./gear-pt.ts";
+import { spellChoices } from "./spells.ts";
 
-/** Classes whose guided level-up is finished. */
-export const GUIDED: readonly ClassId[] = ["fighter"];
 export const MAX_LEVEL = 20;
 
 export type Gain = Readonly<{ id: string; name: string; summary: string; choice: boolean }>;
@@ -27,16 +27,6 @@ export function masteryOptions(run: Run, table: ClassTable): Option[] {
   }));
 }
 
-/**
- * How many entries a growing list is short of. Sheets typed by hand have no history, so the
- * player must pick what this level adds and may also fill in what came before.
- */
-export function shortage(column: readonly (number | string)[], level: number, from: number, have: number) {
-  const total = Number(column[level - 1]), added = total - (from ? Number(column[from - 1]) : 0);
-  const max = Math.max(0, total - have);
-  return { min: Math.min(added, max), max };
-}
-
 /** Runs everything the class gives between `from` and the sheet's level. `from` is 0 for a new character. */
 export function advance(run: Run, from: number) {
   const classId = run.sheet.classId as ClassId, table = CATALOG.classes[classId], { level } = run.sheet;
@@ -46,11 +36,7 @@ export function advance(run: Run, from: number) {
     const [picked] = run.ask({ id: `subclass-${classId}`, title: "Subclasse", hint: "O SRD 5.2 traz uma subclasse por classe.", max: 1, options: [{ id: table.subclass.id, name, summary }] });
     if (picked) run.hero({ subclass: picked });
   }
-  if (classId === "fighter") {
-    const wanted = 1 + Number(run.sheet.hero!.subclass === "champion" && level >= 7), have = listOf(run.sheet, "styles").length;
-    if (from) run.swap("styles", "style", "Trocar estilo de luta", "Opcional, a cada nível de guerreiro.", id => ({ ...featOption(run, CATALOG.feats.find(f => f.id === id)!), locked: undefined }), () => featOptions(run, "fighting-style"));
-    run.add("styles", run.ask({ id: "style", title: "Estilo de luta", hint: from ? "" : "Defesa é a recomendação do SRD para começar.", max: wanted - have, options: featOptions(run, "fighting-style") }));
-  }
+  classChoices(run, from);
   if (table.resources.weapon_mastery) {
     const { min, max } = shortage(table.resources.weapon_mastery, level, from, listOf(run.sheet, "masteries").length);
     run.add("masteries", run.ask({ id: `masteries-${classId}`, title: "Maestria com armas", hint: "Você pode trocar uma delas a cada descanso longo.", min, max, options: max ? masteryOptions(run, table) : [] }));
@@ -60,6 +46,7 @@ export function advance(run: Run, from: number) {
     const [feat] = run.ask({ id: "feat", title: level === 19 ? "Dádiva épica ou talento" : "Aumento de atributo ou talento", max: 1, options: featOptions(run) });
     if (feat) takeFeat(run, feat, `feat-${feat}`);
   }
+  spellChoices(run, from);
 }
 
 /** Names of everything a class gives at a level. */
@@ -78,7 +65,6 @@ export function gainsAt(classId: ClassId, level: number, subclass: string): Gain
 export function levelUpBlock(sheet: Sheet): string | undefined {
   if (!sheet.classId) return "Escolha uma classe na ficha antes de subir de nível.";
   if (sheet.level >= MAX_LEVEL) return "Você já está no nível máximo.";
-  if (!GUIDED.includes(sheet.classId)) return "A subida guiada desta classe ainda não está pronta. Edite a ficha à mão.";
 }
 
 export function planLevelUp(sheet: Sheet, picks: Picks): Plan {

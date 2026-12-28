@@ -62,3 +62,33 @@ test("a fighter levels up on a phone: gains, locked options, before and after",a
     expect(errors).toEqual([]);
   }finally{await gm.close();await p.close();}
 });
+
+test("a wizard finds, reads and prepares spells while levelling up",async({browser})=>{
+  const gm=await browser.newPage(),p=await browser.newPage({viewport:{width:390,height:844}});
+  const errors:string[]=[];p.on("pageerror",e=>errors.push(e.message));
+  try{
+    const code=await join(gm,"Mestre");await join(p,"Jogador",code);await p.waitForTimeout(1500);
+    await p.getByRole("button",{name:"Ficha",exact:true}).click();
+    await p.getByLabel("Classe").selectOption("wizard");await p.getByLabel("Nível").selectOption("2");
+    await p.getByRole("button",{name:"Salvar ficha"}).click();
+    await p.getByRole("button",{name:"Subir de nível"}).click();
+    await choice(p,"Subclasse").getByRole("button",{name:/Evoca/}).click();
+    const gift=choice(p,"Grimório: evocação grátis"),book=choice(p,"Magias para o grimório"),ready=choice(p,"Magias preparadas");
+    await gift.getByRole("button",{name:/Burning Hands/}).click();await gift.getByRole("button",{name:/Shatter/}).click();
+    // The big list is searched, and what is out of reach is folded with its reason.
+    await expect(book.getByText(/Bloqueadas agora/)).toBeVisible();
+    await book.getByRole("searchbox").fill("magic missile");await book.getByRole("button",{name:/Magic Missile/}).click();
+    await book.getByText("Detalhes").first().click();await expect(book.getByText(/Force damage/)).toBeVisible();
+    await book.getByRole("searchbox").fill("shield");await book.getByRole("button",{name:/^Shield/}).click();
+    // Only what is in the spellbook can be prepared, including what was just added.
+    await expect(ready.locator(".choice-card")).toHaveCount(4);
+    await ready.getByRole("button",{name:/Magic Missile/}).click();
+    expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await p.screenshot({path:test.info().outputPath("wizard-phone.png")});
+    await p.getByRole("button",{name:"Confirmar nível 3"}).click();
+    await expect(p.getByText(/Mago 3 ·/)).toBeVisible();
+    await p.getByText(/Classe, traços e magias/).click();
+    await expect(p.getByText(/Magias preparadas: Magic Missile/)).toBeVisible();
+    expect(errors).toEqual([]);
+  }finally{await gm.close();await p.close();}
+});

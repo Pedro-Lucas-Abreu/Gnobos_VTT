@@ -36,9 +36,9 @@ test("the server builds the next level, moves combat along and keeps it private"
     assert.equal((await reply(()=>p.send(SHEET_SAVE,{...fighter,hero:{subclass:"champion"}}))).ok,false,"a client cannot write guided choices");
     await delay(350);
     assert.equal((await reply(()=>p.send(SHEET_SAVE,fighter))).ok,true);
-    const picks={"subclass-fighter":["champion"],style:["defense"]};
+    const picks={"subclass-fighter":["champion"],"style-fighter":["defense"]};
     await delay(750);
-    assert.match((await reply(()=>p.send(SHEET_LEVELUP,{from:4,picks:{style:["defense"]}}))).text,/Subclasse/);
+    assert.match((await reply(()=>p.send(SHEET_LEVELUP,{from:4,picks:{"style-fighter":["defense"]}}))).text,/Subclasse/);
     await delay(750);
     assert.match((await reply(()=>p.send(SHEET_LEVELUP,{from:4,picks:{...picks,feat:["boon-of-fate"]}}))).text,/não pertence/);
     assert.equal(mine.sheet!.level,4);

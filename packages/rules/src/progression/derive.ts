@@ -36,6 +36,7 @@ export function alwaysPrepared(sheet: Sheet): string[] {
     ["warlock", 9, "contact-other-plane"], ["bard", 20, "power-word-heal"], ["bard", 20, "power-word-kill"],
   ];
   for (const [owner, from, id] of granted) if (owner === classId && level >= from) found.push(id);
+  for (const option of listOf(sheet, "options")) if (/^(mastered|signature):/.test(option)) found.push(option.slice(option.indexOf(":") + 1));
   return [...new Set([...found, ...traitSpells(sheet)])];
 }
 /** Cantrips and spells named by species traits. */

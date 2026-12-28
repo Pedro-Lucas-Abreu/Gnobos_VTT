@@ -24,6 +24,16 @@ type Ask = { id: string; title: string; hint?: string; min?: number; max: number
 
 export const NO_HERO: Hero = { subclass: "", species: "", lineage: "", background: "", size: "", lists: {} };
 
+/**
+ * How many entries a growing list is short of. Sheets typed by hand have no history, so the
+ * player must pick what this level adds and may also fill in what came before.
+ */
+export function shortage(column: readonly (number | string)[], level: number, before: number, have: number) {
+  const total = Number(column[level - 1]), added = total - (before ? Number(column[before - 1]) : 0);
+  const max = Math.max(0, total - have);
+  return { min: Math.min(added, max), max };
+}
+
 export class Run {
   sheet: Sheet;
   choices: Choice[] = [];
@@ -31,6 +41,8 @@ export class Run {
   missing: string[] = [];
   refused: string[] = [];
   step = "";
+  /** Notes one part of the pass leaves for a later one. */
+  fresh = new Set<string>();
   private picks: Picks;
   private read = new Set<string>();
 
@@ -66,13 +78,13 @@ export class Run {
   set(list: HeroList, ids: readonly string[]) { this.hero({ lists: { ...this.sheet.hero!.lists, [list]: ids } }); }
   add(list: HeroList, ids: readonly string[]) { if (ids.length) this.set(list, [...listOf(this.sheet, list), ...ids]); }
   /** Swaps one known entry for another; the second question only shows up after the first. */
-  swap(list: HeroList, id: string, title: string, hint: string, name: (id: string) => Option, options: () => readonly Option[]) {
+  swap(list: HeroList, id: string, title: string, hint: string, name: (id: string) => Option, options: (out: string) => readonly Option[]) {
     const known = listOf(this.sheet, list);
     if (!known.length) return;
     const [out] = this.ask({ id: `${id}-out`, title, hint, min: 0, max: 1, options: known.map(name) });
     if (!out) return;
     // The entry being dropped is still known here, so it shows up locked in the new list.
-    const [next] = this.ask({ id: `${id}-in`, title: `${title}: a nova`, max: 1, options: options() });
+    const [next] = this.ask({ id: `${id}-in`, title: `${title}: a nova`, max: 1, options: options(out) });
     if (next) this.set(list, listOf(this.sheet, list).map(entry => entry === out ? next : entry));
   }
 
