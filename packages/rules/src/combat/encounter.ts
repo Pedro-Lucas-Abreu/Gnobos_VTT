@@ -159,7 +159,7 @@ export function spend(e:Encounter,id:string,cost:Cost,amount=1):Encounter {
 export function spendMovement(e:Encounter,id:string,costUnits:number):Encounter {
   const c=getCombatant(e,id);
   if (active(e).id!==id) throw new Error('Outside turn');
-  if (atZero(c) || has(c,['grappled','restrained','unconscious','paralyzed','stunned','petrified'])) throw new Error('Cannot move');
+  if (atZero(c) || has(c,['grappled','restrained','unconscious','paralyzed','petrified'])) throw new Error('Cannot move');
   integer(costUnits,1);
   if (c.resources.movement<costUnits) throw new Error('Insufficient movement');
   return replaceCombatant(e,{...c,resources:{...c.resources,movement:c.resources.movement-costUnits}});

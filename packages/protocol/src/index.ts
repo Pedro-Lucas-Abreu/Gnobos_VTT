@@ -28,6 +28,7 @@ export function playerName(value: unknown): string {
 
 export * from "./integration.ts";
 export * from "./map.ts";
+export * from "./conditions.ts";
 export * from "./combat.ts";
 export * from "./sheet.ts";
 export * from "./marks.ts";

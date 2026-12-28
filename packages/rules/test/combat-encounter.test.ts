@@ -37,7 +37,8 @@ test('conditions stack by source, respect immunity and expire on the correct tur
   c=addCondition(c,{id:'custom',kind:'marked',source:'Efeito',expiry:{boundary:'start',remaining:1}});
   c=addCondition(c,{id:'marked2',kind:'marked',source:'Outro'});
   assert.throws(()=>addCondition(c,{id:'blood',kind:'bloodied',source:'Teste'}));
-  e=replaceCombatant(e,c);assert.throws(()=>spend(e,'hero','action'));assert.throws(()=>spendMovement(e,'hero',5));
+  // SRD 5.2: Stunned takes away actions, not movement (it did in the 2014 rules).
+  e=replaceCombatant(e,c);assert.throws(()=>spend(e,'hero','action'));assert.doesNotThrow(()=>spendMovement(e,'hero',5));
   e=nextTurn(e);assert.deepEqual(getCombatant(e,'hero').conditions.map(x=>x.id),['custom','marked2']);
   e=nextTurn(e);assert.deepEqual(active(e).conditions.map(x=>x.id),['marked2']);
   assert.equal(removeCondition(active(e),'marked2').conditions.length,0);

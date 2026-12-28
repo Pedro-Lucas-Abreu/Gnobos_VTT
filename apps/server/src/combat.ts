@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, attackMode, autoCritical, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -33,6 +33,7 @@ export type CombatHost = {
   effect?: (spell: CombatSpell, caster: string, from: Cell, to: Cell) => void;
 };
 type Actor = { id: string; gm: boolean; paused: boolean };
+const NOTE = { normal: "", advantage: " com vantagem", disadvantage: " com desvantagem" } as const;
 
 /** Server authority over foes, hit points, turns and attacks. */
 export class Combat {
@@ -112,6 +113,15 @@ export class Combat {
   private hidden(id: string) { const npc = this.npcs.get(id); return !!npc && !this.host.seen(npc); }
   private record(gm: string, player: string | null = gm) { this.log = [{ gm, player }, ...this.log].slice(0, LOG); }
 
+  private odds(actorId: string, targetId: string) {
+    const from = this.position(actorId)!, to = this.position(targetId)!;
+    const adjacent = Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) <= 1;
+    const held = this.conditions.get(targetId) ?? [];
+    return { mode: attackMode(this.conditions.get(actorId) ?? [], held, adjacent), adjacent, held };
+  }
+  /** Saying "with advantage" would give away a condition the master is hiding. */
+  private open(...ids: string[]) { return ids.every(id => !this.secrets.get(id)?.includes("conditions")); }
+
   private combatant(id: string, initiative: number): Combatant {
     const stats = this.statsOf(id);
     let c = createCombatant({ id, name: this.nameOf(id).slice(0, 120), initiative, maxHp: stats.hpMax, hp: Math.min(stats.hpMax, this.hpOf(id)), speed: stats.speed });
@@ -162,21 +172,23 @@ export class Combat {
     if (Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
     try { this.encounter = spend(encounter, actorId, "action"); }
     catch { return "Você não pode atacar agora."; }
-    const die = rollExpression("1d20").total, total = die + stats.attack;
-    const critical = die === 20, hit = critical || (die !== 1 && total >= this.statsOf(targetId).ac);
+    const { mode, adjacent, held } = this.odds(actorId, targetId);
+    const die = rollExpression("1d20", mode).total, total = die + stats.attack;
+    const hit = die === 20 || (die !== 1 && total >= this.statsOf(targetId).ac), critical = hit && (die === 20 || autoCritical(held, adjacent));
     let outcome = "errou", dealt = 0;
     if (hit) {
       const [, count, rest] = /^(\d+)(d.*)$/.exec(stats.damage)!;
-      const amount = Math.max(0, rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total);
+      const rolled = Math.max(0, rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total);
+      const amount = resistsAll(held) ? Math.floor(rolled / 2) : rolled;
       this.update(targetId, c => amount ? applyDamage(c, [{ type: "slashing", amount }]).combatant : c);
       dealt = amount;
       outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
-    this.record(`${a} atacou ${t} (${total}): ${outcome}.`,
-      this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} atacou ${unseen(targetId, t)}: ${outcome}.`);
-    this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical: hit && critical });
+    this.record(`${a} atacou ${t} (${total}${NOTE[mode]}): ${outcome}.`,
+      this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} atacou ${unseen(targetId, t)}${this.open(actorId, targetId) ? NOTE[mode] : ""}: ${outcome}.`);
+    this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical });
   }
 
   private cast(actorId: string, spellId: string, targetId: string): string | undefined {
@@ -202,19 +214,21 @@ export class Combat {
       impact = { kind: "heal", amount, critical: false };
     } else {
       let hit = true, critical = false;
+      const { mode, adjacent, held } = this.odds(actorId, targetId);
       if (spell.kind === "attack") {
-        const die = rollExpression("1d20").total;
-        critical = die === 20;
-        hit = critical || (die !== 1 && die + magic >= this.statsOf(targetId).ac);
+        const die = rollExpression("1d20", mode).total;
+        hit = die === 20 || (die !== 1 && die + magic >= this.statsOf(targetId).ac);
+        critical = hit && (die === 20 || autoCritical(held, adjacent));
       } else if (spell.kind === "save") {
         // The initiative bonus stands in for the Dexterity saving throw.
-        hit = rollExpression("1d20").total + this.statsOf(targetId).initiative < 8 + magic;
+        hit = failsDexSave(held) || rollExpression("1d20", slowsDexSave(held) ? "disadvantage" : "normal").total + this.statsOf(targetId).initiative < 8 + magic;
       }
       outcome = spell.kind === "save" ? "resistiu" : "errou";
       impact = { kind: "miss", amount: 0, critical: false };
       if (hit) {
         const [, count, rest] = /^(\d+)(d.*)$/.exec(dice)!;
-        const amount = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total;
+        const rolled = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total;
+        const amount = resistsAll(held) ? Math.floor(rolled / 2) : rolled;
         this.update(targetId, c => applyDamage(c, [{ type: "force", amount }]).combatant);
         outcome = `${amount} de dano${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
         impact = { kind: "damage", amount, critical };

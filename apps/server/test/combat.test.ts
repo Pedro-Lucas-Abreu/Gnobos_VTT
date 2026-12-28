@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Client} from "@colyseus/sdk";
-import {ROOM,COMBAT,COMBAT_VIEW,SCENE_PUBLISH,parseCombatOp,type CombatViewV1,type TableView} from "@gnobos/protocol";
+import {ROOM,COMBAT,COMBAT_VIEW,SCENE_PUBLISH,parseCombatOp,attackMode,type CombatViewV1,type TableView} from "@gnobos/protocol";
 import {createGameServer} from "../src/server.ts";
 import {Combat} from "../src/combat.ts";
 import {encodePng} from "../src/png.ts";
@@ -67,6 +67,24 @@ test("the master chooses what players learn about a foe; exact hit points never"
   const resumed=new Combat({heroes:()=>[],grid:()=>open,seen:()=>true},JSON.parse(JSON.stringify(combat.snapshot())));
   assert.deepEqual(resumed.viewFor("x",false).fighters[0]!.conditions,[]);
   assert.ok(parseCombatOp({op:"reveal",id,what:"health",on:false}));assert.equal(parseCombatOp({op:"reveal",id,what:"hp",on:true}),undefined);
+});
+test("conditions change the odds, and hidden ones are not given away by the log", () => {
+  assert.equal(attackMode(["poisoned"],[],true),"disadvantage");
+  assert.equal(attackMode(["poisoned"],["restrained"],true),"normal");
+  assert.equal(attackMode([],["prone"],true),"advantage");
+  assert.equal(attackMode([],["prone"],false),"disadvantage");
+  const heroes=[{id:"ana",name:"Ana",x:1,y:0}];
+  const combat=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true});
+  const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false};
+  combat.apply(ana,{op:"stats",stats});
+  combat.apply(gm,{op:"npc:add",name:"Estátua",x:2,y:0,stats:{...stats,hpMax:999,initiative:-20}});
+  const id=combat.viewFor("gm",true).fighters.find(f=>f.kind==="npc")!.id;
+  combat.apply(gm,{op:"condition",id,kind:"paralyzed",on:true});
+  combat.apply(gm,{op:"reveal",id,what:"conditions",on:false});
+  combat.apply(gm,{op:"start"});combat.apply(ana,{op:"attack",target:id});
+  const master=combat.viewFor("gm",true).log[0]!,player=combat.viewFor("ana",false).log[0]!;
+  assert.match(master,/vantagem/);assert.doesNotMatch(player,/vantagem/);
+  assert.ok(master.includes("errou")||master.includes("acerto crítico"),master);
 });
 test("real transport: roles come from the server and fogged foes never reach players",async()=>{
   const server=createGameServer();await server.listen(2582,"127.0.0.1");
