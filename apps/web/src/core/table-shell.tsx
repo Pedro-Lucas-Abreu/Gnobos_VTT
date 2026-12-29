@@ -9,6 +9,7 @@ import {ChatPanel} from "./chat-panel.tsx";
 import {RollToast} from "./roll-toast.tsx";
 import {PoiPanel} from "./poi-panel.tsx";
 import {PoiCard} from "./poi-card.tsx";
+import {ArtStage} from "./album-screen.tsx";
 import type {TableSession} from "./session.ts";
 
 // Only render the role-specific slot selected by the server-projected avatar.
@@ -34,5 +35,6 @@ export function TableShell({onPlace,session,scene,renderers,slots,onCell,banner}
     <section className="stage"><div className="stage-meta"><span>{scene.title.toUpperCase()}</span><span>{scene.grid.width} × {scene.grid.height} · Grade quadrada</span></div>{session.sceneReady?<Board scene={scene} raster={session.published.raster} fog={session.fogImage} renderers={renderers} view={shown} ownId={ownId} target={target} onDestination={tools.onCell??onCell??tap} points={points} effects={features.effects} impacts={features.impacts} marks={features.marks} sprites={features.sprites.current}/>:<div className="board" role="status">Sincronizando mapa…</div>}{banner}<MapTools tools={tools}/><RollToast rolls={features.rolls} chat={features.chat}/>{view.paused&&<div className="paused">Exploração pausada pelo mestre</div>}<div className="stage-footer"><span>✥ Modo exploração</span><span>{me?`Posição: ${me.x+1}, ${me.y+1}`:"Sincronizando…"}</span></div></section>
     <aside className="right panel"><div className="eyebrow">GRUPO</div><h2>Aventureiros <span className="count">{Object.keys(view.players).length}/8</span></h2><div className="roster">{Object.entries(view.players).map(([id,p])=><div key={id} className="person" data-testid={`avatar-${p.name}`} data-position={`${p.x},${p.y}`} data-appearance={p.appearanceId??""}><span className="portrait" style={{background:p.color}}>♟</span><div><strong>{p.name}{id===ownId?" (você)":""}</strong><small>{p.role==="gm"?"Mestre":"Jogador"} · {p.connected?"Online":"Ausente"}</small></div></div>)}</div><ChatPanel session={session}/><div className="rule"/><button className="subtle prepare-button" aria-pressed={sound.on} onClick={sound.toggle}>Som: {sound.on?"ligado":"desligado"}</button><h3>Registro da mesa</h3><p role="status" className="muted">{status||"Explore o mapa com seu grupo."}</p><CombatPanel session={session} onPlace={onPlace}/><PoiPanel session={session}/>{!!features.effects.length&&<><div className="rule"/><h3>Magias</h3>{features.effects.slice(-4).map(e=><p className="muted" key={e.key}>{e.caster} conjurou {e.name}.</p>)}</>}{slots?.roster}</aside></div>
     <PoiCard key={features.card?.id} session={session}/>
+    <ArtStage session={session}/>
   </main>;
 }

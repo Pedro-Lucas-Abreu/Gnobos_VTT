@@ -1,3 +1,4 @@
+import {AlbumScreen} from "./core/album-screen.tsx";
 import {createRoot} from "react-dom/client";
 import {useState,useRef} from "react";
 import {useTableSession,type TableSession} from "./core/session.ts";
@@ -25,7 +26,7 @@ import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
 
 function LiveTable({session}:{session:TableSession}){
-  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal">("table");
+  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -33,7 +34,7 @@ function LiveTable({session}:{session:TableSession}){
     setAppearanceError(error??"");
     if(!error)setScreen("table");
   }
-  const tools=<><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}>Ficha</button>
+  const tools=<><button className="subtle prepare-button" onClick={()=>setScreen("album")}>Álbum</button><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}>Ficha</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("inventory")}>Inventário</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("journal")}>Diário</button>
     <button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
@@ -142,6 +143,7 @@ function LiveTable({session}:{session:TableSession}){
   </main>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="inventory")return <InventoryScreen session={session} onClose={()=>setScreen("table")}/>;
+  if(screen==="album")return <AlbumScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="journal")return <JournalScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="dice")return <DiceScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="points"&&session.gm)return <PoiManager initial={pointId} session={session} onClose={()=>setScreen("table")}/>;

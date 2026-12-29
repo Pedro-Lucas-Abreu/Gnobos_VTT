@@ -132,7 +132,9 @@ export class TableRoom extends Room {
     });
     this.onMessage(LIGHT_SET, (client, message: unknown) => {
       const command = parseTableCommand(LIGHT_SET, message), actor = this.state.players.get(client.sessionId), seat = this.seats.get(client.sessionId);
-      if (command?.type !== "light:set" || !actor || !seat || !isLight(command.light) || !mayExecute(command, client.sessionId, this.hostId, actor.connected)) return;
+      if (command?.type !== "light:set" || !actor || !seat || !mayExecute(command, client.sessionId, this.hostId, actor.connected)) return;
+      // Anything that is not a light source is just asking what this character holds.
+      if (!isLight(command.light)) return this.sendLight(client);
       const now = Date.now();
       if ((client.sessionId !== this.hostId && this.state.paused) || now - (this.lastLight.get(client.sessionId) ?? 0) < 250) return this.sendLight(client);
       this.lastLight.set(client.sessionId, now);

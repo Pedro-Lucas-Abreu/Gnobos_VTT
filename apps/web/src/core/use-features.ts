@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -23,6 +23,9 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [card,setCard]=useState<{id:string;found?:Found}>();
   const [light,setLightState]=useState<LightKind>("torch");
   const [photos,setPhotos]=useState<Readonly<Record<string,string>>>({});
+  const [art,setArt]=useState<ArtEntry[]>([]),[artImages,setArtImages]=useState<Readonly<Record<string,string>>>({});
+  // The picture the master has just put in front of everyone.
+  const [shown,setShown]=useState<{id:string;name:string;image:string}>();
   const [images,setImages]=useState<Readonly<Record<string,string>>>({});
   const [notice,setNotice]=useState<Notice|null>(null);
   const [effects,setEffects]=useState<ActiveEffect[]>([]);
@@ -38,7 +41,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [notes,setNotes]=useState<Note[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
@@ -53,6 +56,9 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(POI_VIEW,(next:Pois)=>setPois(next)),
       room.onMessage(LIGHT_VIEW,(next:LightKind)=>setLightState(next)),
       room.onMessage(ITEM_PHOTO_DATA,(data:{id:string;image:string})=>setPhotos(all=>({...all,[data.id]:data.image}))),
+      room.onMessage(ART_ENTRIES,(next:ArtEntry[])=>setArt(next)),
+      room.onMessage(ART_DATA,(data:{id:string;image:string})=>setArtImages(all=>({...all,[data.id]:data.image}))),
+      room.onMessage(ART_SHOWN,(next:{id:string;name:string;image:string})=>{setShown(next);setArtImages(all=>({...all,[next.id]:next.image}));}),
       room.onMessage(POI_FOUND,(found:Found)=>setCard({id:found.poiId,found})),
       room.onMessage(POI_IMAGE_DATA,(data:{poiId:string;image:string})=>setImages(all=>({...all,[data.poiId]:data.image}))),
       room.onMessage(POI_GM,(next:NonNullable<typeof gmPoi>)=>setGmPoi(next)),
@@ -70,7 +76,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
     ];
     return ()=>off.forEach(stop=>stop());
   },[room]);
-  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);room.send(NOTE_GET,null);room.send(INV_GET,null);}},[room,online]);
+  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);room.send(NOTE_GET,null);room.send(INV_GET,null);room.send(ART_LIST,null);room.send(LIGHT_SET,{light:""});}},[room,online]);
   const wanted=Object.values(view.players).map(p=>p.appearanceId??"").filter(id=>SPRITE_ID.test(id)).join(" ");
   useEffect(()=>{
     if(!room||!online||!wanted)return;
@@ -86,6 +92,8 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const closeCard=()=>setCard(undefined);
   const setLight=(next:LightKind)=>{if(room&&online){setLightState(next);room.send(LIGHT_SET,{light:next});}};
   const fetchPhoto=(id:string)=>{if(room&&online)room.send(ITEM_PHOTO_GET,{id});};
+  const fetchArt=(id:string)=>{if(room&&online)room.send(ART_IMAGE,{id});};
+  const showArt=(entry:{id:string;name:string;image:string}|undefined)=>setShown(entry);
   /** The server rolls; this only waits for its answer. A hidden result comes back without a record. */
   function roll(request:RollRequest):Promise<{id:string;record?:TableRoll}>{
     const {id,expression,advantage,purpose,visibility}=request;
@@ -112,5 +120,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
+  return {art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
 }
