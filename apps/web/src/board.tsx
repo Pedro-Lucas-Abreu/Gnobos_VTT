@@ -112,14 +112,14 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
   else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
 }
 
-export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const W=raster?raster.width*scale:scene.grid.width*TILE,H=raster?raster.height*scale:scene.grid.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, fog });
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, fog };
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
@@ -205,14 +205,17 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           if(moving)this.walkingUntil.set(id,time+200);
           const look=current.current.renderers?.avatar?null:appearanceOf(a.appearanceId);
           const custom=current.current.sprites?.get(a.appearanceId??"");
-          if(custom)this.drawSprite(id,custom,a,x,y,time<(this.walkingUntil.get(id)??0),time);
+          const portrait=current.current.portraits?.get(id);
+          if(portrait)this.drawPortrait(id,portrait,a,x,y);
+          else if(custom)this.drawSprite(id,custom,a,x,y,time<(this.walkingUntil.get(id)??0),time);
           else{this.images.get(id)?.destroy();this.images.delete(id);}
-          if(custom){/* drawn as an image */}
+          if(portrait){g.lineStyle(2,Number.parseInt(a.color.slice(1),16),1).strokeCircle(x,y,15);}
+          else if(custom){/* drawn as an image */}
           else if(look)drawCharacter(g,look,a,x,y,time<(this.walkingUntil.get(id)??0),time);
           else (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
           let label=this.labels.get(id);
           if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#222b27",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
-          label.setPosition(x,custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
+          label.setPosition(x,portrait?y-18:custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
         }
         this.spreadLabels();
         this.showImpacts();
@@ -233,6 +236,20 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         if(!node){node=this.add.image(x,y,key,name).setOrigin(.5,1).setDepth(.5);this.images.set(id,node);}
         const scale=48/Math.max(f.width,f.height);
         node.setTexture(key,name).setScale(scale).setPosition(x,y+15).setAlpha(a.connected?1:.4);
+      }
+      // The chosen picture, cut to a circle.
+      drawPortrait(id:string,{hash,image}:{hash:string;image:HTMLImageElement},a:Avatar,x:number,y:number){
+        const key=`token-${hash}`;
+        if(!this.textures.exists(key)){
+          const canvas=document.createElement("canvas");canvas.width=canvas.height=96;
+          const c=canvas.getContext("2d")!,side=Math.min(image.width,image.height);
+          c.beginPath();c.arc(48,48,48,0,Math.PI*2);c.clip();
+          c.drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,96,96);
+          this.textures.addCanvas(key,canvas);
+        }
+        let node=this.images.get(id);
+        if(!node){node=this.add.image(x,y,key).setDepth(.5);this.images.set(id,node);}
+        node.setTexture(key).setOrigin(.5,.5).setDisplaySize(30,30).setPosition(x,y).setAlpha(a.connected?1:.4);
       }
       showMarks(now:number){
         const live=current.current.marks.filter(m=>now-m.at<(m.kind==="ping"?PING_MS:MARK_MS));

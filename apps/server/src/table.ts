@@ -56,6 +56,11 @@ export class TableRoom extends Room {
     explored: cell => this.world.explored(cell),
     memberOf: sessionId => this.seats.get(sessionId)?.memberId ?? sessionId,
     changed: () => this.touch(),
+    players: () => [...this.state.players.keys()],
+    fighters: sessionId => {
+      const seat = this.seats.get(sessionId);
+      return seat ? this.combat.viewFor(seat.memberId, sessionId === this.hostId).fighters : [];
+    },
     combat: {
       fighting: () => this.combat.fighting, known: id => this.combat.hasStats(id),
       follow: (id, build, next, fresh) => { this.combat.follow(id, build, next, fresh); this.sendCombat(); },
@@ -403,7 +408,7 @@ export class TableRoom extends Room {
   private sendCombat(only?: Client) {
     for (const client of only ? [only] : this.clients) {
       const seat = this.seats.get(client.sessionId);
-      if (seat) client.send(COMBAT_VIEW, this.combat.viewFor(seat.memberId, client.sessionId === this.hostId));
+      if (seat) { client.send(COMBAT_VIEW, this.combat.viewFor(seat.memberId, client.sessionId === this.hostId)); this.features.sendTokens(client); }
     }
   }
 

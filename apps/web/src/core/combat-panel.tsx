@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {COMBAT_CONDITIONS,CONDITION_INFO,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
+import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
 import type {Monster} from "../../../../packages/rules/src/monsters2024.ts";
 import {CLASS_NAMES,ClassPicker} from "./character-sheet.tsx";
@@ -45,6 +46,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
       {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
     {target&&<div className="poi-card">
+      <TokenPicker key={target.id} session={session} fighter={target.id} name={target.name} editable={gm||target.id===combat.you}/>
       {target.conditions.map(c=><p className="muted" key={c}><strong>{CONDITION_INFO[c][0]}:</strong> {CONDITION_INFO[c][1]}</p>)}
       {mine&&target.id!==combat.turn&&<button className="primary" disabled={!online} onClick={()=>session.fight({op:"attack",target:target.id})}>Atacar {target.name}</button>}
       {mine&&combat.resources&&<details><summary>Magias</summary>{spellsFor(actor?.build).length===0&&<p className="muted">Essa classe não tem magias de combate.</p>}{spellsFor(actor?.build).filter(s=>s.kind==="heal"||target.id!==combat.turn).map(s=>

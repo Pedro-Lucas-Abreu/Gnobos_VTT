@@ -39,6 +39,7 @@ export * from "./handout.ts";
 export * from "./lights.ts";
 export * from "./item-photo.ts";
 export * from "./art.ts";
+export * from "./token.ts";
 export * from "./inventory.ts";
 
 export type TableCommand =
@@ -59,6 +60,9 @@ export type TableCommand =
   | { type: "light:set"; light: string }
   | { type: "item:photo"; id: string }
   | { type: "art:list" }
+  | { type: "token:list" }
+  | { type: "token:image"; hash: string }
+  | { type: "token:set"; id: string; image: string | null }
   | { type: "art:add"; art: unknown }
   | { type: "art:image"; id: string }
   | { type: "art:remove"; id: string }
@@ -186,6 +190,15 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     return;
   }
   if (type === "art:list" && (payload === undefined || payload === null)) return { type };
+  if (type === "token:list" && (payload === undefined || payload === null)) return { type };
+  if (type === "token:image") {
+    const d = exact(payload, ["hash"]);
+    return d && typeof d.hash === "string" && d.hash.length <= 64 ? { type, hash: d.hash } : undefined;
+  }
+  if (type === "token:set") {
+    const d = exact(payload, ["id", "image"]);
+    return d && typeof d.id === "string" && d.id.length <= 64 && (d.image === null || typeof d.image === "string") ? { type, id: d.id, image: d.image } : undefined;
+  }
   if (type === "art:add") return { type, art: payload };
   if (type === "art:image" || type === "art:remove" || type === "art:show") {
     const d = exact(payload, ["id"]);

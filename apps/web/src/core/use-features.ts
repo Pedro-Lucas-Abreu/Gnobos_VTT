@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,TOKEN_LIST,TOKEN_IMAGE,TOKEN_ENTRIES,TOKEN_DATA,type TokenEntry,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -26,6 +26,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [art,setArt]=useState<ArtEntry[]>([]),[artImages,setArtImages]=useState<Readonly<Record<string,string>>>({});
   // The picture the master has just put in front of everyone.
   const [shown,setShown]=useState<{id:string;name:string;image:string}>();
+  const [tokens,setTokens]=useState<TokenEntry[]>([]),[tokenImages,setTokenImages]=useState<ReadonlyMap<string,HTMLImageElement>>(new Map());
   const [images,setImages]=useState<Readonly<Record<string,string>>>({});
   const [notice,setNotice]=useState<Notice|null>(null);
   const [effects,setEffects]=useState<ActiveEffect[]>([]);
@@ -41,7 +42,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [notes,setNotes]=useState<Note[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);setTokens([]);setTokenImages(new Map());sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
@@ -59,6 +60,12 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(ART_ENTRIES,(next:ArtEntry[])=>setArt(next)),
       room.onMessage(ART_DATA,(data:{id:string;image:string})=>setArtImages(all=>({...all,[data.id]:data.image}))),
       room.onMessage(ART_SHOWN,(next:{id:string;name:string;image:string})=>{setShown(next);setArtImages(all=>({...all,[next.id]:next.image}));}),
+      room.onMessage(TOKEN_ENTRIES,(next:TokenEntry[])=>setTokens(next)),
+      room.onMessage(TOKEN_DATA,(data:{hash:string;image:string})=>{
+        const image=new Image();
+        image.onload=()=>setTokenImages(all=>new Map(all).set(data.hash,image));
+        image.src=data.image;
+      }),
       room.onMessage(POI_FOUND,(found:Found)=>setCard({id:found.poiId,found})),
       room.onMessage(POI_IMAGE_DATA,(data:{poiId:string;image:string})=>setImages(all=>({...all,[data.poiId]:data.image}))),
       room.onMessage(POI_GM,(next:NonNullable<typeof gmPoi>)=>setGmPoi(next)),
@@ -77,6 +84,11 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
     return ()=>off.forEach(stop=>stop());
   },[room]);
   useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);room.send(NOTE_GET,null);room.send(INV_GET,null);room.send(ART_LIST,null);room.send(LIGHT_SET,{light:""});}},[room,online]);
+  // Someone arriving or leaving changes which tokens there are to ask about.
+  const present=Object.keys(view.players).join(" ");
+  useEffect(()=>{if(room&&online)room.send(TOKEN_LIST,null);},[room,online,present]);
+  const missing=tokens.map(t=>t.hash).filter(h=>!tokenImages.has(h)).join(" ");
+  useEffect(()=>{if(room&&online&&missing)for(const hash of new Set(missing.split(" ")))room.send(TOKEN_IMAGE,{hash});},[room,online,missing]);
   const wanted=Object.values(view.players).map(p=>p.appearanceId??"").filter(id=>SPRITE_ID.test(id)).join(" ");
   useEffect(()=>{
     if(!room||!online||!wanted)return;
@@ -120,5 +132,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
+  return {tokens,tokenImages,art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
 }

@@ -3,7 +3,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -28,6 +28,9 @@ type Host = {
   /** Players only learn about points in places the party has explored. */
   explored: (cell: { x: number; y: number }) => boolean;
   changed: () => void;
+  /** Combatants as this session is allowed to see them, and every player session. */
+  fighters: (sessionId: string) => readonly { id: string; kind: string }[];
+  players: () => readonly string[];
   /** Combat numbers move along with the sheet. */
   combat: {
     fighting: () => boolean;
@@ -51,9 +54,11 @@ export type FeatureSnapshot = {
   poiExtras?: [string, Extra][];
   itemPhotos?: [string, string][];
   art?: Art[];
+  tokens?: [string, TokenArt][];
   poiSeen?: [string, [string, string[]][]][];
 };
 type Extra = { items: Loot[]; gold: number; taken: boolean; image?: string; shop?: Ware[]; open?: boolean };
+type TokenArt = { hash: string; image: string };
 type Art = { id: string; name: string; kind: ArtKind; shown: boolean; image: string };
 type Handler<K extends TableCommand["type"]> = (client: Client, actor: Actor, command: Extract<TableCommand, { type: K }>) => void;
 
@@ -73,6 +78,8 @@ export class TableFeatures {
   private extras = new Map<string, Extra>();
   private itemPhotos = new Map<string, string>();
   private art: Art[] = [];
+  /** Keyed by member id for characters and by foe id for foes. */
+  private tokens = new Map<string, TokenArt>();
   /** member -> point -> messages they got there. Only these points may show them a photo. */
   private seen = new Map<string, Map<string, string[]>>();
   private ledger = new RollLedger();
@@ -382,6 +389,32 @@ export class TableFeatures {
         || [...(this.seen.get(member)?.keys() ?? [])].some(id => has(this.extras.get(id)?.shop));
       if (allowed) client.send(ITEM_PHOTO_DATA, { id: command.id, image });
     }, { key: command => ITEM_PHOTO_ID.test(command.id) ? command.id : undefined });
+    this.on(TOKEN_LIST, 200, client => this.sendTokens(client));
+    this.on(TOKEN_IMAGE, 30, (client, _actor, command) => {
+      // Only a token this session can see right now.
+      const entry = this.tokenEntries(client.sessionId).find(e => e.hash === command.hash);
+      const found = entry && this.tokens.get(entry.fighter);
+      if (found) client.send(TOKEN_DATA, { hash: found.hash, image: found.image });
+    }, { key: command => /^[0-9a-f]{32}$/.test(command.hash) ? command.hash : undefined });
+    this.on(TOKEN_SET, 300, (client, _actor, command) => {
+      const gm = client.sessionId === this.host.hostId();
+      const fighters = this.host.fighters(client.sessionId);
+      // The master changes any token; a player only their own.
+      if (!fighters.some(f => f.id === command.id) || (!gm && command.id !== this.host.memberOf(client.sessionId))) return this.notice(client, false, "Esse token não é seu.");
+      if (command.image === null) this.tokens.delete(command.id);
+      else {
+        if (!isTokenImage(command.image)) return this.notice(client, false, "Não consegui usar essa foto.");
+        // Make room by forgetting tokens that are no longer in the fight list.
+        if (!this.tokens.has(command.id) && this.tokens.size >= MAX_TOKEN_IMAGES) {
+          const alive = new Set(this.host.fighters(this.host.hostId() ?? "").map(f => f.id));
+          for (const key of this.tokens.keys()) if (!alive.has(key)) this.tokens.delete(key);
+          if (this.tokens.size >= MAX_TOKEN_IMAGES) return this.notice(client, false, "A mesa não comporta mais imagens de token.");
+        }
+        this.tokens.set(command.id, { hash: randomUUID().replaceAll("-", ""), image: command.image });
+      }
+      this.host.changed();
+      this.publishTokens();
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(ART_LIST, 200, client => this.sendArt(client));
     this.on(ART_ADD, 300, (client, _actor, command) => {
       const draft = parseArt(command.art);
@@ -439,6 +472,13 @@ export class TableFeatures {
       return client !== gm && actor ? [{ id: client.sessionId, name: actor.name, inventory: this.bags.get(this.host.memberOf(client.sessionId)) ?? emptyInventory() }] : [];
     }));
   }
+  private tokenEntries(sessionId: string): TokenEntry[] {
+    const visible = this.host.fighters(sessionId), foes = visible.filter(f => f.kind === "npc").map(f => [f.id, f.id] as const);
+    const heroes = this.host.players().map(id => [id, this.host.memberOf(id)] as const);
+    return [...foes, ...heroes].flatMap(([id, fighter]) => { const art = this.tokens.get(fighter); return art ? [{ id, fighter, hash: art.hash }] : []; });
+  }
+  sendTokens(client: Client) { client.send(TOKEN_ENTRIES, this.tokenEntries(client.sessionId)); }
+  publishTokens() { for (const client of this.room.clients) this.sendTokens(client); }
   private sendArt(client: Client) {
     const gm = client.sessionId === this.host.hostId();
     client.send(ART_ENTRIES, this.art.filter(a => gm || a.shown).map(({ image: _, ...entry }): ArtEntry => entry));
@@ -534,6 +574,7 @@ export class TableFeatures {
       notes: this.notes,
       inventories: [...this.bags].filter(([id]) => members.has(id)),
       art: this.art,
+      tokens: [...this.tokens],
       poiExtras: [...this.extras],
       itemPhotos: [...this.itemPhotos].filter(([id]) => this.usedPhotos().has(id)),
       poiSeen: [...this.seen].filter(([id]) => members.has(id)).map(([id, found]) => [id, [...found]]),
@@ -552,6 +593,7 @@ export class TableFeatures {
     this.extras = new Map(saved.poiExtras ?? []);
     this.itemPhotos = new Map(saved.itemPhotos ?? []);
     this.art = saved.art ?? [];
+    this.tokens = new Map(saved.tokens ?? []);
     this.seen = new Map((saved.poiSeen ?? []).map(([id, found]) => [id, new Map(found)]));
   }
   /** A guest cannot come back to the same inventory, so
