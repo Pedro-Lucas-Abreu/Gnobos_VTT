@@ -1,3 +1,4 @@
+import {corners,tileRect} from "../../../../packages/world/src/hex.ts";
 import type {DoorViewV1,MapViewV1,PublishedSceneV1} from "@gnobos/protocol";
 
 type Grid=PublishedSceneV1["scene"]["grid"];
@@ -48,7 +49,10 @@ export class MapMemory {
       this.tiles??=this.blank(scene);
       const ctx=this.tiles.getContext("2d")!;
       for(const {bitmap,columns,indices} of images){
-        indices.forEach((cell,n)=>ctx.drawImage(bitmap,(n%columns)*s,Math.floor(n/columns)*s,s,s,originX+(cell%width)*s,originY+Math.floor(cell/width)*s,s,s));
+        indices.forEach((cell,n)=>{
+          const box=tileRect(scene.scene.grid.hex,s,originX,originY,{x:cell%width,y:Math.floor(cell/width)});
+          ctx.drawImage(bitmap,(n%columns)*s,Math.floor(n/columns)*box.height,s,box.height,box.left,box.top,s,box.height);
+        });
         bitmap.close();
       }
       this.compose(scene);
@@ -62,10 +66,18 @@ export class MapMemory {
     const {cellSize:s,originX,originY}=scene.raster!,width=scene.scene.grid.width;
     const ctx=this.canvasFor(scene)!.getContext("2d")!;
     ctx.fillStyle="#0b100f";ctx.fillRect(0,0,scene.raster!.width,scene.raster!.height);
+    const {hex}=scene.scene.grid;
     for(const i of this.terrain.keys()){
-      const x=originX+(i%width)*s,y=originY+Math.floor(i/width)*s;
-      if(this.tiles)ctx.drawImage(this.tiles,x,y,s,s,x,y,s,s);
-      if(!this.visible.has(i)){ctx.fillStyle="rgba(5,8,7,.55)";ctx.fillRect(x,y,s,s);}
+      const cell={x:i%width,y:Math.floor(i/width)},box=tileRect(hex,s,originX,originY,cell);
+      ctx.save();
+      if(hex){
+        ctx.beginPath();
+        for(const p of corners(true,cell))ctx.lineTo(originX+p.x*s,originY+p.y*s);
+        ctx.closePath();ctx.clip();
+      }
+      if(this.tiles)ctx.drawImage(this.tiles,box.left,box.top,box.width,box.height,box.left,box.top,box.width,box.height);
+      if(!this.visible.has(i)){ctx.fillStyle="rgba(5,8,7,.55)";ctx.fillRect(box.left,box.top,box.width,box.height);}
+      ctx.restore();
     }
   }
   private canvasFor(scene:PublishedSceneV1){

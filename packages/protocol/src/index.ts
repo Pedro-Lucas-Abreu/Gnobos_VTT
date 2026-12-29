@@ -1,11 +1,16 @@
 import { BACKUP_CHUNK, MAX_BACKUP_PARTS } from "./backup.ts";
 export const ROOM = "gnobos_table";
-export const DIRECTIONS = ["up", "down", "left", "right"] as const;
+export const DIRECTIONS = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"] as const;
 export type Direction = typeof DIRECTIONS[number];
 export type Role = "gm" | "player";
-export const DELTA: Record<Direction, readonly [number, number]> = {
-  up: [0,-1], down: [0,1], left: [-1,0], right: [1,0],
-};
+/** Where one step leads, or undefined when that grid shape has no such direction. */
+export function stepFrom(hex: boolean | undefined, { x, y }: { x: number; y: number }, direction: Direction) {
+  if (direction === "left" || direction === "right") return { x: x + (direction === "left" ? -1 : 1), y };
+  const diagonal = direction.length > 4 && direction !== "down";
+  if (!hex) return diagonal ? undefined : { x, y: y + (direction === "up" ? -1 : 1) };
+  if (!diagonal) return;
+  return { x: x + (y & 1) - (direction.endsWith("left") ? 1 : 0), y: y + (direction.startsWith("up") ? -1 : 1) };
+}
 
 export type Avatar = {
   name: string; role: Role; x: number; y: number; direction: Direction;

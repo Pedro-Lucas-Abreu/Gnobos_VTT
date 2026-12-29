@@ -1,7 +1,7 @@
 import {LIGHT_SET,LIGHT_VIEW,isLight,type LightKind} from "@gnobos/protocol";
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
+import { stepFrom, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
@@ -104,9 +104,8 @@ export class TableRoom extends Room {
       if (now - (this.lastMove.get(client.sessionId) ?? 0) < 100) return;
       this.lastMove.set(client.sessionId, now);
       actor.direction = direction;
-      const [dx, dy] = DELTA[direction];
-      const next = { x: actor.x + dx, y: actor.y + dy };
-      if (!canWalk(this.world.grid, next)) return;
+      const next = stepFrom(this.world.grid.hex, actor, direction);
+      if (!next || !canWalk(this.world.grid, next)) return;
       if (this.combat.blocks(next)) {
         // Bumping into an unseen foe costs the step, so the dark cannot be probed for free.
         if (client.sessionId !== this.hostId && this.combat.ambush(next) && this.combat.step(this.seats.get(client.sessionId)!.memberId)) {

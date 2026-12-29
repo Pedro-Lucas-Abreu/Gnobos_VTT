@@ -9,6 +9,7 @@ import { decodeAppearanceId } from "@gnobos/world/characters/ref";
 import { createCompositionCache } from "@gnobos/world/characters/cache";
 import type { ModularAppearance, Direction as Facing } from "@gnobos/world/characters/appearance";
 import { TILE } from "@gnobos/world/demo";
+import { cellAt, center, corners, gridSize } from "../../../packages/world/src/hex.ts";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
 import type { Avatar, SceneViewV1, TableView, PublishedSceneV1 } from "@gnobos/protocol";
 
@@ -21,6 +22,14 @@ export type BoardRenderers = {
 function drawDefaultTerrain(g:Phaser.GameObjects.Graphics,scene:SceneViewV1){
         const grid = scene.grid;
         const rect = (x:number,y:number,w:number,h:number,c:number) => g.fillStyle(c).fillRect(x,y,w,h);
+        if(grid.hex){
+          for(let y=0;y<grid.height;y++) for(let x=0;x<grid.width;x++){
+            const cell=shape(true,{x,y});
+            g.fillStyle(canWalk(grid,{x,y})?[0x414942,0x39413c,0x3c443e][(x*19+y*37)%3]!:0x26302f).fillPoints(cell,true);
+            g.lineStyle(1,0x59635a,.6).strokePoints(cell,true);
+          }
+          return;
+        }
         for (let y=0;y<grid.height;y++) for(let x=0;x<grid.width;x++){
           const X=x*TILE,Y=y*TILE, n=(x*19+y*37)%7;
           const open=canWalk(grid,{x,y});
@@ -61,7 +70,11 @@ function drawDefaultAvatar(g:Phaser.GameObjects.Graphics,a:Avatar,x:number,y:num
 }
 
 
-const FACING:Record<Avatar["direction"],Facing>={up:"north",down:"south",left:"west",right:"east"};
+/** The middle of a cell in board pixels. */
+const mid=(hex:boolean|undefined,cell:Cell)=>{const at=center(hex,cell);return {x:at.x*TILE,y:at.y*TILE};};
+const shape=(hex:boolean|undefined,cell:Cell)=>corners(hex,cell).map(p=>new Phaser.Math.Vector2(p.x*TILE,p.y*TILE));
+
+const FACING:Record<Avatar["direction"],Facing>={up:"north",down:"south",left:"west",right:"east",upleft:"west",upright:"east",downleft:"west",downright:"east"};
 const compositions=createCompositionCache();
 const decoded=new Map<string,ModularAppearance|null>();
 function appearanceOf(id:string|undefined):ModularAppearance|null{
@@ -82,8 +95,8 @@ function drawCharacter(g:Phaser.GameObjects.Graphics,look:ModularAppearance,a:Av
 
 export type MapPoint=Pick<PublicPoi,"id"|"kind"|"position"|"open"|"used">&{hidden?:boolean};
 const POI_COLORS:Record<PublicPoi["kind"],number>={chest:0xc9974f,door:0x9a6b45,npc:0x7bbba8,sign:0xd8d0b0,puzzle:0xb59ad9};
-function drawPoint(g:Phaser.GameObjects.Graphics,p:MapPoint){
-  const X=p.position.x*TILE,Y=p.position.y*TILE,alpha=p.hidden?0.35:1;
+function drawPoint(g:Phaser.GameObjects.Graphics,p:MapPoint,hex?:boolean){
+  const at=mid(hex,p.position),X=at.x-16,Y=at.y-16,alpha=p.hidden?0.35:1;
   g.fillStyle(0x17201d,alpha*.8).fillRect(X+5,Y+5,22,22);
   g.fillStyle(POI_COLORS[p.kind],alpha);
   if(p.kind==="door")g.fillRect(X+(p.open?7:10),Y+6,p.open?4:12,20);
@@ -94,18 +107,18 @@ function drawPoint(g:Phaser.GameObjects.Graphics,p:MapPoint){
   g.lineStyle(1,p.used?0x6b756c:0xf4d48a,alpha).strokeRect(X+5,Y+5,22,22);
 }
 const PING_MS=3000,MARK_MS=15000;
-function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number){
-  const x0=m.from.x*TILE+16,y0=m.from.y*TILE+16,x=m.to.x*TILE+16,y=m.to.y*TILE+16;
+function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number,hex?:boolean){
+  const {x:x0,y:y0}=mid(hex,m.from),{x,y}=mid(hex,m.to);
   if(m.kind==="ping"){const t=((now-m.at)%900)/900;g.lineStyle(3,0xffd166,1-t).strokeCircle(x0,y0,6+t*30);g.fillStyle(0xffd166,1).fillCircle(x0,y0,4);return;}
-  for(const c of areaCells(m))g.fillStyle(0xffa53c,.3).fillRect(c.x*TILE+1,c.y*TILE+1,TILE-2,TILE-2);
+  for(const c of areaCells(m,hex))g.fillStyle(0xffa53c,.3).fillPoints(shape(hex,c),true);
   g.lineStyle(2,0xfff3c8,.95).lineBetween(x0,y0,x,y);g.fillStyle(0xfff3c8,1).fillCircle(x0,y0,4).fillCircle(x,y,4);
 }
 const EFFECT_MS=1200,IMPACT_DELAY=350,SHAKE_MS=450;
-function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
+function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?:boolean){
   const t=(now-e.at)/EFFECT_MS;
   if(t<0||t>=1||e.visual==="none")return;
   const color=Number.parseInt(e.color.slice(1),16),alpha=1-t*.7;
-  const x0=e.from.x*TILE+16,y0=e.from.y*TILE+16,x=e.x*TILE+16,y=e.y*TILE+16;
+  const {x:x0,y:y0}=mid(hex,e.from),{x,y}=mid(hex,e);
   if(e.visual==="projectile"){const f=Math.min(1,t*1.6);g.fillStyle(color,alpha).fillCircle(x0+(x-x0)*f,y0+(y-y0)*f,6);}
   else if(e.visual==="beam")g.lineStyle(5,color,alpha).lineBetween(x0,y0,x,y);
   else if(e.visual==="circle")g.lineStyle(3,color,alpha).strokeCircle(x,y,8+t*26);
@@ -115,7 +128,8 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number){
 export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
-  const W=raster?raster.width*scale:scene.grid.width*TILE,H=raster?raster.height*scale:scene.grid.height*TILE;
+  const hex=scene.grid.hex,size=gridSize(hex,scene.grid.width,scene.grid.height);
+  const W=raster?raster.width*scale:size.width*TILE,H=raster?raster.height*scale:size.height*TILE;
   const node = useRef<HTMLDivElement>(null);
   const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, fog });
   const fogDrawn = useRef(-1);
@@ -155,6 +169,10 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           image.onerror=()=>{if(!disposed&&this.sys.isActive())this.add.text(12,12,"Não foi possível exibir a imagem.",{color:"#fff"});};
           image.src=raster.dataUrl;
         }else (current.current.renderers?.terrain??drawDefaultTerrain)(this.terrain,scene);
+        if(hex&&(covered||raster?.dataUrl)){
+          const lines=this.add.graphics().setDepth(-.5).lineStyle(1,0xf2ead2,.22);
+          for(let y=0;y<scene.grid.height;y++)for(let x=0;x<scene.grid.width;x++)lines.strokePoints(shape(true,{x,y}),true);
+        }
         const fit = () => {
           const cam=this.cameras.main;
           cam.setZoom(Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36)));
@@ -165,7 +183,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         this.input.on("pointerdown", (p:Phaser.Input.Pointer) => {
           if(!p.leftButtonDown()) return;
           const world=this.cameras.main.getWorldPoint(p.x,p.y);
-          current.current.onDestination({x:Math.floor(world.x/TILE),y:Math.floor(world.y/TILE)});
+          current.current.onDestination(cellAt(hex,world.x/TILE,world.y/TILE));
         });
         this.input.on("wheel", (_p:unknown,_objects:unknown,_dx:number,dy:number) => {
           const cam=this.cameras.main;
@@ -183,13 +201,14 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         const g=this.actors;
         g.clear();
         this.markers.clear();
-        for(const p of current.current.points)drawPoint(this.markers,p);
+        for(const p of current.current.points)drawPoint(this.markers,p,hex);
         if(target){
-          g.lineStyle(2,0xd5b66f,0.9).strokeRect(target.x*TILE+4,target.y*TILE+4,24,24);
-          g.fillStyle(0xe0bd78,0.22).fillRect(target.x*TILE+4,target.y*TILE+4,24,24);
+          const at=mid(hex,target);
+          g.lineStyle(2,0xd5b66f,0.9).strokeRect(at.x-12,at.y-12,24,24);
+          g.fillStyle(0xe0bd78,0.22).fillRect(at.x-12,at.y-12,24,24);
         }
         for(const [id,a] of Object.entries(view.players)){
-          const X=a.x*TILE+16,Y=a.y*TILE+16;
+          const {x:X,y:Y}=mid(hex,a);
           let pos=this.positions.get(id);
           if(!pos){pos={x:X,y:Y};this.positions.set(id,pos);}
           const moving=Math.abs(pos.x-X)+Math.abs(pos.y-Y)>1;
@@ -222,7 +241,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         this.overlay.clear();
         current.current.renderers?.overlay?.(this.overlay,view,scene);
         const now=performance.now();
-        for(const effect of current.current.effects)drawEffect(this.overlay,effect,now);
+        for(const effect of current.current.effects)drawEffect(this.overlay,effect,now,hex);
         this.showMarks(now);
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}
       }
@@ -254,11 +273,11 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
       showMarks(now:number){
         const live=current.current.marks.filter(m=>now-m.at<(m.kind==="ping"?PING_MS:MARK_MS));
         for(const m of live){
-          drawMark(this.overlay,m,now);
+          drawMark(this.overlay,m,now,hex);
           let label=this.markLabels.get(m.by);
           if(!label){label=this.add.text(0,0,"",{fontFamily:"monospace",fontSize:"10px",color:"#fff3c8",backgroundColor:"#10140fcc",padding:{x:3,y:2}}).setOrigin(.5,1).setDepth(4);this.markLabels.set(m.by,label);}
           const end=m.kind==="ping"?m.from:m.to;
-          label.setText(m.kind==="ping"?m.name:`${m.name}: ${distanceText(squares(m.from,m.to))}`).setPosition(end.x*TILE+16,end.y*TILE);
+          label.setText(m.kind==="ping"?m.name:`${m.name}: ${distanceText(squares(m.from,m.to,hex))}`).setPosition(mid(hex,end).x,mid(hex,end).y-16);
         }
         for(const [by,label] of this.markLabels)if(!live.some(m=>m.by===by)){label.destroy();this.markLabels.delete(by);}
       }
@@ -271,7 +290,8 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           this.shown.add(i.key);
           const text=i.kind==="miss"?"errou":(i.kind==="heal"?"+":"−")+i.amount+(i.critical?"!":"");
           const color={damage:"#ff6b5e",heal:"#8ee6a0",miss:"#d9d5c5"}[i.kind];
-          const node=this.add.text(i.x*TILE+16,i.y*TILE+8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#10140f",strokeThickness:4})
+          const at=mid(hex,i);
+          const node=this.add.text(at.x,at.y-8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#10140f",strokeThickness:4})
             .setOrigin(.5,1).setDepth(3).setVisible(false);
           this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,IMPACT_DELAY-(now-i.at)),duration:1100,ease:"Quad.easeIn",
             onStart:()=>node.setVisible(true),onComplete:()=>node.destroy()});

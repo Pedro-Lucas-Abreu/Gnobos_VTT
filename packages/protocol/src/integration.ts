@@ -8,7 +8,7 @@ export type SceneViewV1 = Readonly<{
   schemaVersion: 1;
   id: string;
   title: string;
-  grid: Readonly<{ width: number; height: number; cells: readonly (0 | 1 | 2 | 3)[] }>;
+  grid: Readonly<{ width: number; height: number; cells: readonly (0 | 1 | 2 | 3)[]; hex?: true }>;
 }>;
 
 export type AppearanceRefV1 = Readonly<{ schemaVersion: 1; appearanceId: string }>;
@@ -33,6 +33,7 @@ export function isSceneView(value: unknown): value is SceneViewV1 {
     Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0 &&
     width <= 65536 && height <= 65536 && width * height <= 1_000_000 &&
     Array.isArray(cells) && cells.length === width * height &&
+    (grid.hex === undefined || grid.hex === true) &&
     Array.from(cells).every(c => c === 0 || c === 1 || c === 2 || c === 3);
 }
 
@@ -41,7 +42,7 @@ export function projectSceneView(value: unknown): SceneViewV1 | undefined {
   if (!isSceneView(value)) return;
   return {
     schemaVersion: 1, id: value.id, title: value.title,
-    grid: { width: value.grid.width, height: value.grid.height, cells: [...value.grid.cells] },
+    grid: { width: value.grid.width, height: value.grid.height, cells: [...value.grid.cells], ...(value.grid.hex ? { hex: true as const } : {}) },
   };
 }
 

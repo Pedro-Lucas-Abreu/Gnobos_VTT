@@ -1,3 +1,4 @@
+import {center,hexLine} from "../hex.ts";
 import {blocksSight,inBounds,type Cell,type Grid} from "../terrain.ts";
 
 export const MAX_LIGHTS=32;
@@ -36,6 +37,11 @@ export function lineOfSight(grid:Grid,from:Cell,to:Cell):boolean{
   if(!inBounds(grid,from)||!inBounds(grid,to))return false;
   if(from.x===to.x&&from.y===to.y)return true;
   if(blocksSight(grid,from))return false;
+  if(grid.hex){
+    // A ray along an edge is stopped only when both cells beside it are opaque.
+    const one=hexLine(from,to,1),other=hexLine(from,to,-1);
+    return one.slice(1,-1).every((cell,i)=>!blocksSight(grid,cell)||!blocksSight(grid,other[i+1]!));
+  }
   let x=from.x,y=from.y;
   const nx=Math.abs(to.x-x),ny=Math.abs(to.y-y),sx=Math.sign(to.x-x),sy=Math.sign(to.y-y);
   let ix=0,iy=0;
@@ -52,9 +58,9 @@ export function lineOfSight(grid:Grid,from:Cell,to:Cell):boolean{
 }
 function* within(grid:Grid,origin:Cell,radius:number):Iterable<{cell:Cell;distance:number}>{
   for(let y=Math.max(0,origin.y-radius);y<=Math.min(grid.height-1,origin.y+radius);y++){
-    for(let x=Math.max(0,origin.x-radius);x<=Math.min(grid.width-1,origin.x+radius);x++){
-      const d=Math.hypot(x-origin.x,y-origin.y);
-      if(d<=radius)yield {cell:{x,y},distance:d};
+    for(let x=Math.max(0,origin.x-radius-1);x<=Math.min(grid.width-1,origin.x+radius+1);x++){
+      const a=center(grid.hex,origin),b=center(grid.hex,{x,y}),d=Math.hypot(b.x-a.x,b.y-a.y);
+      if(d<=radius+1e-9)yield {cell:{x,y},distance:d};
     }
   }
 }

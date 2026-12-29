@@ -188,3 +188,8 @@ Juntada a frente CHAR (PR #50): criação de personagem e subida de nível guiad
 
 Added download/restore of the table (see `docs/agents/changes/19-backup.md`); token images, selling, tabs and audio are described in their own fragments. Checked: typecheck, unit 168/168, build, e2e 28/28 (Linux only, no real phone, no Windows or Tailscale).
 Next concrete step: run `iniciar-mesa.bat` on the master's Windows PC (about January 9) and play a short session, including a backup and restore.
+
+## 2026-12-29: hexagonal maps
+
+The group usually plays on hexes (pointy top). Added as a per-map option (`docs/agents/changes/19-hex-grid.md`). Checked: typecheck, unit 170/170, build, e2e 29/29 (Linux only).
+Next concrete step unchanged: first run on the master's Windows PC, and try one of the group's real hex maps to check alignment.

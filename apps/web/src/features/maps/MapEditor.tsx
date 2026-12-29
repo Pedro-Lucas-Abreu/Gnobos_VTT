@@ -1,3 +1,4 @@
+import {neighbors} from "../../../../../packages/world/src/hex.ts";
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type PointerEvent} from "react";
 import {effectiveGrid,paintFog,canToggleDoor,MAX_DOORS,sameCell,type Door,type FogMode} from "../../../../../packages/world/src/maps/scene-controls.ts";
 import {blocksSight,canWalk,type Cell,type Grid} from "@gnobos/world/terrain";
@@ -84,7 +85,7 @@ export function MapEditor({initialDocument,onDocumentChange,libraryControl}:MapE
  }
  function addCompanion(){
    const from=position.current;if(!from)return;
-   const neighbor=[{x:from.x+1,y:from.y},{x:from.x-1,y:from.y},{x:from.x,y:from.y+1},{x:from.x,y:from.y-1}].find(c=>canWalk(grid,c));
+   const neighbor=neighbors(grid.hex,from).find(c=>canWalk(grid,c));
    if(!neighbor){setStatus("Não há uma célula livre adjacente.");return;}
    setCompanion({id:"b",cell:neighbor,sight:12,darkvision:0,torch:0});
    setStatus("Segundo personagem adicionado à prévia.");
@@ -121,7 +122,7 @@ export function MapEditor({initialDocument,onDocumentChange,libraryControl}:MapE
    const id=crypto.randomUUID();editDoors([...doors,{id,cell,axis:"horizontal",open:false}]);setSelectedDoor(id);setStatus("Porta adicionada.");
  }
  function fogStroke(base:MapDocumentV1,a:Cell,b:Cell,mode:FogMode,size:BrushSize){
-   return {...base,fog:paintFog(base.grid,base.fog,strokeCells(a,b,size),mode)};
+   return {...base,fog:paintFog(base.grid,base.fog,strokeCells(a,b,size,base.grid.hex),mode)};
  }
  function setAllFog(mode:FogMode){
    if(!window.confirm("Aplicar neblina a todo o mapa? Você pode desfazer."))return;
@@ -242,6 +243,14 @@ export function MapEditor({initialDocument,onDocumentChange,libraryControl}:MapE
   stroke.current=null;setDraft(null);if(!cancel){apply(active.draft);setStatus(active.tool==="fog"?"Neblina atualizada.":"Colisão atualizada.");}
   if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
  }
+ function setShape(hex:boolean){
+  if(hex===!!doc.grid.hex||draft)return;
+  try{
+    const next=realign(state.present,state.present.alignment,hex);
+    if((state.present.grid.cells.some(c=>c!==0)||state.present.lighting?.lights.length||state.present.doors?.length||state.present.fog)&&!window.confirm("Trocar o formato da grade reinicia paredes, luzes, portas e neblina. Continuar?"))return;
+    setVertices([]);setVisionPreview(false);setSelectedLight("");setCalibrating(false);setAnchor(null);apply(next);setStatus(hex?"Grade hexagonal.":"Grade quadrada.");
+  }catch(e){setStatus((e as Error).message);}
+ }
  function applyAlignment(){
   try{setVertices([]);const next=realign(state.present,alignment);if(next!==state.present){if((state.present.lighting?.lights.length||state.present.doors?.length||state.present.fog)&&!window.confirm("Realinhar a grade remove luzes, portas e neblina. Continuar?"))return;setVisionPreview(false);setSelectedLight("");apply(next);setStatus("Grade realinhada. As colisões foram reiniciadas; use Desfazer para recuperar.");}else setStatus("A grade já está alinhada.");}
   catch(e){setStatus((e as Error).message);}
@@ -305,10 +314,11 @@ export function MapEditor({initialDocument,onDocumentChange,libraryControl}:MapE
    {!visionPreview&&<aside className="map-right">
     <h2>Configuração</h2><label>Nome do mapa<input value={doc.title} maxLength={120} onChange={e=>{const title=e.target.value;if(title.trim())apply({...state.present,title});}}/></label>
     <div className="map-rule"/><h3>Alinhamento da grade</h3>
+    <label>Formato da grade<select value={doc.grid.hex?"hex":"square"} disabled={!!draft||busy} onChange={e=>setShape(e.target.value==="hex")}><option value="square">Quadrados</option><option value="hex">Hexágonos (ponta para cima)</option></select></label>
     <label>Tamanho da célula (px)<input type="number" min={4} max={512} value={alignment.cellSize} onChange={e=>setAlignment({...alignment,cellSize:Number(e.target.value)})}/></label>
     <div className="map-origin"><label>Origem X<input type="number" min={0} value={alignment.originX} onChange={e=>setAlignment({...alignment,originX:Number(e.target.value)})}/></label><label>Origem Y<input type="number" min={0} value={alignment.originY} onChange={e=>setAlignment({...alignment,originY:Number(e.target.value)})}/></label></div>
     <button onClick={applyAlignment} disabled={!!draft||calibrating}>Aplicar grade</button>
-    <button aria-pressed={calibrating} disabled={!!draft||busy} onClick={()=>{setVisionPreview(false);setVertices([]);setCalibrating(!calibrating);setAnchor(null);stopRoute();setStatus(calibrating?"Alinhamento cancelado.":"Clique em um cruzamento da grade desenhada na imagem.");}}>{calibrating?"Cancelar alinhamento":"Alinhar com o mouse"}</button><p className="map-help">O realinhamento reinicia colisões, luzes, portas e neblina. É possível desfazer.</p>
+    <button aria-pressed={calibrating} disabled={!!draft||busy||!!doc.grid.hex} onClick={()=>{setVisionPreview(false);setVertices([]);setCalibrating(!calibrating);setAnchor(null);stopRoute();setStatus(calibrating?"Alinhamento cancelado.":"Clique em um cruzamento da grade desenhada na imagem.");}}>{calibrating?"Cancelar alinhamento":"Alinhar com o mouse"}</button><p className="map-help">O realinhamento reinicia colisões, luzes, portas e neblina. É possível desfazer.</p>
     <div className="map-rule"/><h3>Visualização</h3>
     <label className="map-check"><input type="checkbox" checked={showGrid} onChange={e=>setShowGrid(e.target.checked)}/> Mostrar grade</label>
     <label className="map-check"><input type="checkbox" checked={showMovement} onChange={e=>setShowMovement(e.target.checked)}/> Bloqueio de movimento</label>

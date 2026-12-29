@@ -1,3 +1,4 @@
+import { cellAt, disk, tileRect } from "../../../packages/world/src/hex.ts";
 import { LIGHTS, type LightKind } from "@gnobos/protocol";
 import type { DoorViewV1, MapViewV1, PublishedSceneV1 } from "@gnobos/protocol";
 import { computeIllumination, DEFAULT_LIGHTING, type LightingConfig } from "@gnobos/world/maps/lighting";
@@ -50,7 +51,7 @@ export class MapWorld {
     const { scene, raster } = this.published, { dataUrl: _, ...frame } = raster!;
     return {
       revision: this.published.revision, spawn: { x: 0, y: 0 }, fog: true, raster: frame,
-      scene: { ...scene, grid: { width: scene.grid.width, height: scene.grid.height, cells: scene.grid.cells.map(() => 3 as const) } },
+      scene: { ...scene, grid: { width: scene.grid.width, height: scene.grid.height, cells: scene.grid.cells.map(() => 3 as const), ...(scene.grid.hex ? { hex: true as const } : {}) } },
     };
   }
 
@@ -97,17 +98,28 @@ export class MapWorld {
     if (!indices.length) return [];
     const { cellSize: s, originX, originY } = this.published.raster!;
     const source = this.pixels ??= decodePng(this.published.raster!.dataUrl!);
-    const limit = Math.max(1, Math.floor(ATLAS_PIXELS / (s * s))), atlases = [];
+    const { hex, width: across } = this.grid;
+    const at = (i: number) => ({ x: i % across, y: Math.floor(i / across) });
+    const tall = tileRect(hex, s, originX, originY, { x: 0, y: 0 }).height;
+    const limit = Math.max(1, Math.floor(ATLAS_PIXELS / (s * tall))), atlases = [];
     for (let start = 0; start < indices.length; start += limit) {
       const batch = indices.slice(start, start + limit), columns = Math.min(batch.length, Math.max(1, Math.floor(1024 / s)));
       const key = batch.join(","), cached = this.encoded.get(key);
       if (cached) { atlases.push({ dataUrl: cached, columns, indices: batch }); continue; }
-      const width = columns * s, height = Math.ceil(batch.length / columns) * s, rgba = new Uint8Array(width * height * 4);
-      batch.forEach((cell, n) => {
-        const x = originX + (cell % this.grid.width) * s, y = originY + Math.floor(cell / this.grid.width) * s;
-        for (let row = 0; row < s; row++) {
-          const from = ((y + row) * source.width + x) * 4;
-          rgba.set(source.rgba.subarray(from, from + s * 4), ((Math.floor(n / columns) * s + row) * width + (n % columns) * s) * 4);
+      const width = columns * s, height = Math.ceil(batch.length / columns) * tall, rgba = new Uint8Array(width * height * 4);
+      batch.forEach((i, n) => {
+        const cell = at(i), box = tileRect(hex, s, originX, originY, cell);
+        const toX = (n % columns) * s, toY = Math.floor(n / columns) * tall;
+        for (let row = 0; row < box.height; row++) for (let col = 0; col < s; col++) {
+          const x = box.left + col, y = box.top + row;
+          if (x < 0 || y < 0 || x >= source.width || y >= source.height) continue;
+          // A hexagon's box overlaps its neighbours, which must not leak into it.
+          if (hex) {
+            const owner = cellAt(true, (x + 0.5 - originX) / s, (y + 0.5 - originY) / s);
+            if (owner.x !== cell.x || owner.y !== cell.y) continue;
+          }
+          const from = (y * source.width + x) * 4;
+          rgba.set(source.rgba.subarray(from, from + 4), ((toY + row) * width + toX + col) * 4);
         }
       });
       const dataUrl = encodePng({ width, height, rgba });
@@ -137,8 +149,7 @@ export class MapWorld {
 
   paint(center: Cell, mode: FogMode): boolean {
     if (!this.fogged || center.x >= this.grid.width || center.y >= this.grid.height) return false;
-    const cells: Cell[] = [];
-    for (let dy = -FOG_RADIUS; dy <= FOG_RADIUS; dy++) for (let dx = -FOG_RADIUS; dx <= FOG_RADIUS; dx++) cells.push({ x: center.x + dx, y: center.y + dy });
+    const cells = [...disk(this.grid.hex, center, FOG_RADIUS)];
     this.secret = { ...this.secret, fog: paintFog(this.grid, this.secret.fog, cells, mode) };
     return true;
   }

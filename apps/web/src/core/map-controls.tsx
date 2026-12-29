@@ -1,3 +1,4 @@
+import {steps} from "../../../../packages/world/src/hex.ts";
 import {DOOR_TOGGLE} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
 
@@ -10,7 +11,7 @@ export const TOOL_HINTS:Record<MasterTool,string>={
 /** Doors within reach of this session's character. */
 export function DoorPanel({session}:{session:TableSession}){
   const {me,doors,online,view,gm}=session;
-  const near=me?doors.filter(d=>Math.abs(d.x-me.x)+Math.abs(d.y-me.y)===1):[];
+  const near=me?doors.filter(d=>steps(session.published.scene.grid.hex,me,d)===1):[];
   if(!near.length)return null;
   return <section aria-label="Portas ao alcance">{near.map(d=><button className="subtle prepare-button" key={d.id} disabled={!online||(view.paused&&!gm)} onClick={()=>session.send(DOOR_TOGGLE,{id:d.id})}>{d.open?"Fechar porta":"Abrir porta"} ({d.x+1}, {d.y+1})</button>)}</section>;
 }

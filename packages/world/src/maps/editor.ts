@@ -1,3 +1,4 @@
+import {disk,hexLine} from "../hex.ts";
 import { fillRegion, inBounds, paint, paintRect, OPEN, type Cell, type Terrain } from "../terrain.ts";
 import {effectiveGrid} from "./scene-controls.ts";
 import { findPath } from "../navigation.ts";
@@ -30,10 +31,11 @@ export function lineCells(a:Cell,b:Cell):Cell[] {
 }
 export const BRUSH_SIZES=[1,3,5,7] as const;
 export type BrushSize=typeof BRUSH_SIZES[number];
-/** Square brush, interpolated along the entire stroke; clipped by paint(). */
-export function* strokeCells(a:Cell,b:Cell,size:BrushSize):Iterable<Cell>{
+/** Square (or hexagonal) brush, interpolated along the entire stroke; clipped by paint(). */
+export function* strokeCells(a:Cell,b:Cell,size:BrushSize,hex?:boolean):Iterable<Cell>{
   if(!BRUSH_SIZES.includes(size))throw new RangeError("Invalid brush size");
   const radius=(size-1)/2;
+  if(hex){for(const p of hexLine(a,b))yield* disk(true,p,radius);return;}
   for(const p of lineCells(a,b))for(let dy=-radius;dy<=radius;dy++)for(let dx=-radius;dx<=radius;dx++)yield {x:p.x+dx,y:p.y+dy};
 }
 export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn"|"polygon"|"pan"|"light"|"door"|"fog">,layer:Layer,a:Cell,b:Cell=a,clear=false,size:BrushSize=1):MapDocumentV1 {
@@ -41,7 +43,7 @@ export function editCells(doc:MapDocumentV1,tool:Exclude<Tool,"test"|"spawn"|"po
   const value:Terrain=tool==="erase"||clear?OPEN:layer;
   const grid=tool==="rectangle"?paintRect(doc.grid,a,b,value,layer)
     :tool==="fill"?fillRegion(doc.grid,b,value,layer)
-    :paint(doc.grid,strokeCells(a,b,size),value,layer);
+    :paint(doc.grid,strokeCells(a,b,size,doc.grid.hex),value,layer);
   return replaceGrid(doc,grid);
 }
 /** Change only selected layer bits, including on cells that also have other flags. */
@@ -60,7 +62,16 @@ function intersects(a:Cell,b:Cell,c:Cell,d:Cell){
 /** Vertices are cell centers. Include the boundary, then scan-convert the interior.
  * Reject self-crossing and degenerate polygons rather than silently picking a fill rule. */
 export function editPolygon(doc:MapDocumentV1,layer:Layer,vertices:readonly Cell[],clear=false):MapDocumentV1{
-  if(vertices.length<3||vertices.length>MAX_POLYGON_POINTS||vertices.some(p=>!inBounds(doc.grid,p)))throw new Error("Selecione de 3 a 64 vértices válidos.");
+  const hex=!!doc.grid.hex;
+  const points=hex?vertices.map(p=>({x:2*p.x+(p.y&1),y:p.y})):vertices;
+  const cells=polygonArea(vertices.length,vertices.every(p=>inBounds(doc.grid,p)),points);
+  const real=hex?[...cells].filter(p=>((p.x^p.y)&1)===0).map(p=>({x:(p.x-(p.y&1))/2,y:p.y})):cells;
+  // The outline itself is drawn with hex runs so it has no gaps.
+  const edge=hex?vertices.flatMap((p,i)=>hexLine(p,vertices[(i+1)%vertices.length]!)):[];
+  return replaceGrid(doc,paint(doc.grid,[...real,...edge],clear?OPEN:layer,layer));
+}
+function polygonArea(count:number,inside:boolean,vertices:readonly Cell[]):Iterable<Cell>{
+  if(count<3||count>MAX_POLYGON_POINTS||!inside)throw new Error("Selecione de 3 a 64 vértices válidos.");
   if(vertices.some((p,i)=>vertices.slice(i+1).some(q=>same(p,q))))throw new Error("O polígono tem vértices repetidos.");
   const n=vertices.length;
   let area=0;
@@ -91,6 +102,6 @@ export function editPolygon(doc:MapDocumentV1,layer:Layer,vertices:readonly Cell
       }
     }
   }
-  return replaceGrid(doc,paint(doc.grid,polygonCells(),clear?OPEN:layer,layer));
+  return polygonCells();
 }
 export function testPath(doc:MapDocumentV1,from:Cell,to:Cell):Cell[]|undefined{return findPath(effectiveGrid(doc.grid,doc.doors??[]),from,to);}

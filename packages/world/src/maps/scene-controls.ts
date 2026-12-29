@@ -1,3 +1,4 @@
+import {steps} from "../hex.ts";
 import {inBounds, type Cell, type Grid, type Terrain} from "../terrain.ts";
 import type {VisionField} from "./lighting.ts";
 
@@ -44,5 +45,5 @@ export function maskHiddenMemory(memory:Uint8Array,fog?:ManualFog):Uint8Array{
  return Uint8Array.from(memory,(v,i)=>fog.cells[i]===1?0:v);
 }
 export function canToggleDoor(door:Door,observer:Cell,visible:Uint8Array,grid:Grid):boolean{
- return Math.abs(door.cell.x-observer.x)+Math.abs(door.cell.y-observer.y)===1&&visible[door.cell.y*grid.width+door.cell.x]===1;
+ return steps(grid.hex,observer,door.cell)===1&&visible[door.cell.y*grid.width+door.cell.x]===1;
 }

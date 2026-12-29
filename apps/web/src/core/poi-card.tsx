@@ -1,3 +1,4 @@
+import {steps} from "../../../../packages/world/src/hex.ts";
 import {useState} from "react";
 import {SELL_ASK,POI_BUY,POI_INTERACT,type Ware} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
@@ -16,7 +17,7 @@ export function PoiCard({session}:{session:TableSession}){
   const known=pois.cards[card.id];
   const image=found?.image??(known?.hasImage?images[card.id]:undefined);
   const messages=found?.messages??known?.messages??[];
-  const distance=point&&me?Math.abs(me.x-point.position.x)+Math.abs(me.y-point.position.y):Infinity;
+  const distance=point&&me?steps(session.published.scene.grid.hex,me,point.position):Infinity;
   const near=!!point&&distance<=point.range;
   const title=found?.title??point!.label;
   return <div className="poi-veil" onClick={features.closeCard}>

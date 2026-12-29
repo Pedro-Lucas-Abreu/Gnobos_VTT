@@ -1,3 +1,4 @@
+import {cellAt,center,HEX_RADIUS,HEX_ROW} from "../hex.ts";
 import { canWalk, makeGrid, type Cell, type Grid, type Terrain } from "../terrain.ts";
 import {validateLighting,type LightingConfig} from "./lighting.ts";
 import {effectiveGrid,validateDoors,validateFog,type Door,type ManualFog} from "./scene-controls.ts";
@@ -59,23 +60,25 @@ function parseImage(value:unknown):MapImage {
   return {kind:"raster",width,height,mime:img.mime,dataUrl:img.dataUrl};
 }
 
-export function dimensions(image:Pick<MapImage,"width"|"height">,alignment:GridAlignment) {
+export function dimensions(image:Pick<MapImage,"width"|"height">,alignment:GridAlignment,hex?:boolean) {
   const widthPx=int(image.width,8,MAX_IMAGE_SIDE),heightPx=int(image.height,8,MAX_IMAGE_SIDE);
   const cellSize=int(alignment.cellSize,4,512);
   const originX=int(alignment.originX,0,widthPx-1),originY=int(alignment.originY,0,heightPx-1);
-  const width=Math.floor((widthPx-originX)/cellSize),height=Math.floor((heightPx-originY)/cellSize);
+  const width=Math.floor((widthPx-originX)/cellSize-(hex?.5:0));
+  const height=hex?Math.floor(((heightPx-originY)/cellSize-2*HEX_RADIUS)/HEX_ROW)+1:Math.floor((heightPx-originY)/cellSize);
   if(width<1||height<1||width*height>MAX_EDITOR_CELLS)throw new Error("A grade deve ter entre 1 e 65.536 células completas.");
   return {width,height};
 }
 export function pixelToCell(doc:MapDocumentV1,x:number,y:number):Cell|undefined {
   if(!Number.isFinite(x)||!Number.isFinite(y))return;
   const {originX,originY,cellSize}=doc.alignment;
-  const cell={x:Math.floor((x-originX)/cellSize),y:Math.floor((y-originY)/cellSize)};
+  const cell=cellAt(doc.grid.hex,(x-originX)/cellSize,(y-originY)/cellSize);
   if(cell.x>=0&&cell.y>=0&&cell.x<doc.grid.width&&cell.y<doc.grid.height)return cell;
 }
 export function cellCenter(doc:MapDocumentV1,cell:Cell) {
   const {originX,originY,cellSize}=doc.alignment;
-  return {x:originX+(cell.x+.5)*cellSize,y:originY+(cell.y+.5)*cellSize};
+  const at=center(doc.grid.hex,cell);
+  return {x:originX+at.x*cellSize,y:originY+at.y*cellSize};
 }
 export function firstWalkable(grid:Grid):Cell|null {
   const i=grid.cells.findIndex(c=>(c&1)===0);
@@ -86,10 +89,10 @@ export function replaceGrid(doc:MapDocumentV1,grid:Grid):MapDocumentV1 {
   const effective=effectiveGrid(grid,doc.doors??[]);
   return {...doc,grid,spawn:doc.spawn&&canWalk(effective,doc.spawn)?doc.spawn:firstWalkable(effective)};
 }
-export function realign(doc:MapDocumentV1,alignment:GridAlignment):MapDocumentV1 {
-  const {width,height}=dimensions(doc.image,alignment);
-  if(doc.alignment.cellSize===alignment.cellSize&&doc.alignment.originX===alignment.originX&&doc.alignment.originY===alignment.originY)return doc;
-  const grid=makeGrid(width,height);
+export function realign(doc:MapDocumentV1,alignment:GridAlignment,hex:boolean=!!doc.grid.hex):MapDocumentV1 {
+  const {width,height}=dimensions(doc.image,alignment,hex);
+  if(hex===!!doc.grid.hex&&doc.alignment.cellSize===alignment.cellSize&&doc.alignment.originX===alignment.originX&&doc.alignment.originY===alignment.originY)return doc;
+  const grid:Grid=hex?{...makeGrid(width,height),hex:true}:makeGrid(width,height);
   const {doors:_doors,fog:_fog,...rest}=doc;
   return {...rest,alignment:{...alignment},grid,spawn:firstWalkable(grid),...(doc.lighting?{lighting:{...doc.lighting,lights:[]}}:{})};
 }
@@ -108,11 +111,11 @@ export function validateDocument(value:unknown):MapDocumentV1 {
   if(doc.schemaVersion!==1)throw new Error("Versão de documento não suportada.");
   const image=parseImage(doc.image), a=object(doc.alignment);
   const alignment={cellSize:int(a.cellSize,4,512),originX:int(a.originX,0,image.width-1),originY:int(a.originY,0,image.height-1)};
-  const {width,height}=dimensions(image,alignment);
-  const grid=object(doc.grid);
+  const grid=object(doc.grid),hex=grid.hex===true;
+  const {width,height}=dimensions(image,alignment,hex);
   if(grid.width!==width||grid.height!==height||!Array.isArray(grid.cells)||grid.cells.length!==width*height||
       !Array.from(grid.cells).every(c=>c===0||c===1||c===2||c===3))throw new Error("Máscara de colisão incompatível com a grade.");
-  const safeGrid:Grid={width,height,cells:[...grid.cells] as Terrain[]};
+  const safeGrid:Grid={width,height,cells:[...grid.cells] as Terrain[],...(hex?{hex:true as const}:{})};
   const doors=doc.doors===undefined?undefined:validateDoors(doc.doors,safeGrid);
   const fog=doc.fog===undefined?undefined:validateFog(doc.fog,safeGrid);
   let spawn:Cell|null=null;

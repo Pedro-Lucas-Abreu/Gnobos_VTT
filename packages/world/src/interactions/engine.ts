@@ -1,3 +1,4 @@
+import {steps} from "../hex.ts";
 import type {Condition,PoiScene,PoiState,PublicView,TrustedActor} from "./model.ts";
 
 export function initialPoiState(scene:PoiScene):PoiState {
@@ -37,7 +38,7 @@ export function interact(scene:PoiScene,state:PoiState,actor:TrustedActor,comman
   const p=scene.points.find(p=>p.id===command.poiId),r=state.points.find(r=>r.id===command.poiId);
   if(!p||!r||!r.revealed||r.used&&p.once)return fail(state,"unavailable");
   if(!Number.isSafeInteger(actor.position.x)||!Number.isSafeInteger(actor.position.y)||
-    Math.abs(actor.position.x-p.position.x)+Math.abs(actor.position.y-p.position.y)>p.range)return fail(state,"unavailable");
+    steps(actor.hex,actor.position,p.position)>p.range)return fail(state,"unavailable");
   if(p.condition&&!check(p.condition,state,actor.id,command.answer))return fail(state,"condition");
   const messages:string[]=[],items=[...owned(state,actor.id)],flags=[...state.flags],points=state.points.map(v=>({...v}));
   for(const a of p.actions){

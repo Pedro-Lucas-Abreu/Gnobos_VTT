@@ -1,3 +1,4 @@
+import {steps} from "../../../../packages/world/src/hex.ts";
 import {useState} from "react";
 import {POI_OVERRIDE,POI_SAVE} from "@gnobos/protocol";
 import type {Poi,PoiScene} from "@gnobos/world/interactions/model";
@@ -25,7 +26,7 @@ export function PoiManager({session,onClose,initial=""}:{session:TableSession;on
     // Nearest cell to the master without a point or an avatar, so the marker is visible.
     const free=Array.from({length:grid.width*grid.height},(_,i)=>({x:i%grid.width,y:Math.floor(i/grid.width)}))
       .filter(c=>![...points.map(p=>p.position),...Object.values(session.view.players)].some(p=>p.x===c.x&&p.y===c.y))
-      .sort((a,b)=>Math.abs(a.x-me.x)+Math.abs(a.y-me.y)-Math.abs(b.x-me.x)-Math.abs(b.y-me.y))[0];
+      .sort((a,b)=>steps(session.published.scene.grid.hex,me,a)-steps(session.published.scene.grid.hex,me,b))[0];
     if(!free)return;
     setSelected(`ponto-${n}`);
     save([...points,{id:`ponto-${n}`,kind:"sign",position:free,range:1,visibility:"hidden",label:"Novo ponto",publicText:"",gmNotes:"",actions:[],once:false}]);

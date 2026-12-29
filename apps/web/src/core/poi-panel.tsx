@@ -1,9 +1,10 @@
+import {steps} from "../../../../packages/world/src/hex.ts";
 import type {TableSession} from "./session.ts";
 
 /** Shows only what the server projected for this session. */
 export function PoiPanel({session}:{session:TableSession}){
   const {features,me}=session,{pois,notice}=features;
-  const distance=(p:{position:{x:number;y:number}})=>me?Math.abs(me.x-p.position.x)+Math.abs(me.y-p.position.y):Infinity;
+  const distance=(p:{position:{x:number;y:number}})=>me?steps(session.published.scene.grid.hex,me,p.position):Infinity;
   return <section className="poi-panel" aria-label="Pontos de interesse">
     <div className="rule"/><h3>Pontos de interesse</h3>
     {!pois.points.length&&<p className="muted">Nenhum ponto revelado.</p>}

@@ -24,7 +24,7 @@ export type ActorInventory = Readonly<{actorId:string;items:readonly string[]}>;
 export type PoiState = Readonly<{
   revision:number; points:readonly PoiRuntime[]; inventories:readonly ActorInventory[]; flags:readonly string[];
 }>;
-export type TrustedActor = Readonly<{id:string;role:"gm"|"player";position:Point}>;
+export type TrustedActor = Readonly<{id:string;role:"gm"|"player";position:Point;hex?:boolean}>;
 export type PublicPoi = Readonly<{
   id:string;kind:PoiKind;position:Point;range:number;label:string;text:string;open:boolean;used:boolean;
 }>;

@@ -1,3 +1,4 @@
+import {neighbors} from "../../../packages/world/src/hex.ts";
 import type {PublishedSceneV1} from "@gnobos/protocol";
 import {effectiveGrid} from "@gnobos/world/maps/scene-controls";
 import type {MapSecret} from "./world.ts";
@@ -25,7 +26,7 @@ export function entryCells(scene:PublishedSceneV1,grid=scene.scene.grid):Cell[]{
   const queue=[start], seen=new Set([start.y*grid.width+start.x]);
   for(let i=0;i<queue.length&&queue.length<8;i++){
     const {x,y}=queue[i]!;
-    for(const p of [{x:x+1,y},{x:x-1,y},{x,y:y+1},{x,y:y-1}]){
+    for(const p of neighbors(grid.hex,{x,y})){
       const index=p.y*grid.width+p.x;
       if(canWalk(grid,p)&&!seen.has(index)){seen.add(index);queue.push(p);if(queue.length===8)break;}
     }

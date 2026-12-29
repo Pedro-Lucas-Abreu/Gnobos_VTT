@@ -1,3 +1,4 @@
+import { steps } from "../../../packages/world/src/hex.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { Client, Room } from "@colyseus/core";
 import {
@@ -366,7 +367,7 @@ export class TableFeatures {
       const point = this.scene.points.find(p => p.id === command.poiId), member = this.host.memberOf(client.sessionId);
       // Only someone who has already met the seller, and is still standing there.
       const known = this.seen.get(member)?.has(command.poiId) && this.poi.points.find(r => r.id === command.poiId)?.revealed;
-      if (!point || !known || Math.abs(actor.x - point.position.x) + Math.abs(actor.y - point.position.y) > point.range) return this.notice(client, false, "Chegue mais perto para comprar.");
+      if (!point || !known || steps(this.host.grid().hex, actor, point.position) > point.range) return this.notice(client, false, "Chegue mais perto para comprar.");
       if (this.host.state().paused) return this.notice(client, false, "A mesa está pausada.");
       const extra = this.extras.get(command.poiId), ware = extra?.shop?.[command.index];
       // Name and price must still be what the buyer saw.
@@ -563,7 +564,7 @@ export class TableFeatures {
   private nearVendor(client: Client, actor: Actor, poiId: string) {
     const point = this.scene.points.find(p => p.id === poiId);
     const known = point?.kind === "npc" && this.seen.get(this.host.memberOf(client.sessionId))?.has(poiId) && this.poi.points.find(r => r.id === poiId)?.revealed;
-    if (!point || !known || Math.abs(actor.x - point.position.x) + Math.abs(actor.y - point.position.y) > point.range) return void this.notice(client, false, "Chegue mais perto do vendedor.");
+    if (!point || !known || steps(this.host.grid().hex, actor, point.position) > point.range) return void this.notice(client, false, "Chegue mais perto do vendedor.");
     if (this.host.state().paused) return void this.notice(client, false, "A mesa está pausada.");
     return point;
   }
@@ -750,7 +751,7 @@ export class TableFeatures {
     });
   }
   private trusted(id: string, actor: Actor): TrustedActor {
-    return { id: this.host.memberOf(id), role: id === this.host.hostId() ? "gm" : "player", position: { x: actor.x, y: actor.y } };
+    return { id: this.host.memberOf(id), role: id === this.host.hostId() ? "gm" : "player", position: { x: actor.x, y: actor.y }, hex: this.host.grid().hex };
   }
   private viewer(client: Client) { return { actorId: this.host.memberOf(client.sessionId), isGM: client.sessionId === this.host.hostId() }; }
   private named(record: RollRecord) { const label = this.labels.get(record.id);

@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, type CombatViewV1, type CombatOp, DOOR_TOGGLE, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, MAX_BACKUP_PARTS, type BackupPart, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DIRECTIONS, stepFrom, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, type CombatViewV1, type CombatOp, DOOR_TOGGLE, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, MAX_BACKUP_PARTS, type BackupPart, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {steps} from "../../../../packages/world/src/hex.ts";
 import {findPath} from "@gnobos/world/navigation";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
 import {validateAppearance,type Appearance} from "@gnobos/world/characters/appearance";
@@ -138,7 +139,7 @@ export function useTableSession(){
     const me=latest.current.players[room.sessionId];
     if(!me)return;
     const door=memory.current!.doors(sceneRef.current).find(d=>d.x===cell.x&&d.y===cell.y&&!d.open);
-    if(door&&Math.abs(me.x-cell.x)+Math.abs(me.y-cell.y)===1){stop();room.send(DOOR_TOGGLE,{id:door.id});return;}
+    if(door&&steps(sceneRef.current.scene.grid.hex,me,cell)===1){stop();room.send(DOOR_TOGGLE,{id:door.id});return;}
     const fight=combatRef.current;
     if(fight?.active&&me.role!=="gm"){
       if(fight.turn!==fight.you){setStatus("Aguarde o seu turno para andar.");stop();return;}
@@ -166,7 +167,7 @@ export function useTableSession(){
       if(!destination.current)return;
       const next=findPath(routeGrid(),me,destination.current)?.[0];
       if(!next){stop();return;}
-      const direction=Object.entries(DELTA).find(([,d])=>me.x+d[0]===next.x&&me.y+d[1]===next.y)?.[0] as Direction|undefined;
+      const direction:Direction|undefined=DIRECTIONS.find(d=>{const to=stepFrom(sceneRef.current.scene.grid.hex,me,d);return to?.x===next.x&&to.y===next.y;});
       if(direction){pending.current={moves:me.moves,time:Date.now(),retries};room.send("move",{direction,sceneRevision:sceneRef.current.revision,expectedMoves:me.moves});}
     },160);
     return()=>clearInterval(timer);

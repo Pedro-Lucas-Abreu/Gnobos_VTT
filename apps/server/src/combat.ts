@@ -1,3 +1,4 @@
+import { reach } from "../../../packages/world/src/hex.ts";
 import { randomBytes } from "node:crypto";
 import { type CombatImpact, type Secret, attackMode, autoCritical, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
@@ -126,7 +127,7 @@ export class Combat {
 
   private odds(actorId: string, targetId: string) {
     const from = this.position(actorId)!, to = this.position(targetId)!;
-    const adjacent = Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) <= 1;
+    const adjacent = reach(this.host.grid().hex, from, to) <= 1;
     const held = this.conditions.get(targetId) ?? [];
     return { mode: attackMode(this.conditions.get(actorId) ?? [], held, adjacent), adjacent, held };
   }
@@ -180,7 +181,7 @@ export class Combat {
     const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
     // One message for unknown and unseen targets, so ids cannot be probed.
     if (actorId === targetId || !from || !to || (this.npcs.has(targetId) && this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
-    if (Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
+    if (reach(this.host.grid().hex, from, to) > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
     try { this.encounter = spend(encounter, actorId, "action"); }
     catch { return "Você não pode atacar agora."; }
     const { mode, adjacent, held } = this.odds(actorId, targetId);
@@ -211,7 +212,7 @@ export class Combat {
     // With a class chosen, spells use its numbers instead of the weapon attack bonus.
     const magic = build ? proficiencyBonus(build.level) + build.casting : stats.attack, dice = spellDice(spell, build);
     if (!from || !to || (!healing && actorId === targetId) || (this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
-    if (Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) > spell.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
+    if (reach(this.host.grid().hex, from, to) > spell.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
     const used = this.used.get(actorId) ?? 0;
     if (spell.slot && used >= spellSlots(build)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
     try { this.encounter = spend(encounter, actorId, spell.bonus ? "bonus" : "action"); }

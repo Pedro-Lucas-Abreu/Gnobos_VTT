@@ -1,5 +1,8 @@
+import {disk} from "../../../../../packages/world/src/hex.ts";
+import {inBounds} from "@gnobos/world/terrain";
 import {demoTerrain} from "@gnobos/world/demo";
 import {cellCenter,type MapDocumentV1} from "../../../../../packages/world/src/maps/document.ts";
+import {tracePath} from "./cell-path.ts";
 import {drawLighting,type LightOverlay} from "./lighting-visual.ts";
 import type {Cell} from "@gnobos/world/terrain";
 const original=demoTerrain();
@@ -34,11 +37,15 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
       const mask=grid.cells[y*grid.width+x]!,move=showMovement&&(mask&1)!==0,sight=showSight&&(mask&2)!==0;
       if(!move&&!sight)continue;
       ctx.fillStyle=move&&sight?`rgba(217,134,87,${opacity})`:move?`rgba(224,108,92,${opacity})`:`rgba(114,172,217,${opacity})`;
-      ctx.fillRect(ox+x*s,oy+y*s,s,s);
-      ctx.strokeStyle=move&&sight?"#e2a16a":move?"#e08878":"#83bade";ctx.globalAlpha=Math.min(1,opacity*1.9);ctx.lineWidth=Math.max(1,s/22);ctx.strokeRect(ox+x*s+1,oy+y*s+1,s-2,s-2);ctx.globalAlpha=1;
+      ctx.beginPath();tracePath(ctx,doc,{x,y});ctx.fill();
+      ctx.strokeStyle=move&&sight?"#e2a16a":move?"#e08878":"#83bade";ctx.globalAlpha=Math.min(1,opacity*1.9);ctx.lineWidth=Math.max(1,s/22);ctx.stroke();ctx.globalAlpha=1;
     }
   }
-  if(showGrid){
+  if(showGrid&&grid.hex){
+    ctx.beginPath();ctx.strokeStyle="rgba(235,231,207,.3)";ctx.lineWidth=1;
+    for(let y=0;y<grid.height;y++)for(let x=0;x<grid.width;x++)tracePath(ctx,doc,{x,y});
+    ctx.stroke();
+  }else if(showGrid){
     ctx.beginPath();ctx.strokeStyle="rgba(235,231,207,.22)";ctx.lineWidth=1;
     for(let x=0;x<=grid.width;x++){ctx.moveTo(ox+x*s+.5,oy);ctx.lineTo(ox+x*s+.5,oy+grid.height*s);}
     for(let y=0;y<=grid.height;y++){ctx.moveTo(ox,oy+y*s+.5);ctx.lineTo(ox+grid.width*s,oy+y*s+.5);}
@@ -52,7 +59,7 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
     ctx.strokeStyle=door.id===selectedDoor&&!lighting?.player?"#ffdf8e":"#30291e";ctx.lineWidth=Math.max(1,s*.06);ctx.strokeRect(p.x-w/2,p.y-h/2,w,h);
     if(door.open){ctx.fillStyle="#9fcb92";ctx.fillRect(p.x-s*.08,p.y-s*.08,s*.16,s*.16);}
   }
-  if(showFog&&doc.fog){doc.fog.cells.forEach((mode,i)=>{if(!mode)return;ctx.fillStyle=mode===1?"rgba(100,65,154,.65)":"rgba(78,180,112,.48)";ctx.fillRect(ox+i%grid.width*s,oy+Math.floor(i/grid.width)*s,s,s);});}
+  if(showFog&&doc.fog){doc.fog.cells.forEach((mode,i)=>{if(!mode)return;ctx.fillStyle=mode===1?"rgba(100,65,154,.65)":"rgba(78,180,112,.48)";ctx.beginPath();tracePath(ctx,doc,{x:i%grid.width,y:Math.floor(i/grid.width)});ctx.fill();});}
   if(lighting)drawLighting(ctx,doc,lighting);
   if(path.length&&avatar&&!lighting?.player){
     const start=cellCenter(doc,avatar);ctx.beginPath();ctx.moveTo(start.x,start.y);
@@ -74,7 +81,11 @@ export function drawMap(canvas:HTMLCanvasElement,doc:MapDocumentV1,bitmap:HTMLIm
     ctx.fillStyle="#8ec7a1";ctx.fillRect(p.x-s*.24,p.y,s*.48,s*.25);
     ctx.strokeStyle="#fae2a3";ctx.lineWidth=Math.max(1,s*.05);ctx.strokeRect(p.x-s*.43,p.y-s*.43,s*.86,s*.86);
   }
-  if(hover&&!testing&&!lighting?.player){
+  if(hover&&!testing&&!lighting?.player&&grid.hex){
+    ctx.strokeStyle=clear?"#bce7a9":"#ffe3a3";ctx.lineWidth=Math.max(1,s*.07);ctx.beginPath();
+    for(const c of disk(true,hover,(brushSize-1)/2))if(inBounds(grid,c))tracePath(ctx,doc,c);
+    ctx.stroke();
+  }else if(hover&&!testing&&!lighting?.player){
     const radius=(brushSize-1)/2,x1=Math.max(0,hover.x-radius),y1=Math.max(0,hover.y-radius),x2=Math.min(grid.width-1,hover.x+radius),y2=Math.min(grid.height-1,hover.y+radius);
     ctx.strokeStyle=clear?"#bce7a9":"#ffe3a3";ctx.lineWidth=Math.max(1,s*.07);
     ctx.strokeRect(ox+x1*s+1,oy+y1*s+1,(x2-x1+1)*s-2,(y2-y1+1)*s-2);
