@@ -3,7 +3,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -78,6 +78,8 @@ export class TableFeatures {
   private extras = new Map<string, Extra>();
   private itemPhotos = new Map<string, string>();
   private art: Art[] = [];
+  /** Open haggling. Not saved: a price named on the spot does not outlive the session. */
+  private offers: { id: string; member: string; poiId: string; item: string; price: number | null }[] = [];
   /** Keyed by member id for characters and by foe id for foes. */
   private tokens = new Map<string, TokenArt>();
   /** member -> point -> messages they got there. Only these points may show them a photo. */
@@ -264,7 +266,7 @@ export class TableFeatures {
       const effect: SpellEffect = { ...spell, caster: actor.name, from: { x: actor.x, y: actor.y } };
       this.room.broadcast(SPELL_EFFECT, effect);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
-    this.on(POI_GET, 200, client => this.sendPoi(client));
+    this.on(POI_GET, 200, client => { this.sendPoi(client); this.sendOffers(client); });
     // Host only, and a save dropped silently would lose the edit, so the limit is short.
     this.on(POI_SAVE, 50, (client, _actor, command) => {
       try {
@@ -389,6 +391,47 @@ export class TableFeatures {
         || [...(this.seen.get(member)?.keys() ?? [])].some(id => has(this.extras.get(id)?.shop));
       if (allowed) client.send(ITEM_PHOTO_DATA, { id: command.id, image });
     }, { key: command => ITEM_PHOTO_ID.test(command.id) ? command.id : undefined });
+    this.on(SELL_ASK, 300, (client, actor, command) => {
+      const member = this.host.memberOf(client.sessionId), point = this.nearVendor(client, actor, command.poiId);
+      if (!point) return;
+      const item = this.bags.get(member)?.items[command.index];
+      if (!item || item.name !== command.name) return this.notice(client, false, "Sua mochila mudou. Confira de novo.");
+      if (this.offers.some(o => o.member === member && o.poiId === point.id && o.item === item.name)) return this.notice(client, false, "Você já ofereceu isso.");
+      if (this.offers.filter(o => o.member === member).length >= MAX_OFFERS_EACH) return this.notice(client, false, "Resolva as ofertas abertas antes.");
+      this.offers.push({ id: randomUUID(), member, poiId: point.id, item: item.name, price: null });
+      this.sendOffers();
+      this.notice(client, true, "Oferta feita. Aguarde o preço.");
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
+    this.on(SELL_PRICE, 100, (_client, _actor, command) => {
+      const offer = this.offers.find(o => o.id === command.id);
+      if (offer) offer.price = command.price;
+      this.sendOffers();
+    });
+    // The master refuses, or the player gives up.
+    this.on(SELL_DROP, 100, (client, _actor, command) => {
+      const gm = client.sessionId === this.host.hostId(), member = this.host.memberOf(client.sessionId);
+      this.offers = this.offers.filter(o => o.id !== command.id || (!gm && o.member !== member));
+      this.sendOffers();
+    });
+    this.on(SELL_ACCEPT, 300, (client, actor, command) => {
+      const member = this.host.memberOf(client.sessionId), offer = this.offers.find(o => o.id === command.id && o.member === member);
+      // The price accepted must be the one still on the table.
+      if (!offer || offer.price === null || offer.price !== command.price) { this.sendOffers(); return this.notice(client, false, "A oferta mudou. Confira de novo."); }
+      if (!this.nearVendor(client, actor, offer.poiId)) return;
+      const bag = this.bags.get(member) ?? emptyInventory();
+      // What is worn or attuned is given up last.
+      const spare = bag.items.findIndex(i => i.name === offer.item && !i.slot && !i.attuned);
+      const at = spare >= 0 ? spare : bag.items.findIndex(i => i.name === offer.item);
+      this.offers = this.offers.filter(o => o !== offer);
+      this.sendOffers();
+      if (at < 0) return this.notice(client, false, "Você não tem mais esse item.");
+      const items = bag.items.flatMap((item, i) => i !== at ? [item] : item.qty > 1 ? [{ ...item, qty: item.qty - 1 }] : []);
+      this.bags.set(member, { revision: bag.revision + 1, items, coins: earn(bag.coins, offer.price) });
+      this.host.changed();
+      this.sendBag(client);
+      this.sendBags();
+      this.notice(client, true, `Vendido: ${offer.item}.`);
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(TOKEN_LIST, 200, client => this.sendTokens(client));
     this.on(TOKEN_IMAGE, 30, (client, _actor, command) => {
       // Only a token this session can see right now.
@@ -471,6 +514,24 @@ export class TableFeatures {
       const actor = this.host.state().players.get(client.sessionId);
       return client !== gm && actor ? [{ id: client.sessionId, name: actor.name, inventory: this.bags.get(this.host.memberOf(client.sessionId)) ?? emptyInventory() }] : [];
     }));
+  }
+  /** A character can only trade with a seller they have met and are standing by. */
+  private nearVendor(client: Client, actor: Actor, poiId: string) {
+    const point = this.scene.points.find(p => p.id === poiId);
+    const known = point?.kind === "npc" && this.seen.get(this.host.memberOf(client.sessionId))?.has(poiId) && this.poi.points.find(r => r.id === poiId)?.revealed;
+    if (!point || !known || Math.abs(actor.x - point.position.x) + Math.abs(actor.y - point.position.y) > point.range) return void this.notice(client, false, "Chegue mais perto do vendedor.");
+    if (this.host.state().paused) return void this.notice(client, false, "A mesa está pausada.");
+    return point;
+  }
+  sendOffers(only?: Client) {
+    for (const client of only ? [only] : this.room.clients) {
+      const gm = client.sessionId === this.host.hostId(), member = this.host.memberOf(client.sessionId);
+      const names = new Map(this.host.players().map(id => [this.host.memberOf(id), this.host.state().players.get(id)?.name ?? "Jogador"]));
+      client.send(SELL_OFFERS, this.offers.filter(o => gm || o.member === member).map((o): Offer => ({
+        id: o.id, poiId: o.poiId, item: o.item, price: o.price, mine: o.member === member,
+        seller: names.get(o.member) ?? "Jogador ausente", vendor: this.scene.points.find(p => p.id === o.poiId)?.label ?? "Vendedor",
+      })));
+    }
   }
   private tokenEntries(sessionId: string): TokenEntry[] {
     const visible = this.host.fighters(sessionId), foes = visible.filter(f => f.kind === "npc").map(f => [f.id, f.id] as const);
@@ -611,6 +672,8 @@ export class TableFeatures {
   }
   /** A new map makes old positions meaningless. */
   resetScene() {
+    this.offers = [];
+    this.sendOffers();
     this.scene = emptyScene();
     this.extras.clear();
     this.seen.clear();

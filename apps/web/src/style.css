@@ -79,3 +79,7 @@
 .art-stage div{display:flex;gap:16px;align-items:center}
 .token-pick img{display:block;max-width:100%;max-height:240px;margin:0 auto 8px;border-radius:8px}
 .token-pick label{display:flex;flex-direction:column;gap:4px}
+.trades{position:fixed;left:50%;transform:translateX(-50%);bottom:48px;z-index:25;display:flex;flex-direction:column;gap:8px;width:min(560px,94vw);max-height:40vh;overflow:auto}
+.trade{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#222d29;color:#e7e2ce;border:1px solid #d7bb75;border-radius:8px;padding:10px}
+.trade span{flex:1;min-width:180px}.trade input{width:110px}.trade small{color:#a3b1a5}
+.sell summary{cursor:pointer;margin:8px 0}

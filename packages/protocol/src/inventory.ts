@@ -96,3 +96,8 @@ export function pay(coins: Inventory["coins"], price: number): Inventory["coins"
   }
   return next;
 }
+
+/** Money received, as gold, silver and copper. */
+export function earn(coins: Inventory["coins"], price: number): Inventory["coins"] {
+  return { ...coins, gp: Math.min(MAX_COINS, coins.gp + Math.floor(price / 100)), sp: Math.min(MAX_COINS, coins.sp + Math.floor(price % 100 / 10)), cp: Math.min(MAX_COINS, coins.cp + price % 10) };
+}

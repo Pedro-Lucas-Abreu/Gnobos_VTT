@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {POI_BUY,POI_INTERACT,type Ware} from "@gnobos/protocol";
+import {SELL_ASK,POI_BUY,POI_INTERACT,type Ware} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
 import {ItemPhoto} from "./item-photo.tsx";
 
@@ -38,6 +38,13 @@ export function PoiCard({session}:{session:TableSession}){
         </div>)}
         {!near&&<p className="muted">Chegue mais perto para comprar.</p>}
       </section>}
+      {point?.kind==="npc"&&!!known&&near&&!session.gm&&!!features.bag?.items.length&&<details className="sell"><summary>Vender algo meu</summary>
+        {features.bag.items.map((item,index)=><div className="ware" key={index}>
+          <ItemPhoto session={session} id={item.photo} name={item.name}/>
+          <span>{item.name}{item.qty>1?` ×${item.qty}`:""}</span>
+          <button className="subtle" aria-label={`Oferecer ${item.name}`} disabled={!session.online} onClick={()=>features.send(SELL_ASK,{poiId:card.id,index,name:item.name})}>Oferecer</button>
+        </div>)}
+      </details>}
       {point&&!found&&(point.used?<p className="muted">Não há mais nada a fazer aqui.</p>:near?<>
         {point.kind!=="sign"&&point.kind!=="chest"&&<label>Resposta (se pedir)<input value={answer} maxLength={128} autoComplete="off" onChange={e=>setAnswer(e.target.value)}/></label>}
         <button className="primary" disabled={!session.online} onClick={()=>{features.send(POI_INTERACT,{poiId:point.id,expectedRevision:pois.revision,...(answer?{answer}:{})});setAnswer("");}}>{VERB[point.kind]}</button>

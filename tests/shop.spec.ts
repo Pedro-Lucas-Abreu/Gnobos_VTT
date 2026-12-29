@@ -47,12 +47,23 @@ test("a seller on the map takes coins and hands over goods",async({browser})=>{
     await card.getByRole("button",{name:"Comprar Corda"}).click();
     await expect(card.getByText("Comprado: Corda.")).toBeVisible();
     await expect(card.getByRole("button",{name:"Comprar Corda"})).toBeDisabled();
+    // Selling it back: the master names the price on the spot and the player agrees.
+    await p.waitForTimeout(350);
+    await card.getByText("Vender algo meu").click();
+    await card.getByRole("button",{name:"Oferecer Corda"}).click();
     await card.getByRole("button",{name:"Fechar"}).click();
+    await gm.getByRole("button",{name:"Voltar à mesa"}).click();
+    await gm.getByLabel("Preço de Corda").fill("1,5");
+    await gm.getByRole("button",{name:"Oferecer",exact:true}).click();
+    const haggle=p.getByRole("region",{name:"Negociações"});
+    await expect(haggle.getByText(/paga 1,5 po/)).toBeVisible();
+    await haggle.getByRole("button",{name:"Vender"}).click();
+    await expect(haggle).toHaveCount(0);
     await p.getByRole("button",{name:"Inventário"}).click();
-    await expect(p.locator("summary",{hasText:"Corda"})).toBeVisible();
-    await expect(p.getByAltText("Foto de Corda")).toBeVisible();
-    await expect(p.getByLabel("Ouro",{exact:true})).toHaveValue("7");
-    await expect(p.getByLabel("Prata",{exact:true})).toHaveValue("5");
+    await expect(p.locator("summary",{hasText:"Corda"})).toHaveCount(0);
+    // 10 − 2,5 + 1,5 gold.
+    await expect(p.getByLabel("Ouro",{exact:true})).toHaveValue("8");
+    await expect(p.getByLabel("Prata",{exact:true})).toHaveValue("10");
     expect(errors).toEqual([]);
   }finally{await gm.context().close();await p.context().close();}
 });
