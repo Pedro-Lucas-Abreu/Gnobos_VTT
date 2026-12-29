@@ -15,10 +15,12 @@ test("each token takes its own picture, and a player changes only their own",asy
     const file={name:"t.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")};
 
     const own=p.getByRole("region",{name:"Combate"});
+    await p.getByRole("tab",{name:"Combate"}).click();
     await own.getByRole("button",{name:/^Jogador/}).click();
     await own.getByLabel("Imagem do token").setInputFiles(file);
     await expect(own.getByAltText("Token de Jogador")).toBeVisible();
     const theirs=gm.getByRole("region",{name:"Combate"});
+    await gm.getByRole("tab",{name:"Combate"}).click();
     await theirs.getByRole("button",{name:/^Jogador/}).click();
     await expect(theirs.getByAltText("Token de Jogador")).toBeVisible();
     await gm.waitForTimeout(400);

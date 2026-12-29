@@ -5,7 +5,8 @@ test("the master picks a ready monster and reads its sheet",async({page})=>{
   await page.getByRole("button",{name:"Criar mesa como mestre"}).click();
   await expect(page.getByRole("button",{name:"Preparar mapa"})).toBeEnabled();
   await page.waitForTimeout(1500);
-  await page.getByRole("button",{name:"Novo inimigo"}).click();
+  await page.getByRole("tab",{name:"Combate"}).click();
+    await page.getByRole("button",{name:"Novo inimigo"}).click();
   await page.getByLabel("Procurar criatura").fill("owlbear");
   await page.getByRole("button",{name:/Urso-coruja/}).click();
   await expect(page.getByLabel("PV máximos")).toHaveValue("59");

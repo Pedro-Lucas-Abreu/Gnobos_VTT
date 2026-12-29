@@ -34,6 +34,7 @@ test("a seller on the map takes coins and hands over goods",async({browser})=>{
     await gm.getByRole("button",{name:"Salvar foto, tesouro e loja"}).click();
     await expect(gm.getByText("Guardado.")).toBeVisible();
 
+    await p.getByRole("tab",{name:"Pontos"}).click();
     await p.getByRole("button",{name:/Mercadora/}).click();
     const card=p.getByRole("dialog",{name:"Mercadora"});
     // The goods are only shown after talking to her.

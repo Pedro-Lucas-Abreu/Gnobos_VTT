@@ -10,6 +10,7 @@ test("a player picks class and level and the numbers are suggested and saved",as
     await p.getByRole("button",{name:"Entrar como jogador"}).click();
     await expect(p.getByTestId("avatar-Jogador")).toBeVisible();
     await p.waitForTimeout(1500);
+    await p.getByRole("tab",{name:"Combate"}).click();
     await p.getByRole("button",{name:"Minha ficha de combate"}).click();
     await p.getByLabel("Classe").selectOption("wizard");
     await p.getByLabel("Nível").selectOption("3");

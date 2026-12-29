@@ -33,8 +33,10 @@ test("imported sprite, saved look, spell and point of interest work between two 
     await expect(p.getByText("Nenhum ponto revelado.")).toHaveCount(1);
     await gm.getByLabel("Visibilidade").selectOption("public");
     await gm.getByRole("button",{name:"Salvar ponto"}).click();
+    await p.getByRole("tab",{name:"Pontos"}).click();
     await expect(p.getByRole("button",{name:/Placa do bosque/})).toBeVisible();
     await gm.getByRole("button",{name:"Voltar à mesa"}).click();
+    await p.getByRole("tab",{name:"Pontos"}).click();
     await p.getByRole("button",{name:/Placa do bosque/}).click();
     await expect(p.getByText("Siga ao norte.")).toBeVisible();
     await p.getByRole("button",{name:"Fechar"}).click();

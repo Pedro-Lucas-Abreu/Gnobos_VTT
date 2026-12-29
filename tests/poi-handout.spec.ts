@@ -32,6 +32,7 @@ test("a point holds a photo and treasure that reach a player only when examined"
     await expect(gm.getByText("Guardado.")).toBeVisible();
     await gm.getByRole("button",{name:"Voltar à mesa"}).click();
 
+    await p.getByRole("tab",{name:"Pontos"}).click();
     await p.getByRole("button",{name:/Arca antiga/}).click();
     const card=p.getByRole("dialog",{name:"Arca antiga"});
     await expect(card.getByText("Uma arca coberta de poeira.")).toBeVisible();

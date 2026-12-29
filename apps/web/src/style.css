@@ -83,3 +83,8 @@
 .trade{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#222d29;color:#e7e2ce;border:1px solid #d7bb75;border-radius:8px;padding:10px}
 .trade span{flex:1;min-width:180px}.trade input{width:110px}.trade small{color:#a3b1a5}
 .sell summary{cursor:pointer;margin:8px 0}
+.tabs{display:flex;gap:4px;margin:12px 0;position:sticky;top:0;z-index:2;background:inherit}
+.tabs button{flex:1;padding:8px 4px}.tabs button[aria-selected=true]{background:#d7b875;color:#18211c}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.menu h4{grid-column:1/-1;margin:10px 0 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#d7b875}
+.menu button{width:100%;margin:0;padding:8px 6px;min-height:44px}
