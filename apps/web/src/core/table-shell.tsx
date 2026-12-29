@@ -10,6 +10,8 @@ import {RollToast} from "./roll-toast.tsx";
 import {PoiPanel} from "./poi-panel.tsx";
 import {PoiCard} from "./poi-card.tsx";
 import {Trades} from "./trades.tsx";
+import {SoundPanel} from "./sound-panel.tsx";
+import type {Jukebox} from "./jukebox.ts";
 import {ArtStage} from "./album-screen.tsx";
 import type {TableSession} from "./session.ts";
 
@@ -20,7 +22,7 @@ let lastTab:Tab="table",wasFighting=false;
 // Only render the role-specific slot selected by the server-projected avatar.
 // This is presentation, never an authorization or confidentiality boundary.
 export type TableSlots = {master?:ReactNode;player?:ReactNode;roster?:ReactNode};
-export function TableShell({onPlace,session,scene,renderers,slots,onCell,banner}:{onPlace:(tool:FoeTool)=>void;onCell?:(cell:{x:number;y:number})=>void;banner?:ReactNode;session:TableSession;scene:SceneViewV1;renderers?:BoardRenderers;slots?:TableSlots}){
+export function TableShell({jukebox,onPlace,session,scene,renderers,slots,onCell,banner}:{jukebox:Jukebox;onPlace:(tool:FoeTool)=>void;onCell?:(cell:{x:number;y:number})=>void;banner?:ReactNode;session:TableSession;scene:SceneViewV1;renderers?:BoardRenderers;slots?:TableSlots}){
   const {view,ownId,roomId,me,gm,online,status,target,choose,share,togglePause,leave}=session;
   const {features}=session;
   const sound=useTableSounds(session);
@@ -48,7 +50,7 @@ export function TableShell({onPlace,session,scene,renderers,slots,onCell,banner}
       <div role="tabpanel" hidden={tab!=="table"}><ChatPanel session={session}/><div className="rule"/><h3>Registro da mesa</h3><p role="status" className="muted">{status||"Explore o mapa com seu grupo."}</p>{!!features.effects.length&&<><h3>Magias</h3>{features.effects.slice(-4).map(e=><p className="muted" key={e.key}>{e.caster} conjurou {e.name}.</p>)}</>}</div>
       <div role="tabpanel" hidden={tab!=="combat"}><CombatPanel session={session} onPlace={onPlace}/></div>
       <div role="tabpanel" hidden={tab!=="map"}><PoiPanel session={session}/></div>
-      <div role="tabpanel" hidden={tab!=="sound"}><h3>Som</h3><button className="subtle prepare-button" aria-pressed={sound.on} onClick={sound.toggle}>Efeitos da mesa: {sound.on?"ligados":"desligados"}</button></div>
+      <div role="tabpanel" hidden={tab!=="sound"}><h3>Som</h3><button className="subtle prepare-button" aria-pressed={sound.on} onClick={sound.toggle}>Efeitos da mesa: {sound.on?"ligados":"desligados"}</button><SoundPanel session={session} jukebox={jukebox}/></div>
       {slots?.roster}</aside></div>
     <PoiCard key={features.card?.id} session={session}/>
     <ArtStage session={session}/>

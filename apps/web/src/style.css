@@ -88,3 +88,9 @@
 .menu{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
 .menu h4{grid-column:1/-1;margin:10px 0 0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#d7b875}
 .menu button{width:100%;margin:0;padding:8px 6px;min-height:44px}
+.sound-panel label{display:flex;flex-direction:column;gap:4px;margin:10px 0}
+.sound-panel label.inline{flex-direction:row;align-items:center}
+.sound-panel .row,.sound-panel .track,.sound-panel .own{display:flex;gap:6px;align-items:center;margin:4px 0}
+.sound-panel .track button{flex:1;margin:0}.sound-panel button.small{flex:0;min-width:36px}
+.sound-panel .pad{display:grid;grid-template-columns:1fr 1fr;gap:6px}.sound-panel .pad button{margin:0;min-height:44px}
+.sound-panel button[aria-pressed=true]{background:#d7b875;color:#18211c}

@@ -41,6 +41,7 @@ export * from "./item-photo.ts";
 export * from "./art.ts";
 export * from "./token.ts";
 export * from "./trade.ts";
+export * from "./audio.ts";
 export * from "./inventory.ts";
 
 export type TableCommand =
@@ -65,6 +66,14 @@ export type TableCommand =
   | { type: "sell:price"; id: string; price: number }
   | { type: "sell:accept"; id: string; price: number }
   | { type: "sell:drop"; id: string }
+  | { type: "audio:get" }
+  | { type: "audio:play"; channel: string; id: string | null }
+  | { type: "audio:queue"; queue: readonly string[]; shuffle: boolean }
+  | { type: "audio:next"; turn: number }
+  | { type: "audio:sfx"; id: string }
+  | { type: "audio:add"; name: string; kind: string; data: string }
+  | { type: "audio:remove"; id: string }
+  | { type: "audio:file"; id: string }
   | { type: "token:list" }
   | { type: "token:image"; hash: string }
   | { type: "token:set"; id: string; image: string | null }
@@ -206,6 +215,28 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
   if (type === "sell:drop") {
     const d = exact(payload, ["id"]);
     return d && typeof d.id === "string" && d.id.length <= 64 ? { type, id: d.id } : undefined;
+  }
+  if (type === "audio:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "audio:play") {
+    const d = exact(payload, ["channel", "id"]);
+    return d && typeof d.channel === "string" && d.channel.length <= 10 && (d.id === null || (typeof d.id === "string" && d.id.length <= 48)) ? { type, channel: d.channel, id: d.id } : undefined;
+  }
+  if (type === "audio:queue") {
+    const d = exact(payload, ["queue", "shuffle"]);
+    return d && Array.isArray(d.queue) && d.queue.length <= 40 && d.queue.every(q => typeof q === "string" && q.length <= 48) && typeof d.shuffle === "boolean" ? { type, queue: d.queue as string[], shuffle: d.shuffle } : undefined;
+  }
+  if (type === "audio:next") {
+    const d = exact(payload, ["turn"]);
+    return d && uint(d.turn) ? { type, turn: d.turn } : undefined;
+  }
+  if (type === "audio:sfx" || type === "audio:remove" || type === "audio:file") {
+    const d = exact(payload, ["id"]);
+    if (!d || typeof d.id !== "string" || d.id.length > 48) return;
+    return type === "audio:sfx" ? { type, id: d.id } : type === "audio:remove" ? { type, id: d.id } : { type, id: d.id };
+  }
+  if (type === "audio:add") {
+    const d = exact(payload, ["name", "kind", "data"]);
+    return d && typeof d.name === "string" && d.name.length <= 60 && typeof d.kind === "string" && typeof d.data === "string" ? { type, name: d.name, kind: d.kind, data: d.data } : undefined;
   }
   if (type === "token:list" && (payload === undefined || payload === null)) return { type };
   if (type === "token:image") {

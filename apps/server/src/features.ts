@@ -3,7 +3,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -31,6 +31,8 @@ type Host = {
   /** Combatants as this session is allowed to see them, and every player session. */
   fighters: (sessionId: string) => readonly { id: string; kind: string }[];
   players: () => readonly string[];
+  /** Uploaded sounds live in their own files, too large to rewrite with every step. */
+  audio: { put: (id: string, data: string) => void; get: (id: string) => string | undefined; remove: (id: string) => void };
   /** Combat numbers move along with the sheet. */
   combat: {
     fighting: () => boolean;
@@ -54,6 +56,7 @@ export type FeatureSnapshot = {
   poiExtras?: [string, Extra][];
   itemPhotos?: [string, string][];
   art?: Art[];
+  audio?: AudioState;
   tokens?: [string, TokenArt][];
   poiSeen?: [string, [string, string[]][]][];
 };
@@ -78,6 +81,7 @@ export class TableFeatures {
   private extras = new Map<string, Extra>();
   private itemPhotos = new Map<string, string>();
   private art: Art[] = [];
+  private sound: AudioState = SILENCE;
   /** Open haggling. Not saved: a price named on the spot does not outlive the session. */
   private offers: { id: string; member: string; poiId: string; item: string; price: number | null }[] = [];
   /** Keyed by member id for characters and by foe id for foes. */
@@ -432,6 +436,46 @@ export class TableFeatures {
       this.sendBags();
       this.notice(client, true, `Vendido: ${offer.item}.`);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
+    const isMusic = (id: string) => Object.hasOwn(MUSIC, id) || this.sound.files.some(f => f.id === id && f.kind === "music");
+    this.on(AUDIO_GET, 200, client => client.send(AUDIO_STATE, this.sound));
+    this.on(AUDIO_PLAY, 100, (_client, _actor, command) => {
+      const { channel, id } = command;
+      if (channel === "music" && (id === null || isMusic(id))) this.setSound({ music: id, turn: this.sound.turn + 1 });
+      if (channel === "ambience" && (id === null || Object.hasOwn(AMBIENCE, id))) this.setSound({ ambience: id });
+    }, { key: command => command.channel.slice(0, 10) });
+    this.on(AUDIO_QUEUE, 50, (_client, _actor, command) => this.setSound({ queue: [...new Set(command.queue)].filter(isMusic), shuffle: command.shuffle }));
+    // The master's browser says a track has ended; the turn number makes a repeat harmless.
+    this.on(AUDIO_NEXT, 500, (_client, _actor, command) => {
+      const { music, queue, shuffle } = this.sound;
+      if (command.turn !== this.sound.turn || !music) return;
+      const others = queue.filter(id => id !== music);
+      const next = shuffle ? others[Math.floor(Math.random() * others.length)] : queue[(queue.indexOf(music) + 1) % queue.length];
+      this.setSound({ music: next ?? music, turn: this.sound.turn + 1 });
+    });
+    this.on(AUDIO_SFX, 200, (_client, _actor, command) => {
+      if (!Object.hasOwn(EFFECTS, command.id) && !this.sound.files.some(f => f.id === command.id && f.kind === "effect")) return;
+      for (const other of this.room.clients) other.send(AUDIO_SFX, { id: command.id });
+    });
+    this.on(AUDIO_ADD, 1000, (client, _actor, command) => {
+      const name = command.name.trim();
+      if (!name || (command.kind !== "music" && command.kind !== "effect") || !isAudioData(command.data)) return this.notice(client, false, "Use um áudio (mp3, ogg, wav ou m4a) de até 5 MB.");
+      if (this.sound.files.length >= MAX_AUDIO_FILES) return this.notice(client, false, `A mesa guarda no máximo ${MAX_AUDIO_FILES} áudios.`);
+      const id = `audio-${randomUUID().replaceAll("-", "")}`, kind = command.kind;
+      try { this.host.audio.put(id, command.data); }
+      catch { return this.notice(client, false, "Não foi possível guardar o áudio no computador do mestre."); }
+      this.setSound({ files: [...this.sound.files, { id, name, kind }], ...(kind === "music" ? { queue: [...this.sound.queue, id] } : {}) });
+      this.notice(client, true, "Áudio adicionado.");
+    }, { throttled: client => this.notice(client, false, "Aguarde um instante e envie de novo.") });
+    this.on(AUDIO_REMOVE, 100, (_client, _actor, command) => {
+      if (!this.sound.files.some(f => f.id === command.id)) return;
+      this.host.audio.remove(command.id);
+      const { music } = this.sound;
+      this.setSound({ files: this.sound.files.filter(f => f.id !== command.id), queue: this.sound.queue.filter(q => q !== command.id), music: music === command.id ? null : music });
+    });
+    this.on(AUDIO_FILE, 200, (client, _actor, command) => {
+      const data = this.sound.files.some(f => f.id === command.id) ? this.host.audio.get(command.id) : undefined;
+      if (data) client.send(AUDIO_DATA, { id: command.id, data });
+    }, { key: command => this.sound.files.some(f => f.id === command.id) ? command.id : undefined });
     this.on(TOKEN_LIST, 200, client => this.sendTokens(client));
     this.on(TOKEN_IMAGE, 30, (client, _actor, command) => {
       // Only a token this session can see right now.
@@ -532,6 +576,11 @@ export class TableFeatures {
         seller: names.get(o.member) ?? "Jogador ausente", vendor: this.scene.points.find(p => p.id === o.poiId)?.label ?? "Vendedor",
       })));
     }
+  }
+  private setSound(patch: Partial<AudioState>) {
+    this.sound = { ...this.sound, ...patch };
+    this.host.changed();
+    for (const client of this.room.clients) client.send(AUDIO_STATE, this.sound);
   }
   private tokenEntries(sessionId: string): TokenEntry[] {
     const visible = this.host.fighters(sessionId), foes = visible.filter(f => f.kind === "npc").map(f => [f.id, f.id] as const);
@@ -635,6 +684,7 @@ export class TableFeatures {
       notes: this.notes,
       inventories: [...this.bags].filter(([id]) => members.has(id)),
       art: this.art,
+      audio: this.sound,
       tokens: [...this.tokens],
       poiExtras: [...this.extras],
       itemPhotos: [...this.itemPhotos].filter(([id]) => this.usedPhotos().has(id)),
@@ -654,6 +704,7 @@ export class TableFeatures {
     this.extras = new Map(saved.poiExtras ?? []);
     this.itemPhotos = new Map(saved.itemPhotos ?? []);
     this.art = saved.art ?? [];
+    this.sound = saved.audio ?? SILENCE;
     this.tokens = new Map(saved.tokens ?? []);
     this.seen = new Map((saved.poiSeen ?? []).map(([id, found]) => [id, new Map(found)]));
   }

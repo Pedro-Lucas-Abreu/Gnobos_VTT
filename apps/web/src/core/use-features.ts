@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,SELL_OFFERS,type Offer,TOKEN_LIST,TOKEN_IMAGE,TOKEN_ENTRIES,TOKEN_DATA,type TokenEntry,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,SELL_OFFERS,type Offer,AUDIO_GET,AUDIO_STATE,AUDIO_SFX,AUDIO_FILE,AUDIO_DATA,SILENCE,type AudioState,TOKEN_LIST,TOKEN_IMAGE,TOKEN_ENTRIES,TOKEN_DATA,type TokenEntry,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
 } from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
@@ -28,6 +28,8 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [shown,setShown]=useState<{id:string;name:string;image:string}>();
   const [tokens,setTokens]=useState<TokenEntry[]>([]),[tokenImages,setTokenImages]=useState<ReadonlyMap<string,HTMLImageElement>>(new Map());
   const [offers,setOffers]=useState<Offer[]>([]);
+  const [audio,setAudio]=useState<AudioState>(SILENCE),[audioData,setAudioData]=useState<Readonly<Record<string,string>>>({});
+  const [sfx,setSfx]=useState<{id:string;key:number}>();
   const [images,setImages]=useState<Readonly<Record<string,string>>>({});
   const [notice,setNotice]=useState<Notice|null>(null);
   const [effects,setEffects]=useState<ActiveEffect[]>([]);
@@ -43,7 +45,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [notes,setNotes]=useState<Note[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);setTokens([]);setOffers([]);setTokenImages(new Map());sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);setTokens([]);setAudio(SILENCE);setAudioData({});setSfx(undefined);setOffers([]);setTokenImages(new Map());sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
@@ -62,6 +64,9 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(ART_DATA,(data:{id:string;image:string})=>setArtImages(all=>({...all,[data.id]:data.image}))),
       room.onMessage(ART_SHOWN,(next:{id:string;name:string;image:string})=>{setShown(next);setArtImages(all=>({...all,[next.id]:next.image}));}),
       room.onMessage(SELL_OFFERS,(next:Offer[])=>setOffers(next)),
+      room.onMessage(AUDIO_STATE,(next:AudioState)=>setAudio(next)),
+      room.onMessage(AUDIO_DATA,(data:{id:string;data:string})=>setAudioData(all=>({...all,[data.id]:data.data}))),
+      room.onMessage(AUDIO_SFX,(next:{id:string})=>setSfx({id:next.id,key:++counter.current})),
       room.onMessage(TOKEN_ENTRIES,(next:TokenEntry[])=>setTokens(next)),
       room.onMessage(TOKEN_DATA,(data:{hash:string;image:string})=>{
         const image=new Image();
@@ -85,7 +90,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
     ];
     return ()=>off.forEach(stop=>stop());
   },[room]);
-  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);room.send(NOTE_GET,null);room.send(INV_GET,null);room.send(ART_LIST,null);room.send(LIGHT_SET,{light:""});}},[room,online]);
+  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);room.send(NOTE_GET,null);room.send(INV_GET,null);room.send(ART_LIST,null);room.send(AUDIO_GET,null);room.send(LIGHT_SET,{light:""});}},[room,online]);
   // Someone arriving or leaving changes which tokens there are to ask about.
   const present=Object.keys(view.players).join(" ");
   useEffect(()=>{if(room&&online)room.send(TOKEN_LIST,null);},[room,online,present]);
@@ -108,6 +113,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const fetchPhoto=(id:string)=>{if(room&&online)room.send(ITEM_PHOTO_GET,{id});};
   const fetchArt=(id:string)=>{if(room&&online)room.send(ART_IMAGE,{id});};
   const showArt=(entry:{id:string;name:string;image:string}|undefined)=>setShown(entry);
+  const fetchAudio=(id:string)=>{if(room&&online)room.send(AUDIO_FILE,{id});};
   /** The server rolls; this only waits for its answer. A hidden result comes back without a record. */
   function roll(request:RollRequest):Promise<{id:string;record?:TableRoll}>{
     const {id,expression,advantage,purpose,visibility}=request;
@@ -134,5 +140,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {offers,tokens,tokenImages,art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
+  return {audio,audioData,sfx,fetchAudio,offers,tokens,tokenImages,art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
 }

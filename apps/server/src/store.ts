@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PublishedSceneV1 } from "@gnobos/protocol";
 import type { FeatureSnapshot } from "./features.ts";
@@ -47,6 +47,20 @@ export class CampaignStore {
       console.error("Damaged table file", code, error);
     }
   }
+  // Audio ids are issued by the server, and still checked before becoming a file name.
+  private audioFile(id: string) {
+    if (!/^audio-[0-9a-f]{32}$/.test(id)) throw new Error("Invalid audio id");
+    return join(this.directory, "audio", id);
+  }
+  putAudio(id: string, data: string) {
+    mkdirSync(join(this.directory, "audio"), { recursive: true });
+    writeFileSync(this.audioFile(id), data, { mode: 0o600 });
+  }
+  getAudio(id: string) {
+    const file = this.audioFile(id);
+    return existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  }
+  removeAudio(id: string) { rmSync(this.audioFile(id), { force: true }); }
   full() {
     return readdirSync(this.directory).filter(name => name.endsWith(".json")).length >= this.limit;
   }

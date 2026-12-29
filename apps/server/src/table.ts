@@ -32,6 +32,7 @@ export class TableRoom extends Room {
   private published: PublishedSceneV1 = initialScene;
   private entries: Cell[] = [...spawnCells];
   private world = new MapWorld(initialScene);
+  private sounds = new Map<string, string>();
   private lights = new Map<string, LightKind>();
   private lastLight = new Map<string, number>();
   private viewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -57,6 +58,12 @@ export class TableRoom extends Room {
     memberOf: sessionId => this.seats.get(sessionId)?.memberId ?? sessionId,
     changed: () => this.touch(),
     players: () => [...this.state.players.keys()],
+    // Without a campaign store (tests, throwaway servers) sounds stay in memory.
+    audio: {
+      put: (id, data) => this.store ? this.store.putAudio(id, data) : void this.sounds.set(id, data),
+      get: id => this.store ? this.store.getAudio(id) : this.sounds.get(id),
+      remove: id => this.store ? this.store.removeAudio(id) : void this.sounds.delete(id),
+    },
     fighters: sessionId => {
       const seat = this.seats.get(sessionId);
       return seat ? this.combat.viewFor(seat.memberId, sessionId === this.hostId).fighters : [];

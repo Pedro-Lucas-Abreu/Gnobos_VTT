@@ -1,3 +1,4 @@
+import {useJukebox} from "./core/jukebox.ts";
 import {AlbumScreen} from "./core/album-screen.tsx";
 import {createRoot} from "react-dom/client";
 import {useState,useRef} from "react";
@@ -67,6 +68,7 @@ function LiveTable({session}:{session:TableSession}){
     synced.current={fog:fog??synced.current.fog,doors:live};
     return {...doc,...(doors?{doors}:{}),...(cells?{fog:{schemaVersion:1 as const,cells}}:{})};
   }
+  const jukebox=useJukebox(session);
   const [tool,setTool]=useState<MasterTool|null>(null);
   const [placing,setPlacing]=useState<FoeTool|null>(null);
   const [placingPoint,setPlacingPoint]=useState(false),[pointId,setPointId]=useState("");
@@ -119,7 +121,7 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
-  </main>:<TableShell onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {casting.aliases[0]??casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {casting.aliases[0]??casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
     slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}>Colocar ponto no mapa</button>{tools}</>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
