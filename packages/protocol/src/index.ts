@@ -26,6 +26,7 @@ export function playerName(value: unknown): string {
     : "Aventureiro";
 }
 
+import { parseCreation, parsePicks, type Creation, type Picks } from "./sheet.ts";
 export * from "./integration.ts";
 export * from "./map.ts";
 export * from "./conditions.ts";
@@ -73,6 +74,8 @@ export type TableCommand =
   | { type: "chat:send"; text: string; to: string }
   | { type: "map:mark"; kind: string; x: number; y: number; toX: number; toY: number; show: boolean }
   | { type: "sheet:save"; sheet: unknown }
+  | { type: "sheet:levelup"; from: number; picks: Picks }
+  | { type: "sheet:create"; creation: Creation }
   | { type: "sheet:roll"; id: string; kind: string; key: string; advantage: string; visibility: string }
   | { type: "sprite:set"; sprite: unknown }
   | { type: "sprite:get"; id: string }
@@ -150,6 +153,15 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
   }
   if (type === "sheet:get" && (payload === undefined || payload === null)) return { type };
   if (type === "sheet:save") return { type, sheet: payload };
+  if (type === "sheet:create") {
+    const creation = parseCreation(payload);
+    return creation && { type, creation };
+  }
+  if (type === "sheet:levelup") {
+    const data = exact(payload, ["from", "picks"]), picks = parsePicks(data?.picks);
+    // `from` is the level the player was looking at, so a repeated tap cannot raise two levels.
+    return data && picks && uint(data.from, 20) ? { type, from: data.from, picks } : undefined;
+  }
   if (type === "sheet:roll") {
     const d = exact(payload, ["id", "kind", "key", "advantage", "visibility"]);
     const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 64;

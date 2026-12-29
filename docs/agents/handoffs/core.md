@@ -181,3 +181,5 @@ Verificado: typecheck, 129 unitários, build, 15 e2e.
 
 Entregues depois das fichas do grupo: sons e números de dano, visão de inimigos pelo mestre, régua/áreas/ping, chat, inventário, condições do SRD 5.2, diário e pontos de interesse com foto e tesouro (ver `docs/agents/changes/19-*.md`).
 Próximo passo: testar `iniciar-mesa.bat` no Windows (depende do usuário, cerca de 9 de janeiro).
+
+Juntada a frente CHAR (PR #50): criação de personagem e subida de nível guiadas. 167 unitários e 25 e2e passando em Node 24.

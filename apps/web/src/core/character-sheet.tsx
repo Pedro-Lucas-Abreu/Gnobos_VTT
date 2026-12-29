@@ -1,8 +1,8 @@
 import {useState} from "react";
-import {CLASS_IDS,proficiencyBonus,type Build,type ClassId,type StatBlock,
+import {CLASS_IDS,CLASS_NAMES,proficiencyBonus,type Build,type ClassId,type StatBlock,
   abilityMod,CASTING_ABILITY,type Sheet} from "@gnobos/protocol";
 
-export const CLASS_NAMES:Record<ClassId,string>={barbarian:"Bárbaro",bard:"Bardo",cleric:"Clérigo",druid:"Druida",fighter:"Guerreiro",monk:"Monge",paladin:"Paladino",ranger:"Patrulheiro",rogue:"Ladino",sorcerer:"Feiticeiro",warlock:"Bruxo",wizard:"Mago"};
+export {CLASS_NAMES};
 const HIT_DIE:Record<ClassId,number>={barbarian:12,bard:8,cleric:8,druid:8,fighter:10,monk:8,paladin:10,ranger:10,rogue:8,sorcerer:6,warlock:8,wizard:6};
 type Weapon={name:string;die:string;range:number;use:"str"|"dex"|"best"};
 const WEAPONS:Weapon[]=[

@@ -5,6 +5,8 @@ import { CLASS_IDS, proficiencyBonus, type ClassId } from "./combat.ts";
 export const SHEET_GET = "sheet:get", SHEET_SAVE = "sheet:save", SHEET_ROLL = "sheet:roll", SHEET_VIEW = "sheet:view";
 /** Sent to the GM only. */
 export const SHEET_PARTY = "sheet:party";
+/** Choices for the next level, and for a whole new character. The server builds the sheet from them. */
+export const SHEET_LEVELUP = "sheet:levelup", SHEET_CREATE = "sheet:create";
 export type PartySheet = Readonly<{ id: string; name: string; sheet: Sheet }>;
 export const ABILITY_IDS = ["str", "dex", "con", "int", "wis", "cha"] as const;
 export type AbilityId = (typeof ABILITY_IDS)[number];
@@ -21,6 +23,10 @@ export const SKILLS = {
 export type SkillId = keyof typeof SKILLS;
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[];
 
+export const CLASS_NAMES: Record<ClassId, string> = {
+  barbarian: "Bárbaro", bard: "Bardo", cleric: "Clérigo", druid: "Druida", fighter: "Guerreiro", monk: "Monge",
+  paladin: "Paladino", ranger: "Patrulheiro", rogue: "Ladino", sorcerer: "Feiticeiro", warlock: "Bruxo", wizard: "Mago",
+};
 export const CLASS_SAVES: Record<ClassId, readonly AbilityId[]> = {
   barbarian: ["str", "con"], bard: ["dex", "cha"], cleric: ["wis", "cha"], druid: ["int", "wis"],
   fighter: ["str", "con"], monk: ["str", "dex"], paladin: ["wis", "cha"], ranger: ["str", "dex"],
@@ -32,6 +38,17 @@ export const CASTING_ABILITY: Partial<Record<ClassId, AbilityId>> = {
 
 export const MAX_ATTACKS = 6;
 export type SheetAttack = Readonly<{ name: string; ability: AbilityId; proficient: boolean; bonus: number; damage: string }>;
+/** Things a character gathers over the levels, by SRD id (free text for the entries the catalog lacks). */
+export const HERO_LISTS = ["feats", "styles", "options", "masteries", "cantrips", "spells", "book", "extraCantrips", "extraSpells", "arcanum", "metamagic", "invocations", "forms", "languages", "tools", "gear"] as const;
+export type HeroList = (typeof HERO_LISTS)[number];
+/** Written only by the server, from choices it has checked. */
+export type Hero = Readonly<{
+  subclass: string; species: string; lineage: string; background: string; size: string;
+  lists: Readonly<Partial<Record<HeroList, readonly string[]>>>;
+}>;
+/** Choice id to the option ids picked for it. */
+export type Picks = Readonly<Record<string, readonly string[]>>;
+
 export type Sheet = Readonly<{
   classId: ClassId | ""; level: number;
   abilities: Readonly<Record<AbilityId, number>>;
@@ -39,6 +56,8 @@ export type Sheet = Readonly<{
   /** 1 = proficient, 2 = expertise. */
   skills: Readonly<Partial<Record<SkillId, 1 | 2>>>;
   attacks: readonly SheetAttack[];
+  /** Absent in sheets typed by hand or saved before guided level-up existed. */
+  hero?: Hero;
 }>;
 
 export const CHECK_KINDS = ["ability", "save", "skill", "initiative", "attack", "damage", "critical"] as const;
@@ -59,6 +78,10 @@ export function skillMod(sheet: Sheet, skill: SkillId): number {
 export const attackMod = (sheet: Sheet, attack: SheetAttack) =>
   abilityMod(sheet.abilities[attack.ability]) + (attack.proficient ? proficiencyBonus(sheet.level) : 0) + attack.bonus;
 
+/** The Alert feat adds the proficiency bonus. */
+export const initiativeMod = (sheet: Sheet) =>
+  abilityMod(sheet.abilities.dex) + (sheet.hero?.lists.feats?.includes("alert") ? proficiencyBonus(sheet.level) : 0);
+
 export const signed = (n: number) => (n < 0 ? "" : "+") + n;
 const plus = (dice: string, n: number) => dice + (n ? signed(n) : "");
 
@@ -72,7 +95,7 @@ export function resolveCheck(sheet: Sheet, check: Check):
     const skill = SKILL_IDS.find(s => s === check.key);
     return skill && { expression: d20(skillMod(sheet, skill)), label: SKILLS[skill][0], purpose: "skill" };
   }
-  if (check.kind === "initiative") return { expression: d20(abilityMod(sheet.abilities.dex)), label: "Iniciativa", purpose: "initiative" };
+  if (check.kind === "initiative") return { expression: d20(initiativeMod(sheet)), label: "Iniciativa", purpose: "initiative" };
   const attack = /^\d$/.test(check.key) ? sheet.attacks[Number(check.key)] : undefined;
   if (!attack) return;
   if (check.kind === "attack") return { expression: d20(attackMod(sheet, attack)), label: `Ataque: ${attack.name}`, purpose: "attack" };
@@ -92,6 +115,31 @@ const record = (value: unknown, keys?: readonly string[]): Record<string, unknow
 };
 const int = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
 
+/** Shape and size only; whether a choice is legal is decided by the progression rules. */
+export function parsePicks(value: unknown): Picks | undefined {
+  const data = record(value);
+  if (!data) return;
+  const entries = Object.entries(data);
+  if (entries.length > 80) return;
+  for (const [key, list] of entries) {
+    if (!/^[a-z][a-zA-Z0-9:-]{0,79}$/.test(key) || !Array.isArray(list) || list.length > 60) return;
+    if (!list.every(v => typeof v === "string" && v.length > 0 && v.length <= 60)) return;
+  }
+  return data as Picks;
+}
+
+export const SCORE_METHODS = ["array", "points", "manual"] as const;
+/** A new character: how the scores were made, the scores before the background's bonus, and the picks. */
+export type Creation = Readonly<{ method: (typeof SCORE_METHODS)[number]; scores: Sheet["abilities"]; picks: Picks }>;
+export function parseCreation(value: unknown): Creation | undefined {
+  const data = record(value, ["method", "scores", "picks"]), scores = record(data?.scores, ABILITY_IDS), picks = parsePicks(data?.picks);
+  const method = SCORE_METHODS.find(m => m === data?.method);
+  // The rules check each method; these are only the bounds of three dice.
+  if (!method || !scores || !picks || !ABILITY_IDS.every(a => int(scores[a], 3, 18))) return;
+  return { method, scores: scores as Sheet["abilities"], picks };
+}
+
+/** A sheet typed by the player. It never carries `hero`: that part belongs to the server. */
 export function parseSheet(value: unknown): Sheet | undefined {
   const data = record(value, ["classId", "level", "abilities", "saves", "skills", "attacks"]);
   if (!data) return;
