@@ -183,3 +183,8 @@ Entregues depois das fichas do grupo: sons e números de dano, visão de inimigo
 Próximo passo: testar `iniciar-mesa.bat` no Windows (depende do usuário, cerca de 9 de janeiro).
 
 Juntada a frente CHAR (PR #50): criação de personagem e subida de nível guiadas. 167 unitários e 25 e2e passando em Node 24.
+
+## 2026-12-29: table backup
+
+Added download/restore of the table (see `docs/agents/changes/19-backup.md`); token images, selling, tabs and audio are described in their own fragments. Checked: typecheck, unit 168/168, build, e2e 28/28 (Linux only, no real phone, no Windows or Tailscale).
+Next concrete step: run `iniciar-mesa.bat` on the master's Windows PC (about January 9) and play a short session, including a backup and restore.

@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, type CombatViewV1, type CombatOp, DOOR_TOGGLE, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DELTA, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, type CombatViewV1, type CombatOp, DOOR_TOGGLE, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, MAX_BACKUP_PARTS, type BackupPart, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {findPath} from "@gnobos/world/navigation";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
 import {validateAppearance,type Appearance} from "@gnobos/world/characters/appearance";
@@ -55,6 +55,29 @@ export function useTableSession(){
     r.onMessage(MAP_VIEW,(next:MapViewV1)=>{if(active.current===r)memory.current!.receive(next);});
     combatRef.current=null;setCombat(null);
     r.onMessage(COMBAT_VIEW,(next:CombatViewV1)=>{if(active.current!==r)return;combatRef.current=next;setCombat(next);if(next.active&&next.turn!==next.you&&!latest.current.players[r.sessionId]?.role?.startsWith("gm"))stop();});
+    const pieces:string[]=[];
+    r.onMessage(BACKUP_PART,({index,total,part}:BackupPart)=>{
+      if(active.current!==r)return;
+      if(index===0)pieces.length=0;
+      pieces.push(part);
+      if(pieces.length<total)return;
+      const url=URL.createObjectURL(new Blob(pieces,{type:"application/json"}));
+      const link=Object.assign(document.createElement("a"),{href:url,download:`gnobos-mesa-${r.roomId}-${new Date().toISOString().slice(0,10)}.json`});
+      link.click();pieces.length=0;setTimeout(()=>URL.revokeObjectURL(url),60000);
+    });
+    r.onMessage(BACKUP_DONE,({code,error}:{code?:string;error?:string})=>{
+      if(active.current!==r)return;
+      // A dialog, because the master may be on any tab of the panel.
+      if(error||!code){alert(error??"Não foi possível restaurar esse backup.");return;}
+      const known=listTables();
+      const mine=known.find(t=>t.code===code)??known.find(t=>t.code===r.roomId);
+      if(!mine)return;
+      // The restored table is reopened from disk, so this one is left behind.
+      rememberTable({...mine,code,gm:true,used:Date.now()});
+      active.current=null;setRoom(null);setView(blank);latest.current=blank;resetScene();stop();pending.current=null;
+      void r.leave().catch(()=>{});
+      setCode(code);setStatus("Backup restaurado. Entre na mesa de novo.");
+    });
     r.onMessage(SCENE_RESULT,(result:SceneResult)=>{if(active.current===r)finishPublish(result);});
     const update=()=>{if(active.current!==r||!r.state?.toJSON)return;const raw=r.state.toJSON();const next:TableView={players:raw.players??{},paused:raw.paused??false,sceneRevision:raw.sceneRevision??0};if(next.sceneRevision!==latest.current.sceneRevision){stop();pending.current=null;if(next.sceneRevision!==sceneRef.current.revision)r.send(SCENE_GET,null);}latest.current=next;setView(next);if(next.paused)stop();};
     r.onStateChange(update);update();r.send(SCENE_GET,null);
@@ -85,6 +108,21 @@ export function useTableSession(){
     }
     catch{setStatus(create?"Não foi possível criar a mesa. Se o servidor pede senha, confira-a.":"Não foi possível entrar. Confira o código. Se a mesa estiver fechada, peça a quem já participa para abri-la.");}
     finally{setBusy(false);}
+  }
+  function downloadBackup(){room?.send(BACKUP_GET);}
+  async function restoreBackup(file:File){
+    const r=room;
+    if(!r)return;
+    const text=await file.text(),total=Math.ceil(text.length/BACKUP_CHUNK);
+    if(!total||total>MAX_BACKUP_PARTS){setStatus("Esse arquivo é grande demais para um backup.");return;}
+    // Reopening a table this browser already ran takes the token it had there.
+    let key="";
+    try{const code=JSON.parse(text)?.campaign?.code;key=listTables().find(t=>t.code===code)?.token??"";}catch{/* the server explains what is wrong with the file */}
+    for(let index=0;index<total&&active.current===r;index++){
+      r.send(BACKUP_PUT,{index,total,part:text.slice(index*BACKUP_CHUNK,(index+1)*BACKUP_CHUNK),key});
+      // The server drops anyone who floods it.
+      await new Promise(done=>setTimeout(done,40));
+    }
   }
   /** Routes go around the standing foes this session can see. */
   function routeGrid(){
@@ -183,6 +221,6 @@ export function useTableSession(){
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
   const manualFog=memory.current.manualFog;
-  return {combat,fight,send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,leave,sendAppearance,features};
+  return {combat,fight,send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,downloadBackup,restoreBackup,leave,sendAppearance,features};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

@@ -1,3 +1,4 @@
+import { BACKUP_CHUNK, MAX_BACKUP_PARTS } from "./backup.ts";
 export const ROOM = "gnobos_table";
 export const DIRECTIONS = ["up", "down", "left", "right"] as const;
 export type Direction = typeof DIRECTIONS[number];
@@ -42,6 +43,7 @@ export * from "./art.ts";
 export * from "./token.ts";
 export * from "./trade.ts";
 export * from "./audio.ts";
+export * from "./backup.ts";
 export * from "./inventory.ts";
 
 export type TableCommand =
@@ -67,6 +69,8 @@ export type TableCommand =
   | { type: "sell:accept"; id: string; price: number }
   | { type: "sell:drop"; id: string }
   | { type: "audio:get" }
+  | { type: "backup:get" }
+  | { type: "backup:put"; index: number; total: number; part: string; key: string }
   | { type: "audio:play"; channel: string; id: string | null }
   | { type: "audio:queue"; queue: readonly string[]; shuffle: boolean }
   | { type: "audio:next"; turn: number }
@@ -217,6 +221,13 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     return d && typeof d.id === "string" && d.id.length <= 64 ? { type, id: d.id } : undefined;
   }
   if (type === "audio:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "backup:get" && (payload === undefined || payload === null)) return { type };
+  if (type === "backup:put") {
+    const d = exact(payload, ["index", "total", "part", "key"]);
+    if (!d || typeof d.index !== "number" || typeof d.total !== "number" || typeof d.part !== "string" || typeof d.key !== "string" || d.key.length > 64 || d.part.length > BACKUP_CHUNK) return;
+    if (!Number.isSafeInteger(d.index) || !Number.isSafeInteger(d.total) || d.total < 1 || d.total > MAX_BACKUP_PARTS || d.index < 0 || d.index >= d.total) return;
+    return { type, index: d.index, total: d.total, part: d.part, key: d.key };
+  }
   if (type === "audio:play") {
     const d = exact(payload, ["channel", "id"]);
     return d && typeof d.channel === "string" && d.channel.length <= 10 && (d.id === null || (typeof d.id === "string" && d.id.length <= 48)) ? { type, channel: d.channel, id: d.id } : undefined;

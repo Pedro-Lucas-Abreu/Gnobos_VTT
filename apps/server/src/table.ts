@@ -1,7 +1,7 @@
 import {LIGHT_SET,LIGHT_VIEW,isLight,type LightKind} from "@gnobos/protocol";
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
+import { DELTA, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
@@ -12,6 +12,7 @@ import {MapWorld} from "./world.ts";
 import {Combat, type CombatSnapshot} from "./combat.ts";
 import {TableFeatures} from "./features.ts";
 import { CAMPAIGN_CODE, PLAYER_TOKEN, CampaignStore, hashToken, newMemberId, type Campaign, type Member } from "./store.ts";
+import { parseBackup, type Backup } from "./backup.ts";
 import { AvatarState, TableState } from "./state.ts";
 
 const colors = ["#e3b56a", "#7bbba8", "#b59ad9", "#d8887d", "#88a9d7", "#d7bf85", "#83aec5", "#b0bf77"];
@@ -47,6 +48,8 @@ export class TableRoom extends Room {
   private pauseChoice = false;
   private reconnections = new Map<string, ReturnType<Room["allowReconnection"]>>();
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private restored = false;
+  private upload: { sessionId: string; total: number; parts: string[] } | undefined;
   private lastMove = new Map<string, number>();
   private lastDoor = new Map<string, number>();
   private lastCombat = new Map<string, number>();
@@ -165,6 +168,14 @@ export class TableRoom extends Room {
       if (!this.world.paint(command, command.mode)) return;
       this.look();
       this.touch();
+    });
+    this.onMessage(BACKUP_GET, (client, message: unknown) => {
+      const command = parseTableCommand(BACKUP_GET, message);
+      if (command && mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) this.sendBackup(client);
+    });
+    this.onMessage(BACKUP_PUT, (client, message: unknown) => {
+      const command = parseTableCommand(BACKUP_PUT, message);
+      if (command?.type === "backup:put" && mayExecute(command, client.sessionId, this.hostId, this.state.players.get(client.sessionId)?.connected === true)) this.receiveBackup(client, command);
     });
     this.onMessage("pause", (client, message: unknown) => {
       const command = parseTableCommand("pause", message);
@@ -428,6 +439,81 @@ export class TableRoom extends Room {
     client.send(LIGHT_VIEW, this.lights.get(this.seats.get(client.sessionId)?.memberId ?? "") ?? "torch");
   }
 
+  private campaign(): Campaign {
+    for (const sessionId of this.seats.keys()) this.remember(sessionId);
+    return {
+      version: 1, code: this.roomId, gmId: this.gmId!, paused: this.pauseChoice,
+      members: Object.fromEntries(this.members), published: this.published,
+      map: this.world.snapshot(),
+      combat: this.combat.snapshot(),
+      lights: [...this.lights],
+      features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
+    };
+  }
+
+  private sendBackup(client: Client) {
+    const campaign = this.campaign();
+    const audio = (campaign.features.audio?.files ?? []).flatMap(({ id }): [string, string][] => {
+      const data = this.store ? this.store.getAudio(id) : this.sounds.get(id);
+      return data ? [[id, data]] : [];
+    });
+    const backup: Backup = { kind: "gnobos-backup", version: 1, campaign, audio };
+    const text = JSON.stringify(backup), total = Math.ceil(text.length / BACKUP_CHUNK);
+    for (let index = 0; index < total; index++) client.send(BACKUP_PART, { index, total, part: text.slice(index * BACKUP_CHUNK, (index + 1) * BACKUP_CHUNK) });
+  }
+
+  private receiveBackup(client: Client, { index, total, part, key }: { index: number; total: number; part: string; key: string }) {
+    if (index === 0) this.upload = { sessionId: client.sessionId, total, parts: [] };
+    const upload = this.upload;
+    if (!upload || upload.sessionId !== client.sessionId || upload.total !== total || upload.parts.length !== index) return;
+    upload.parts.push(part);
+    if (upload.parts.length < total) return;
+    this.upload = undefined;
+    const refused = this.restoreBackup(client, upload.parts.join(""), key);
+    if (refused) client.send(BACKUP_DONE, { error: refused });
+  }
+
+  /** Writes the file back as a saved table under its own code. The sender takes the master's seat.
+   *  `key` is the token this browser already holds for that code, when it has one. */
+  private restoreBackup(client: Client, text: string, key: string): string | undefined {
+    const store = this.store;
+    const hash = PLAYER_TOKEN.test(key) ? hashToken(key) : this.seats.get(client.sessionId)?.tokenHash;
+    if (!store || !hash) return "Este servidor não guarda mesas.";
+    const backup = parseBackup(text);
+    if (!backup) return "Esse arquivo não é um backup válido do Gnobos.";
+    const { campaign, audio } = backup, code = campaign.code, here = code === this.roomId;
+    if (!here) {
+      if (openCodes.has(code)) return "A mesa desse backup está aberta. Todos precisam sair dela; espere meio minuto e tente de novo.";
+      const saved = store.load(code);
+      if (saved && saved.members[hash]?.id !== saved.gmId) return "Só o mestre dessa mesa pode substituí-la.";
+    }
+    // Whoever restores is the master from now on, even from a new browser.
+    const master = Object.entries(campaign.members).find(([, m]) => m.id === campaign.gmId)!;
+    const theirs = campaign.members[hash];
+    if (theirs && theirs.id !== campaign.gmId) return "Este navegador já é de um jogador dessa mesa.";
+    delete campaign.members[master[0]];
+    campaign.members[hash] = master[1];
+    try {
+      // Build the parts that could fail before anything on disk changes.
+      const { seen, ...secret } = campaign.map ?? { seen: "", vision: false, doors: [] };
+      new MapWorld(campaign.published, secret, seen);
+      this.newCombat(campaign.combat);
+      for (const [id, data] of audio) if (store.getAudio(id) === undefined) store.putAudio(id, data);
+      store.keep(code);
+      store.save(campaign);
+    } catch (error) {
+      console.error("Could not restore a table", code, error);
+      return "Não foi possível restaurar esse backup.";
+    }
+    client.send(BACKUP_DONE, { code });
+    if (here) {
+      // The open table must not write over the restored file while it closes.
+      this.restored = true;
+      this.broadcast("table:notice", { ok: true, text: "O mestre restaurou um backup. Entre na mesa de novo." });
+      setTimeout(() => void this.disconnect(), 200);
+    }
+  }
+
   /** Saves shortly after a change, grouping bursts such as walking. */
   private touch() {
     if (!this.store) return;
@@ -438,17 +524,9 @@ export class TableRoom extends Room {
   private flush() {
     this.saveTimer = undefined;
     // A table whose creator kept no token could never be resumed, so it is not written.
-    if (!this.dirty || !this.store || !CAMPAIGN_CODE.test(this.roomId) || !this.members.size) return;
+    if (this.restored || !this.dirty || !this.store || !CAMPAIGN_CODE.test(this.roomId) || !this.members.size) return;
     this.dirty = false;
-    for (const sessionId of this.seats.keys()) this.remember(sessionId);
-    const campaign: Campaign = {
-      version: 1, code: this.roomId, gmId: this.gmId!, paused: this.pauseChoice,
-      members: Object.fromEntries(this.members), published: this.published,
-      map: this.world.snapshot(),
-      combat: this.combat.snapshot(),
-      lights: [...this.lights],
-      features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
-    };
+    const campaign = this.campaign();
     try { this.store.save(campaign); }
     catch (error) {
       console.error("Could not save table", this.roomId, error);

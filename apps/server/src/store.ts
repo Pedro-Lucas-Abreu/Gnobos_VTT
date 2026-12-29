@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PublishedSceneV1 } from "@gnobos/protocol";
 import type { FeatureSnapshot } from "./features.ts";
@@ -61,6 +61,12 @@ export class CampaignStore {
     return existsSync(file) ? readFileSync(file, "utf8") : undefined;
   }
   removeAudio(id: string) { rmSync(this.audioFile(id), { force: true }); }
+  /** Keeps the version about to be replaced by a restored backup. */
+  keep(code: string) {
+    if (!CAMPAIGN_CODE.test(code)) return;
+    const file = join(this.directory, `${code}.json`);
+    if (existsSync(file)) copyFileSync(file, `${file}.bak`);
+  }
   full() {
     return readdirSync(this.directory).filter(name => name.endsWith(".json")).length >= this.limit;
   }

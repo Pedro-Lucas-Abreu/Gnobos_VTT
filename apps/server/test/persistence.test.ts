@@ -8,6 +8,9 @@ import {ROOM,APPEARANCE_SET,POI_SAVE,POI_GET,POI_VIEW,POI_GM,DICE_ROLL,DICE_GET,
 import {DEFAULT_APPEARANCE} from "@gnobos/world/characters/appearance";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
 import {createGameServer} from "../src/server.ts";
+import {parseBackup} from "../src/backup.ts";
+import {mayExecute} from "../src/access.ts";
+import {parseTableCommand} from "@gnobos/protocol";
 
 const delay=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 async function until(fn:()=>boolean){for(let i=0;i<200;i++){if(fn())return;await delay(25);}assert.fail("No convergence");}
@@ -98,4 +101,15 @@ test("a dropped seat returns to its owner, and new tables need the server passwo
     assert.equal(Object.keys(view()).length,2);
     await again.leave();await p.leave();
   }finally{await server.gracefullyShutdown(false);}
+});
+
+test("backup commands are for the master only and uploaded files are checked", () => {
+  for (const [type, payload] of [["backup:get", null], ["backup:put", { index: 0, total: 1, part: "x", key: "" }]] as const) {
+    const command = parseTableCommand(type, payload)!;
+    assert.equal(mayExecute(command, "player", "gm", true), false);
+    assert.equal(mayExecute(command, "gm", "gm", true), true);
+  }
+  assert.equal(parseTableCommand("backup:put", { index: 1, total: 1, part: "x", key: "" }), undefined);
+  assert.equal(parseTableCommand("backup:put", { index: 0, total: 1000, part: "x", key: "" }), undefined);
+  for (const text of ["", "{}", "null", JSON.stringify({ kind: "gnobos-backup", version: 1, campaign: { version: 1, code: "../etc" }, audio: [] })]) assert.equal(parseBackup(text), undefined);
 });
