@@ -49,6 +49,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       <TokenPicker key={target.id} session={session} fighter={target.id} name={target.name} editable={gm||target.id===combat.you}/>
       {target.conditions.map(c=><p className="muted" key={c}><strong>{CONDITION_INFO[c][0]}:</strong> {CONDITION_INFO[c][1]}</p>)}
       {target.exhaustion>0&&<p className="muted"><strong>Exaustão {target.exhaustion}:</strong> {exhaustionText(target.exhaustion)}</p>}
+      {target.toggles?.map(t=><button className="subtle" key={t.id} aria-pressed={t.on} disabled={!online||(!t.on&&!t.left)} onClick={()=>session.fight({op:"effect",id:target.id,effect:t.id,on:!t.on})}>{t.on?`Encerrar ${t.name}`:`Ativar ${t.name} (${t.left})`}</button>)}
       {mine&&target.id!==combat.turn&&<button className="primary" disabled={!online} onClick={()=>session.fight({op:"attack",target:target.id})}>Atacar {target.name}</button>}
       {mine&&combat.resources&&<details><summary>Magias</summary>{spellsFor(actor?.build).length===0&&<p className="muted">Essa classe não tem magias de combate.</p>}{spellsFor(actor?.build).filter(s=>s.kind==="heal"||target.id!==combat.turn).map(s=>
         <button className="subtle" key={s.id} disabled={!online||(s.slot&&!combat.resources!.slots)||!(s.bonus?combat.resources!.bonus:combat.resources!.action)}

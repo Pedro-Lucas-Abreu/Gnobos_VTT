@@ -645,6 +645,8 @@ export class TableFeatures {
     client.send(CHAT_HISTORY, this.chat.filter(m => gm || m.to === null || m.from === viewer || m.to === viewer)
       .map(({ from, to: _to, ...message }): ChatMessage => ({ ...message, mine: from === viewer })));
   }
+  sheetOf(memberId: string): Sheet | undefined { return this.sheets.get(memberId); }
+
   private storeSheet(client: Client, sheet: Sheet) {
     this.sheets.set(this.host.memberOf(client.sessionId), sheet);
     this.host.changed();

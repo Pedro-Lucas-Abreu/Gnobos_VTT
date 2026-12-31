@@ -480,12 +480,13 @@ export class TableRoom extends Room {
     }, 40);
   }
 
-  private newCombat(saved?: CombatSnapshot) {
+  private newCombat(saved?: CombatSnapshot): Combat {
     return new Combat({
       heroes: () => [...this.state.players].flatMap(([sessionId, a]) => {
         const seat = this.seats.get(sessionId);
         return seat && sessionId !== this.hostId && a.role !== "gm" ? [{ id: seat.memberId, name: a.name, x: a.x, y: a.y }] : [];
       }),
+      sheetOf: id => this.features.sheetOf(id),
       grid: () => this.world.grid,
       seen: cell => this.world.sees(cell),
       effect: (spell, caster, from, to) => {

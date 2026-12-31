@@ -60,6 +60,7 @@ export type CombatOp =
   | { op: "rest" }
   | { op: "hp"; id: string; delta: number }
   | { op: "exhaustion"; id: string; level: number }
+  | { op: "effect"; id: string; effect: string; on: boolean }
   | { op: "condition"; id: string; kind: CombatCondition; on: boolean }
   | { op: "reveal"; id: string; what: Secret; on: boolean }
   | { op: "start" } | { op: "end" } | { op: "next" } | { op: "dash" };
@@ -78,6 +79,8 @@ export type FighterViewV1 = Readonly<{
   hides?: readonly Secret[];
   /** Exact numbers: the master sees all, players see only the party's. */
   hp?: number; stats?: StatBlock; build?: Build;
+  /** Abilities to switch on, sent to the master and to the character's own player. */
+  toggles?: readonly { id: string; name: string; on: boolean; left: number }[];
 }>;
 export type CombatViewV1 = Readonly<{
   active: boolean; round: number;
@@ -128,6 +131,7 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
     return exact(o, ["op", "id", "what", "on"]) && ident(o.id) && typeof o.on === "boolean" && SECRETS.includes(o.what as Secret)
       ? { op, id: o.id, what: o.what as Secret, on: o.on } : undefined;
   }
+  if (op === "effect") return exact(o, ["op", "id", "effect", "on"]) && ident(o.id) && typeof o.effect === "string" && o.effect.length <= 40 && typeof o.on === "boolean" ? { op, id: o.id, effect: o.effect, on: o.on } : undefined;
   if (op === "exhaustion") return exact(o, ["op", "id", "level"]) && ident(o.id) && int(o.level, 0, MAX_EXHAUSTION) ? { op, id: o.id, level: o.level as number } : undefined;
   if (op === "condition") {
     return exact(o, ["op", "id", "kind", "on"]) && ident(o.id) && typeof o.on === "boolean" && COMBAT_CONDITIONS.includes(o.kind as CombatCondition)
