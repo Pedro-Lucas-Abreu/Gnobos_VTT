@@ -1,5 +1,6 @@
 import {steps} from "../../../../packages/world/src/hex.ts";
 import {DOOR_TOGGLE} from "@gnobos/protocol";
+import {Icon,type IconName} from "./icons.tsx";
 import type {TableSession} from "./session.ts";
 
 export type MasterTool="door"|"reveal"|"hide"|"auto";
@@ -19,5 +20,5 @@ export function DoorPanel({session}:{session:TableSession}){
 export function MasterMapTools({session,tool,onTool}:{session:TableSession;tool:MasterTool|null;onTool:(tool:MasterTool|null)=>void}){
   const fog=!!session.published.prep?.vision&&!!session.published.raster;
   const options:[MasterTool,string][]=[...(session.doors.length?[["door","Abrir ou fechar portas"] as [MasterTool,string]]:[]),...(fog?[["reveal","Revelar área"],["hide","Esconder área"],["auto","Visão normal"]] as [MasterTool,string][]:[])];
-  return <>{options.map(([id,label])=><button className="subtle prepare-button" key={id} aria-pressed={tool===id} onClick={()=>onTool(tool===id?null:id)}>{label}</button>)}</>;
+  return <>{options.map(([id,label])=><button className="subtle prepare-button" key={id} aria-pressed={tool===id} onClick={()=>onTool(tool===id?null:id)}><Icon name={({door:"door",reveal:"eye",hide:"hide",auto:"auto"} satisfies Record<MasterTool,IconName>)[id]}/>{label}</button>)}</>;
 }

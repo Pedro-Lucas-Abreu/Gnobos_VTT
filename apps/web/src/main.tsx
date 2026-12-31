@@ -25,6 +25,8 @@ import {AdventureLibrary} from "./features/maps/AdventureLibrary.tsx";
 import {editPublishedMap,preparePublication} from "./core/map-publication.ts";
 import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
+import "./theme.css";
+import {Icon} from "./core/icons.tsx";
 
 function LiveTable({session}:{session:TableSession}){
   const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album">("table");
@@ -35,13 +37,13 @@ function LiveTable({session}:{session:TableSession}){
     setAppearanceError(error??"");
     if(!error)setScreen("table");
   }
-  const tools=<><h4>Personagem e mesa</h4><button className="subtle prepare-button" onClick={()=>setScreen("album")}>Álbum</button><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}>Ficha</button>
-    <button className="subtle prepare-button" onClick={()=>setScreen("inventory")}>Inventário</button>
-    <button className="subtle prepare-button" onClick={()=>setScreen("journal")}>Diário</button>
-    <button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}>Meu personagem</button>
-    <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}>Grimório</button>
-    <button className="subtle prepare-button" onClick={()=>setScreen("compendium")}>Compêndio</button>
-    <button className="subtle prepare-button" onClick={()=>setScreen("dice")}>Dados</button></>;
+  const tools=<><h4>Personagem e mesa</h4><button className="subtle prepare-button" onClick={()=>setScreen("album")}><Icon name="album"/>Álbum</button><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}><Icon name="sheet"/>Ficha</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("inventory")}><Icon name="bag"/>Inventário</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("journal")}><Icon name="book"/>Diário</button>
+    <button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}><Icon name="person"/>Meu personagem</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}><Icon name="wand"/>Grimório</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("compendium")}><Icon name="compendium"/>Compêndio</button>
+    <button className="subtle prepare-button" onClick={()=>setScreen("dice")}><Icon name="die"/>Dados</button></>;
   function castAt(cell:{x:number;y:number}){
     const {width,height}=session.published.scene.grid;
     if(!casting||cell.x<0||cell.y<0||cell.x>=width||cell.y>=height)return;
@@ -122,7 +124,7 @@ function LiveTable({session}:{session:TableSession}){
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
   </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {casting.aliases[0]??casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
-    slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}>Colocar ponto no mapa</button>{tools}<h4>Backup</h4><button className="subtle prepare-button" disabled={!session.online} onClick={session.downloadBackup}>Baixar backup</button><label className="subtle prepare-button file-button">Restaurar backup<input type="file" accept=".json,application/json" disabled={!session.online} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file&&confirm("Restaurar este backup? A mesa salva nele é substituída pelo arquivo."))void session.restoreBackup(file);}}/></label></>,player:tools}}/>;
+    slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}><Icon name="map"/>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}><Icon name="pin"/>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}><Icon name="pinAdd"/>Colocar ponto no mapa</button>{tools}<h4>Backup</h4><button className="subtle prepare-button" disabled={!session.online} onClick={session.downloadBackup}><Icon name="download"/>Baixar backup</button><label className="subtle prepare-button file-button"><Icon name="upload"/>Restaurar backup<input type="file" accept=".json,application/json" disabled={!session.online} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file&&confirm("Restaurar este backup? A mesa salva nele é substituída pelo arquivo."))void session.restoreBackup(file);}}/></label></>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Fica visível para todos da mesa e salvo neste navegador.</span>

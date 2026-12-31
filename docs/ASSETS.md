@@ -27,3 +27,8 @@ Lista de pesquisa, não dependências já instaladas. Antes de incorporar: verif
 Arte pode ser CC0, CC BY e, se aplicável, CC BY-SA com redistribuição da arte derivada e obrigações cumpridas. Não misturar licenças de forma incompatível. Sem música ou assets comerciais não autorizados. Manter catálogo de fontes e créditos acessível. Não usar nomes visuais/logos proprietários como identidade do Gnobos. A licença MIT existente cobre o código próprio, não altera licenças de terceiros. A decisão sobre licenças futuras e distribuição pública cabe ao proprietário.
 
 Validar escala dos tiles, composição e cobertura de espécies/armas/animações antes de fechar a direção visual. Não confundir preview ou listagem online com asset instalado e testado.
+
+## Fontes da interface
+
+- Alegreya e Alegreya Sans, de Juan Pablo del Peral (Huerta Tipográfica), licença SIL Open Font License 1.1. Servidas localmente pelos pacotes `@fontsource/alegreya` e `@fontsource/alegreya-sans` 6.x.
+- Ícones do menu da mesa: desenhados para este projeto (`apps/web/src/core/icons.tsx`).

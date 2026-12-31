@@ -25,32 +25,32 @@ function drawDefaultTerrain(g:Phaser.GameObjects.Graphics,scene:SceneViewV1){
         if(grid.hex){
           for(let y=0;y<grid.height;y++) for(let x=0;x<grid.width;x++){
             const cell=shape(true,{x,y});
-            g.fillStyle(canWalk(grid,{x,y})?[0x414942,0x39413c,0x3c443e][(x*19+y*37)%3]!:0x26302f).fillPoints(cell,true);
-            g.lineStyle(1,0x59635a,.6).strokePoints(cell,true);
+            g.fillStyle(canWalk(grid,{x,y})?[0x3b3f4f,0x343746,0x373a49][(x*19+y*37)%3]!:0x252731).fillPoints(cell,true);
+            g.lineStyle(1,0x51556b,.6).strokePoints(cell,true);
           }
           return;
         }
         for (let y=0;y<grid.height;y++) for(let x=0;x<grid.width;x++){
           const X=x*TILE,Y=y*TILE, n=(x*19+y*37)%7;
           const open=canWalk(grid,{x,y});
-          rect(X,Y,TILE,TILE,open?[0x414942,0x39413c,0x3c443e][n%3]!:0x26302f);
+          rect(X,Y,TILE,TILE,open?[0x3b3f4f,0x343746,0x373a49][n%3]!:0x252731);
           if(open){
-            rect(X+2,Y+2,28,1,0x4a5249);
-            rect(X+1,Y+1,1,30,0x454c44);
-            rect(X+1,Y+30,30,1,0x2c3531);
-            if(n===0){rect(X+18,Y+12,6,1,0x2b3633);rect(X+23,Y+12,1,5,0x2b3633);}
-            if(n===3)rect(X+7,Y+23,3,2,0x515a4a);
+            rect(X+2,Y+2,28,1,0x434658);
+            rect(X+1,Y+1,1,30,0x3e4152);
+            rect(X+1,Y+30,30,1,0x2a2c37);
+            if(n===0){rect(X+18,Y+12,6,1,0x2a2c37);rect(X+23,Y+12,1,5,0x2a2c37);}
+            if(n===3)rect(X+7,Y+23,3,2,0x474a5d);
           } else {
-            rect(X+1,Y+1,30,22,0x555b50);rect(X+1,Y+1,30,2,0x687062);
-            rect(X+1,Y+12,30,2,0x343e38);rect(X+16,Y+3,2,9,0x3c4540);
-            rect(X+8,Y+14,2,8,0x3c4540);rect(X+1,Y+23,30,7,0x353e39);
-            rect(X+1,Y+29,30,2,0x192522);
+            rect(X+1,Y+1,30,22,0x4a4e61);rect(X+1,Y+1,30,2,0x5a5f78);
+            rect(X+1,Y+12,30,2,0x313441);rect(X+16,Y+3,2,9,0x373a4a);
+            rect(X+8,Y+14,2,8,0x373a4a);rect(X+1,Y+23,30,7,0x313442);
+            rect(X+1,Y+29,30,2,0x191b25);
           }
         }
         // Floor markings and light sconces are original pixel-art decoration.
         for (const [x,y] of scene.id==="demo-crypt" ? [[5,6],[20,6],[3,9],[20,9],[8,13],[15,13]] : []) {
           const X=x!*TILE+16,Y=y!*TILE+15;
-          rect(X-5,Y+6,10,4,0x292921);rect(X-3,Y,6,9,0xa8733d);
+          rect(X-5,Y+6,10,4,0x20222a);rect(X-3,Y,6,9,0xa8733d);
           rect(X-3,Y-4,6,8,0xe7a950);rect(X-1,Y-6,3,7,0xffda7b);
         }
 }
@@ -58,15 +58,15 @@ function drawDefaultAvatar(g:Phaser.GameObjects.Graphics,a:Avatar,x:number,y:num
           const tint=Number.parseInt(a.color.slice(1),16);
           const r=(dx:number,dy:number,w:number,h:number,c:number,alpha=1)=>g.fillStyle(c,alpha).fillRect(x+dx,y+dy-bob,w,h);
 
-          r(-8,-12,16,22,0x202525);
+          r(-8,-12,16,22,0x1e1f27);
           r(-6,-11,12,10,0x483629);
           r(-5,-8,10,7,0xe1b48a);
           r(-7,-2,14,11,tint);
           r(-3,0,6,8,0x655442);
-          r(-4,8,3,5,0x252f31);r(2,8,3,5,0x252f31);
+          r(-4,8,3,5,0x252731);r(2,8,3,5,0x252731);
           r(-7,1,3,7,0xc59673);r(4,1,3,7,0xc59673);
-          if(a.direction!=="up"){r(-3,-6,2,2,0x313737);r(2,-6,2,2,0x313737);}
-          if(!a.connected)r(-10,-14,20,28,0x141918,0.65);
+          if(a.direction!=="up"){r(-3,-6,2,2,0x2d2f3b);r(2,-6,2,2,0x2d2f3b);}
+          if(!a.connected)r(-10,-14,20,28,0x13141a,0.65);
 }
 
 
@@ -94,17 +94,17 @@ function drawCharacter(g:Phaser.GameObjects.Graphics,look:ModularAppearance,a:Av
 }
 
 export type MapPoint=Pick<PublicPoi,"id"|"kind"|"position"|"open"|"used">&{hidden?:boolean};
-const POI_COLORS:Record<PublicPoi["kind"],number>={chest:0xc9974f,door:0x9a6b45,npc:0x7bbba8,sign:0xd8d0b0,puzzle:0xb59ad9};
+const POI_COLORS:Record<PublicPoi["kind"],number>={chest:0xc9974f,door:0x9a6b45,npc:0x838bb3,sign:0xd8d0b0,puzzle:0xb59ad9};
 function drawPoint(g:Phaser.GameObjects.Graphics,p:MapPoint,hex?:boolean){
   const at=mid(hex,p.position),X=at.x-16,Y=at.y-16,alpha=p.hidden?0.35:1;
-  g.fillStyle(0x17201d,alpha*.8).fillRect(X+5,Y+5,22,22);
+  g.fillStyle(0x171920,alpha*.8).fillRect(X+5,Y+5,22,22);
   g.fillStyle(POI_COLORS[p.kind],alpha);
   if(p.kind==="door")g.fillRect(X+(p.open?7:10),Y+6,p.open?4:12,20);
   else if(p.kind==="chest"){g.fillRect(X+8,Y+12,16,11);g.fillRect(X+9,Y+9,14,2);}
   else if(p.kind==="sign"){g.fillRect(X+9,Y+9,14,8);g.fillRect(X+15,Y+17,2,8);}
   else if(p.kind==="npc"){g.fillCircle(X+16,Y+12,4);g.fillRect(X+10,Y+17,12,8);}
   else g.fillTriangle(X+16,Y+7,X+24,Y+23,X+8,Y+23);
-  g.lineStyle(1,p.used?0x6b756c:0xf4d48a,alpha).strokeRect(X+5,Y+5,22,22);
+  g.lineStyle(1,p.used?0x606680:0xf4d48a,alpha).strokeRect(X+5,Y+5,22,22);
 }
 const PING_MS=3000,MARK_MS=15000;
 function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number,hex?:boolean){
@@ -218,7 +218,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const since=this.shaking.map(i=>i.x===a.x&&i.y===a.y?performance.now()-i.at-IMPACT_DELAY:-1).find(t=>t>=0&&t<SHAKE_MS);
           const x=Math.round(pos.x+(since===undefined?0:Math.sin(since/18)*5*(1-since/SHAKE_MS))),y=Math.round(pos.y);
           const bob=moving?Math.floor(time/90)%2:0;
-          g.fillStyle(0x18221f,0.65).fillEllipse(x,y+10,22,9);
+          g.fillStyle(0x181a22,0.65).fillEllipse(x,y+10,22,9);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
           // Held briefly so the walk cycle doesn't flicker between grid steps.
           if(moving)this.walkingUntil.set(id,time+200);
@@ -233,7 +233,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           else if(look)drawCharacter(g,look,a,x,y,time<(this.walkingUntil.get(id)??0),time);
           else (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
           let label=this.labels.get(id);
-          if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#222b27",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
+          if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#21232c",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
           label.setPosition(x,portrait?y-18:custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
         }
         this.spreadLabels();
@@ -275,7 +275,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         for(const m of live){
           drawMark(this.overlay,m,now,hex);
           let label=this.markLabels.get(m.by);
-          if(!label){label=this.add.text(0,0,"",{fontFamily:"monospace",fontSize:"10px",color:"#fff3c8",backgroundColor:"#10140fcc",padding:{x:3,y:2}}).setOrigin(.5,1).setDepth(4);this.markLabels.set(m.by,label);}
+          if(!label){label=this.add.text(0,0,"",{fontFamily:"monospace",fontSize:"10px",color:"#fff3c8",backgroundColor:"#0f1014cc",padding:{x:3,y:2}}).setOrigin(.5,1).setDepth(4);this.markLabels.set(m.by,label);}
           const end=m.kind==="ping"?m.from:m.to;
           label.setText(m.kind==="ping"?m.name:`${m.name}: ${distanceText(squares(m.from,m.to,hex))}`).setPosition(mid(hex,end).x,mid(hex,end).y-16);
         }
@@ -291,7 +291,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const text=i.kind==="miss"?"errou":(i.kind==="heal"?"+":"−")+i.amount+(i.critical?"!":"");
           const color={damage:"#ff6b5e",heal:"#8ee6a0",miss:"#d9d5c5"}[i.kind];
           const at=mid(hex,i);
-          const node=this.add.text(at.x,at.y-8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#10140f",strokeThickness:4})
+          const node=this.add.text(at.x,at.y-8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#0f1014",strokeThickness:4})
             .setOrigin(.5,1).setDepth(3).setVisible(false);
           this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,IMPACT_DELAY-(now-i.at)),duration:1100,ease:"Quad.easeIn",
             onStart:()=>node.setVisible(true),onComplete:()=>node.destroy()});
@@ -311,7 +311,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         }
       }
     }
-    const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#171e1d",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
+    const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#17181e",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
     return ()=>{disposed=true;/* Phaser removes it only on its next frame; a new board must not sit beside the old one. */game.canvas?.remove();game.destroy(true);};
   },[scene,raster,renderers?.terrain,W,H,left,top,scale]);
   return <div className="board" ref={node} data-testid="board" aria-label="Mapa da masmorra, clique numa célula para andar"/>;
