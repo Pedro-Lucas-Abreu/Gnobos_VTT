@@ -234,6 +234,32 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
     headings = [e for e in events if e["type"] == "heading"]
     tables = [e["rows"] for e in events if e["type"] == "table"]
     lines = [e["text"] for e in events if e["type"] == "text"]
+    progression: list[dict] = []
+    for table in tables:
+        if not table:
+            continue
+        headers = [clean(cell).lower() for cell in table[0]]
+        if "level" not in headers or "features" not in headers:
+            continue
+        level_index = headers.index("level")
+        feature_index = headers.index("features")
+        for row in table[1:]:
+            if len(row) <= max(level_index, feature_index):
+                continue
+            level_match = re.search(r"\\d+", row[level_index])
+            if not level_match:
+                continue
+            level = int(level_match.group())
+            feature_names = [
+                clean(name) for name in re.split(r",|;|\\s+\\+\\s+", row[feature_index])
+                if clean(name) and clean(name) not in {"—", "-", "None"}
+            ]
+            progression.append({
+                "level": level,
+                "feature_names": feature_names,
+                "values": {headers[i]: row[i] for i in range(min(len(headers), len(row)))},
+            })
+
     features: list[dict] = []
     current: dict | None = None
     for event in events:
