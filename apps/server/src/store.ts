@@ -6,6 +6,7 @@ import type { FeatureSnapshot } from "./features.ts";
 import type { CombatSnapshot } from "./combat.ts";
 import type { MapSnapshot } from "./world.ts";
 import type { PlacesData } from "./places.ts";
+import type { CustomView } from "@gnobos/protocol";
 
 export type Member = {
   id: string; name: string; color: string; appearanceId: string;
@@ -21,6 +22,7 @@ export type Campaign = {
   combat?: CombatSnapshot;
   /** Absent in tables saved before there was more than one map. */
   places?: PlacesData;
+  custom?: CustomView;
   lights?: [string, import("@gnobos/protocol").LightKind][];
 };
 

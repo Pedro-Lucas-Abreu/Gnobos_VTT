@@ -3,7 +3,8 @@ import type {Room} from "@colyseus/sdk";
 import {
   DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,SELL_OFFERS,type Offer,AUDIO_GET,AUDIO_STATE,AUDIO_SFX,AUDIO_FILE,AUDIO_DATA,SILENCE,type AudioState,TOKEN_LIST,TOKEN_IMAGE,TOKEN_ENTRIES,TOKEN_DATA,type TokenEntry,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
-  PLACES_VIEW,type PlacesView} from "@gnobos/protocol";
+  PLACES_VIEW,type PlacesView,
+  CUSTOM_GET,CUSTOM_VIEW,CUSTOM_RESULT,type CustomView} from "@gnobos/protocol";
 import type {RollRecord,RollRequest,Advantage,Visibility} from "../../../../packages/rules/src/dice/roller.ts";
 import {validateAppearance,type SpriteAppearance} from "@gnobos/world/characters/appearance";
 import type {PoiScene,PoiState,PublicView} from "@gnobos/world/interactions/model";
@@ -45,11 +46,14 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [notes,setNotes]=useState<Note[]>([]);
   const [party,setParty]=useState<PartySheet[]>([]);
   const [places,setPlaces]=useState<PlacesView>();
+  const [custom,setCustom]=useState<CustomView>({spells:[],feats:[]}),[customError,setCustomError]=useState("");
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);setTokens([]);setAudio(SILENCE);setAudioData({});setSfx(undefined);setOffers([]);setTokenImages(new Map());setPlaces(undefined);sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);setTokens([]);setAudio(SILENCE);setAudioData({});setSfx(undefined);setOffers([]);setTokenImages(new Map());setPlaces(undefined);setCustom({spells:[],feats:[]});setCustomError("");sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
+      room.onMessage(CUSTOM_VIEW,(next:CustomView)=>setCustom(next)),
+      room.onMessage(CUSTOM_RESULT,(next:{ok:boolean;error?:string})=>setCustomError(next.ok?"":next.error??"")),
       room.onMessage(PLACES_VIEW,(next:PlacesView)=>setPlaces(next)),
       room.onMessage(COMBAT_IMPACT,(next:CombatImpact)=>setImpacts(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
       room.onMessage(MARK_SHOWN,(next:ShownMark)=>setMarks(list=>[...list.filter(m=>m.by!==next.by),{...next,at:performance.now()}])),
@@ -92,7 +96,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
     ];
     return ()=>off.forEach(stop=>stop());
   },[room]);
-  useEffect(()=>{if(room&&online){room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);room.send(NOTE_GET,null);room.send(INV_GET,null);room.send(ART_LIST,null);room.send(AUDIO_GET,null);room.send(LIGHT_SET,{light:""});}},[room,online]);
+  useEffect(()=>{if(room&&online){room.send(CUSTOM_GET,null);room.send(POI_GET,null);room.send(DICE_GET,null);room.send(SHEET_GET,null);room.send(CHAT_GET,null);room.send(NOTE_GET,null);room.send(INV_GET,null);room.send(ART_LIST,null);room.send(AUDIO_GET,null);room.send(LIGHT_SET,{light:""});}},[room,online]);
   // Someone arriving or leaving changes which tokens there are to ask about.
   const present=Object.keys(view.players).join(" ");
   useEffect(()=>{if(room&&online)room.send(TOKEN_LIST,null);},[room,online,present]);
@@ -142,5 +146,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {places,audio,audioData,sfx,fetchAudio,offers,tokens,tokenImages,art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
+  return {custom,customError,places,audio,audioData,sfx,fetchAudio,offers,tokens,tokenImages,art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
 }

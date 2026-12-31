@@ -50,6 +50,7 @@ export * from "./trade.ts";
 export * from "./audio.ts";
 export * from "./backup.ts";
 export * from "./places.ts";
+export * from "./custom.ts";
 export * from "./inventory.ts";
 
 export type TableCommand =

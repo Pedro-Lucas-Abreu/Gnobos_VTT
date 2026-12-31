@@ -1,7 +1,7 @@
 import {LIGHT_SET,LIGHT_VIEW,isLight,type LightKind} from "@gnobos/protocol";
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { stepFrom, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, PLACES_GET, PLACES_VIEW, PLACE_OP, PLACE_RESULT, parsePlaceOp, type PlaceOp, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
+import { stepFrom, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, CUSTOM_GET, CUSTOM_VIEW, CUSTOM_OP, CUSTOM_RESULT, PLACES_GET, PLACES_VIEW, PLACE_OP, PLACE_RESULT, parsePlaceOp, type PlaceOp, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
@@ -11,6 +11,7 @@ import {initialScene,prepareScene,prepareSecret,entryCells} from "./scene.ts";
 import {MapWorld} from "./world.ts";
 import {Combat, type CombatSnapshot} from "./combat.ts";
 import {TableFeatures,emptyStash} from "./features.ts";
+import {CustomContent} from "./custom.ts";
 import {Places, type Stash} from "./places.ts";
 import { CAMPAIGN_CODE, PLAYER_TOKEN, CampaignStore, hashToken, newMemberId, type Campaign, type Member } from "./store.ts";
 import { parseBackup, type Backup } from "./backup.ts";
@@ -36,6 +37,7 @@ export class TableRoom extends Room {
   private world = new MapWorld(initialScene);
   private sounds = new Map<string, string>();
   private places = new Places();
+  private custom = new CustomContent();
   /** Places left behind, for servers that keep no files. */
   private stashes = new Map<string, string>();
   private lights = new Map<string, LightKind>();
@@ -239,6 +241,15 @@ export class TableRoom extends Room {
         client.send(GM_CONTEXT_RESPONSE, { schemaVersion: 1, preparationId: this.gmContext.preparationId });
       }
     });
+    this.onMessage(CUSTOM_GET, client => { if (this.seats.has(client.sessionId)) client.send(CUSTOM_VIEW, this.custom.view()); });
+    this.onMessage(CUSTOM_OP, (client, message: unknown) => {
+      if (client.sessionId !== this.hostId || !this.state.players.get(client.sessionId)?.connected) return;
+      try { this.custom.apply(message); }
+      catch (error) { client.send(CUSTOM_RESULT, { ok: false, error: error instanceof Error ? error.message : "Não foi possível guardar." }); return; }
+      for (const other of this.clients) other.send(CUSTOM_VIEW, this.custom.view());
+      client.send(CUSTOM_RESULT, { ok: true });
+      this.touch();
+    });
     this.onMessage(PLACES_GET, client => { if (this.seats.has(client.sessionId)) this.sendPlaces(client); });
     this.onMessage(PLACE_OP, (client, message: unknown) => {
       const command = parsePlaceOp(message);
@@ -325,6 +336,7 @@ export class TableRoom extends Room {
     this.gmId = saved.gmId;
     this.published = saved.published;
     this.places = new Places(saved.places);
+    this.custom = new CustomContent(saved.custom);
     const { seen, ...secret } = saved.map ?? { seen: "", vision: false, doors: [] };
     this.world = new MapWorld(saved.published, secret, seen);
     this.entries = saved.published.revision ? entryCells(saved.published, this.world.grid) : [...spawnCells];
@@ -513,6 +525,7 @@ export class TableRoom extends Room {
       members: Object.fromEntries(this.members), published: this.published,
       map: this.world.snapshot(),
       places: this.places.data,
+      custom: this.custom.view(),
       combat: this.combat.snapshot(),
       lights: [...this.lights],
       features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
@@ -570,6 +583,7 @@ export class TableRoom extends Room {
       const { seen, ...secret } = campaign.map ?? { seen: "", vision: false, doors: [] };
       new MapWorld(campaign.published, secret, seen);
       this.newCombat(campaign.combat);
+      new CustomContent(campaign.custom);
       for (const [, data] of places) {
         const { published, map: { seen: known, ...hidden } } = JSON.parse(data) as Stash;
         new MapWorld(published, hidden, known);

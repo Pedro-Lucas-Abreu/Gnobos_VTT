@@ -27,6 +27,7 @@ import {editPublishedMap,preparePublication} from "./core/map-publication.ts";
 import type {MapDocumentV1} from "@gnobos/world/maps/document";
 import "./style.css";
 import "./theme.css";
+import {CUSTOM_OP} from "@gnobos/protocol";
 import {Icon} from "./core/icons.tsx";
 
 function LiveTable({session}:{session:TableSession}){
@@ -149,7 +150,8 @@ function LiveTable({session}:{session:TableSession}){
   </main>;
   if(screen==="compendium")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button></div>
-    <Compendium/>
+    <Compendium table={{feats:session.features.custom.feats,gm:session.gm,error:session.features.customError,
+      save:feat=>session.send(CUSTOM_OP,{op:"feat:save",feat}),remove:id=>session.send(CUSTOM_OP,{op:"feat:remove",id})}}/>
   </main>;
   const build=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.build;
   const classId=build?.classId??session.features.sheet?.classId;
@@ -157,7 +159,8 @@ function LiveTable({session}:{session:TableSession}){
   if(screen==="grimoire")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
-    <SpellCatalog initialClass={myClass} onCast={spell=>{setCasting(spell);setScreen("table");}}/>
+    <SpellCatalog table={{spells:session.features.custom.spells,gm:session.gm,error:session.features.customError,
+      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} onCast={spell=>{setCasting(spell);setScreen("table");}}/>
   </main>;
   if(screen==="places")return <PlacesScreen session={session} onClose={()=>setScreen("table")} onNew={()=>{setScreen("table");prepare();setPlaceName("");setNewPlace(true);}}/>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;

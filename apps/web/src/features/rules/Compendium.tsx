@@ -2,6 +2,7 @@ import {useEffect,useState} from "react";
 import {loadOptions2024} from "../../../../../packages/rules/src/options2024.ts";
 import type {CharacterClass,Feat,Options,Trait} from "../../../../../packages/rules/src/options2024.ts";
 import {SRD_52_ATTRIBUTION,normalizeSearch} from "../../../../../packages/rules/src/spells.ts";
+import type {TableFeat} from "../../../../../packages/protocol/src/custom.ts";
 import "./rules.css";
 
 const FEAT_TYPES={origin:"Origem",general:"Geral","fighting-style":"Estilo de luta","epic-boon":"Dádiva épica"} as const;
@@ -32,25 +33,46 @@ function FeatDetail({item}:{item:Feat}){
   </article>;
 }
 
-export function Compendium(){
+/** The table's own feats. Only the master may write them. */
+export type TableFeats={feats:readonly TableFeat[];gm:boolean;error:string;save:(feat:TableFeat)=>void;remove:(id:string)=>void};
+function FeatForm({initial,onSave,onCancel}:{initial?:TableFeat;onSave:(feat:TableFeat)=>void;onCancel:()=>void}){
+  const [name,setName]=useState(initial?.name??""),[requires,setRequires]=useState(initial?.requires??""),[text,setText]=useState(initial?.text??"");
+  return <form className="rules-form" onSubmit={e=>{e.preventDefault();if(name.trim()&&text.trim())onSave({id:initial?.id??crypto.randomUUID(),name,requires,text});}}>
+    <div className="rules-editor-title"><div><h2>{initial?"Editar talento":"Novo talento"}</h2></div><button type="button" className="rules-text-button" onClick={onCancel}>Cancelar</button></div>
+    <label>Nome<input required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
+    <label>Pré-requisito<input maxLength={200} value={requires} onChange={e=>setRequires(e.target.value)}/></label>
+    <label>Descrição<textarea required rows={6} maxLength={6000} value={text} onChange={e=>setText(e.target.value)}/></label>
+    <div className="rules-form-actions"><button type="submit" className="rules-primary">Salvar talento</button></div>
+  </form>;
+}
+
+export function Compendium({table}:{table?:TableFeats}){
+  // undefined: not editing; null: a new feat.
+  const [editing,setEditing]=useState<TableFeat|null|undefined>(undefined);
   const [data,setData]=useState<Options|null>(null),[failed,setFailed]=useState(false);
   const [tab,setTab]=useState<"classes"|"feats">("classes"),[query,setQuery]=useState(""),[selected,setSelected]=useState("");
   const load=()=>{setFailed(false);void loadOptions2024().then(setData,()=>setFailed(true));};
   useEffect(load,[]);
   const wanted=normalizeSearch(query);
   const list:(CharacterClass|Feat)[]=(data?.[tab]??[]).filter(x=>normalizeSearch(x.name).includes(wanted));
-  const current=list.find(x=>x.id===selected)??list[0];
+  const mine=tab==="feats"?(table?.feats??[]).filter(x=>normalizeSearch(x.name).includes(wanted)):[];
+  const own=mine.find(x=>x.id===selected)??(list.some(x=>x.id===selected)?undefined:mine[0]);
+  const current=own?undefined:list.find(x=>x.id===selected)??list[0];
   return <section className="rules-catalog">
     <header className="rules-head"><div><h1>Compêndio</h1><p>Classes e talentos do SRD 5.2, em inglês</p></div>
-      <div className="rules-head-actions">{(["classes","feats"] as const).map(key=><button key={key} aria-pressed={tab===key} className={tab===key?"rules-primary":undefined} onClick={()=>{setTab(key);setQuery("");setSelected("");}}>{key==="classes"?"Classes":"Talentos"}</button>)}</div></header>
+      <div className="rules-head-actions">{(["classes","feats"] as const).map(key=><button key={key} aria-pressed={tab===key} className={tab===key?"rules-primary":undefined} onClick={()=>{setTab(key);setQuery("");setSelected("");setEditing(undefined);}}>{key==="classes"?"Classes":"Talentos"}</button>)}{tab==="feats"&&table?.gm&&<button onClick={()=>setEditing(null)}>+ Novo talento</button>}</div></header>
+    {table?.error&&<p className="rules-error" role="alert">{table.error}</p>}
     {!data&&<div className="rules-status" role="status">{failed?<>Não foi possível carregar. <button className="rules-text-button" onClick={load}>Tentar de novo</button></>:"Carregando…"}</div>}
     <div className="rules-layout">
       <aside className="rules-side">
         <label>Buscar<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-        <div className="rules-list">{list.map(x=><button className="rules-list-item" key={x.id} aria-pressed={current?.id===x.id} onClick={()=>setSelected(x.id)}><span><strong>{x.name}</strong></span></button>)}</div>
-        {data&&list.length===0&&<p className="rules-empty">Nada encontrado.</p>}
+        <div className="rules-list">{mine.map(x=><button className="rules-list-item" key={x.id} aria-pressed={own?.id===x.id} onClick={()=>{setSelected(x.id);setEditing(undefined);}}><span><strong>{x.name}</strong><small>Da mesa</small></span></button>)}{list.map(x=><button className="rules-list-item" key={x.id} aria-pressed={current?.id===x.id} onClick={()=>{setSelected(x.id);setEditing(undefined);}}><span><strong>{x.name}</strong></span></button>)}</div>
+        {data&&list.length===0&&mine.length===0&&<p className="rules-empty">Nada encontrado.</p>}
       </aside>
-      <main className="rules-main">{current&&("levels" in current?<ClassDetail key={current.id} item={current}/>:<FeatDetail key={current.id} item={current}/>)}</main>
+      <main className="rules-main">{editing!==undefined&&table?<FeatForm key={editing?.id??"new"} initial={editing??undefined} onCancel={()=>setEditing(undefined)} onSave={feat=>{table.save(feat);setSelected(feat.id);setEditing(undefined);}}/>
+        :own?<article className="rules-detail"><p className="rules-meta">Talento da mesa</p><h2>{own.name}</h2>{own.requires&&<p>Pré-requisito: {own.requires}</p>}<p className="rules-description">{own.text}</p>
+          {table?.gm&&<p><button onClick={()=>setEditing(own)}>Editar</button> <button onClick={()=>{if(confirm(`Apagar "${own.name}" da mesa?`))table.remove(own.id);}}>Apagar da mesa</button></p>}</article>
+        :current&&("levels" in current?<ClassDetail key={current.id} item={current}/>:<FeatDetail key={current.id} item={current}/>)}</main>
     </div>
   </section>;
 }
