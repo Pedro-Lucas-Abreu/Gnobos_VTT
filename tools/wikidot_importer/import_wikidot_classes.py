@@ -341,6 +341,20 @@ def import_edition(edition: str, output: Path, delay: float, refresh: bool) -> d
     if not class_links:
         home_html = fetcher.get(site["home"])
         class_links = discover_classes(parse_html(home_html), site["home"], host)
+    # The 2014 front page renders class names as headings rather than links.
+    # These are canonical class routes on that wiki; page fetches below verify them.
+    if not class_links and edition == "2014":
+        class_links = [
+            Link(name.title(), urljoin(site["base"], slug))
+            for name, slug in [
+                ("Artificer", "artificer"), ("Barbarian", "barbarian"),
+                ("Bard", "bard"), ("Cleric", "cleric"), ("Druid", "druid"),
+                ("Fighter", "fighter"), ("Monk", "monk"), ("Paladin", "paladin"),
+                ("Ranger", "ranger"), ("Rogue", "rogue"), ("Sorcerer", "sorcerer"),
+                ("Warlock", "warlock"), ("Wizard", "wizard"),
+                ("Blood Hunter (Homebrew)", "blood-hunter"),
+            ]
+        ]
     if not class_links:
         raise RuntimeError(f"Nenhuma classe encontrada no índice {site['index']}; estrutura mudou?")
 
