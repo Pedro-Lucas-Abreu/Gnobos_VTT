@@ -258,6 +258,7 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
         "source_url": url,
         "headings": [h["text"] for h in headings],
         "tables": tables,
+        "progression": progression,
         "features": features,
         "text": clean(" ".join(lines)),
         "parser_warnings": [],
@@ -303,10 +304,14 @@ def import_edition(edition: str, output: Path, delay: float, refresh: bool) -> d
         for item in cache.glob("*.html"):
             item.unlink()
     host = urlparse(site["base"]).netloc
-    index_html = fetcher.get(site["index"])
-    index_events = parse_html(index_html)
-    class_links = discover_classes(index_events, site["index"], host)
-    # Some 2014 Wikidot versions list classes only on the homepage.
+    # The 2014 wiki uses a homepage class directory; the 2024 wiki also has
+    # a dedicated class:all index. Fall back to the homepage if the index is absent.
+    class_links: list[Link] = []
+    try:
+        index_html = fetcher.get(site["index"])
+        class_links = discover_classes(parse_html(index_html), site["index"], host)
+    except RuntimeError:
+        pass
     if not class_links:
         home_html = fetcher.get(site["home"])
         class_links = discover_classes(parse_html(home_html), site["home"], host)
