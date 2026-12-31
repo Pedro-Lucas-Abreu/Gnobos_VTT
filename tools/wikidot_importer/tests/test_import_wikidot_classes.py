@@ -38,6 +38,8 @@ class ImporterTests(unittest.TestCase):
         record = extract_page(html, "https://dnd2024.wikidot.com/barbarian:main", "2024", "class")
         self.assertEqual([f["level"] for f in record["features"]], [1, 2])
         self.assertEqual(len(record["tables"]), 1)
+        self.assertEqual(record["progression"][0]["level"], 1)
+        self.assertEqual(record["progression"][0]["feature_names"], ["Rage"])
         self.assertEqual(record["source_label"], "Player's Handbook")
 
     def test_classifies_ua_and_homebrew(self):
