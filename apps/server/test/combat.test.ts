@@ -1,3 +1,4 @@
+import {emptySheet,resolveCheck,exhaustionPenalty} from "@gnobos/protocol";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Client} from "@colyseus/sdk";
@@ -176,4 +177,24 @@ test("a chosen class limits spells and slots; only the owner changes it outside 
   assert.equal(combat.viewFor("ana",false).resources!.slots,3);
   const resumed=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true},JSON.parse(JSON.stringify(combat.snapshot())));
   assert.deepEqual(resumed.viewFor("ana",false).fighters.find(f=>f.id==="ana")!.build,build);
+});
+
+test("exhaustion lowers d20 tests and speed, a long rest removes one level and six kills",()=>{
+  const sheet={...emptySheet(),abilities:{...emptySheet().abilities,cha:14}};
+  assert.equal(resolveCheck(sheet,{kind:"skill",key:"intimidation"},exhaustionPenalty(1))!.expression,"1d20");
+  assert.equal(resolveCheck(sheet,{kind:"ability",key:"str"},exhaustionPenalty(2))!.expression,"1d20-4");
+  const combat=new Combat({heroes:()=>[{id:"ana",name:"Ana",x:1,y:0}],grid:()=>open,seen:()=>true});
+  const gm={id:"gm",gm:true,paused:false},ana={id:"ana",gm:false,paused:false};
+  const me=()=>combat.viewFor("ana",false).fighters.find(f=>f.id==="ana")!;
+  combat.apply(ana,{op:"stats",stats});
+  assert.match(combat.apply(ana,{op:"exhaustion",id:"ana",level:0})!,/mestre/);
+  combat.apply(gm,{op:"start"});
+  combat.apply(gm,{op:"exhaustion",id:"ana",level:2});
+  assert.equal(combat.viewFor("ana",false).resources!.movement,stats.speed-2);
+  combat.apply(gm,{op:"end"});combat.apply(gm,{op:"rest"});
+  assert.equal(me().exhaustion,1);
+  combat.apply(gm,{op:"exhaustion",id:"ana",level:6});
+  combat.apply(gm,{op:"hp",id:"ana",delta:50});combat.apply(gm,{op:"rest"});
+  assert.equal(me().health,"down");assert.equal(me().exhaustion,6);
+  assert.equal(parseCombatOp({op:"exhaustion",id:"ana",level:7}),undefined);
 });

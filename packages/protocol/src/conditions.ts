@@ -1,4 +1,4 @@
-// SRD 5.2 conditions and what combat does with them on its own. Exhaustion has levels and is not included.
+// SRD 5.2 conditions and what combat does with them on its own. Exhaustion has levels and is kept apart.
 export const CONDITION_INFO = {
   blinded: ["Cego", "Ataca com desvantagem; é atacado com vantagem."],
   charmed: ["Enfeitiçado", "Não pode atacar quem o enfeitiçou (o mestre controla)."],
@@ -33,3 +33,9 @@ export const autoCritical = (target: Held, adjacent: boolean) => adjacent && any
 export const failsDexSave = (target: Held) => any(target, "paralyzed", "petrified", "stunned", "unconscious");
 export const slowsDexSave = (target: Held) => any(target, "restrained");
 export const resistsAll = (target: Held) => any(target, "petrified");
+
+/** SRD 5.2 exhaustion: each level takes 2 off every d20 test and 5 ft (one cell) off speed; six is death. */
+export const MAX_EXHAUSTION = 6;
+export const exhaustionPenalty = (level: number) => 2 * level;
+export const exhaustionText = (level: number) =>
+  level >= MAX_EXHAUSTION ? "Morto de exaustão." : `−${exhaustionPenalty(level)} em testes, ataques, resistências e iniciativa; deslocamento −${level} ${level === 1 ? "casa" : "casas"}.`;

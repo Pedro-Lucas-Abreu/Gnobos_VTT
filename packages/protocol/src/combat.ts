@@ -3,7 +3,7 @@ export const COMBAT_VIEW = "combat:view" as const;
 /** What just happened on a cell, only for animation. Sent to those who can see the cell. */
 export const COMBAT_IMPACT = "combat:impact" as const;
 export type CombatImpact = Readonly<{ x: number; y: number; kind: "damage" | "heal" | "miss"; amount: number; critical: boolean }>;
-import { COMBAT_CONDITIONS, type CombatCondition } from "./conditions.ts";
+import { COMBAT_CONDITIONS, MAX_EXHAUSTION, type CombatCondition } from "./conditions.ts";
 
 /** Slots for a character without a chosen class. */
 export const SPELL_SLOTS = 2;
@@ -59,6 +59,7 @@ export type CombatOp =
   | { op: "cast"; spell: CombatSpell["id"]; target: string }
   | { op: "rest" }
   | { op: "hp"; id: string; delta: number }
+  | { op: "exhaustion"; id: string; level: number }
   | { op: "condition"; id: string; kind: CombatCondition; on: boolean }
   | { op: "reveal"; id: string; what: Secret; on: boolean }
   | { op: "start" } | { op: "end" } | { op: "next" } | { op: "dash" };
@@ -71,6 +72,8 @@ export type FighterViewV1 = Readonly<{
   id: string; name: string; kind: "player" | "npc"; x: number; y: number;
   /** "bloodied" is half the hit points or less; "unknown" when the master hides it. */
   health: "ok" | "hurt" | "bloodied" | "down" | "unknown"; conditions: readonly CombatCondition[];
+  /** Levels of exhaustion, hidden along with the conditions. */
+  exhaustion: number;
   /** Present for the master only. */
   hides?: readonly Secret[];
   /** Exact numbers: the master sees all, players see only the party's. */
@@ -125,6 +128,7 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
     return exact(o, ["op", "id", "what", "on"]) && ident(o.id) && typeof o.on === "boolean" && SECRETS.includes(o.what as Secret)
       ? { op, id: o.id, what: o.what as Secret, on: o.on } : undefined;
   }
+  if (op === "exhaustion") return exact(o, ["op", "id", "level"]) && ident(o.id) && int(o.level, 0, MAX_EXHAUSTION) ? { op, id: o.id, level: o.level as number } : undefined;
   if (op === "condition") {
     return exact(o, ["op", "id", "kind", "on"]) && ident(o.id) && typeof o.on === "boolean" && COMBAT_CONDITIONS.includes(o.kind as CombatCondition)
       ? { op, id: o.id, kind: o.kind as CombatCondition, on: o.on } : undefined;

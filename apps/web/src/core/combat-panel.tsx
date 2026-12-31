@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {COMBAT_CONDITIONS,CONDITION_INFO,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock} from "@gnobos/protocol";
+import {COMBAT_CONDITIONS,CONDITION_INFO,MAX_EXHAUSTION,exhaustionText,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
 import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
@@ -44,10 +44,11 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {combat.active&&<p className="muted" data-testid="turn">Turno: <strong>{turn?turn.name:"mestre"}</strong>{combat.turn===combat.you?" (você)":""}</p>}
     {combat.resources&&<p className="muted">Movimento: {combat.resources.movement} · Ação: {combat.resources.action?"disponível":"usada"} · Espaços de magia: {combat.resources.slots}</p>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
-      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
+      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
     {target&&<div className="poi-card">
       <TokenPicker key={target.id} session={session} fighter={target.id} name={target.name} editable={gm||target.id===combat.you}/>
       {target.conditions.map(c=><p className="muted" key={c}><strong>{CONDITION_INFO[c][0]}:</strong> {CONDITION_INFO[c][1]}</p>)}
+      {target.exhaustion>0&&<p className="muted"><strong>Exaustão {target.exhaustion}:</strong> {exhaustionText(target.exhaustion)}</p>}
       {mine&&target.id!==combat.turn&&<button className="primary" disabled={!online} onClick={()=>session.fight({op:"attack",target:target.id})}>Atacar {target.name}</button>}
       {mine&&combat.resources&&<details><summary>Magias</summary>{spellsFor(actor?.build).length===0&&<p className="muted">Essa classe não tem magias de combate.</p>}{spellsFor(actor?.build).filter(s=>s.kind==="heal"||target.id!==combat.turn).map(s=>
         <button className="subtle" key={s.id} disabled={!online||(s.slot&&!combat.resources!.slots)||!(s.bonus?combat.resources!.bonus:combat.resources!.action)}
@@ -57,6 +58,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
         <label>Pontos de vida<input value={amount} inputMode="numeric" onChange={e=>setAmount(e.target.value)}/></label>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta:-delta})}>Causar dano</button>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta})}>Curar</button>
+        <label>Exaustão<select value={target.exhaustion} disabled={!online} onChange={e=>session.fight({op:"exhaustion",id:target.id,level:Number(e.target.value)})}>{Array.from({length:MAX_EXHAUSTION+1},(_,n)=><option key={n} value={n}>{n===0?"Nenhuma":n===MAX_EXHAUSTION?"6 (morte)":n}</option>)}</select></label>
         <details><summary>Condições</summary>{COMBAT_CONDITIONS.map(c=><button className="subtle" key={c} title={CONDITION_INFO[c][1]} aria-pressed={target.conditions.includes(c)} onClick={()=>session.fight({op:"condition",id:target.id,kind:c,on:!target.conditions.includes(c)})}>{CONDITION_INFO[c][0]}</button>)}</details>
         {target.kind==="npc"&&<fieldset><legend>Jogadores veem</legend>{([["health","Estado de saúde"],["conditions","Condições"]] as const).map(([what,text])=>
           <label key={what}><input type="checkbox" checked={!target.hides?.includes(what)} onChange={e=>session.fight({op:"reveal",id:target.id,what,on:e.target.checked})}/> {text}</label>)}</fieldset>}

@@ -1,6 +1,6 @@
 import { reach } from "../../../packages/world/src/hex.ts";
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, attackMode, autoCritical, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -18,6 +18,7 @@ type Entry = { gm: string; player: string | null };
 export type CombatSnapshot = {
   stats: [string, StatBlock][]; hp: [string, number][]; conditions: [string, CombatCondition[]][];
   npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][]; builds?: [string, Build][]; secrets?: [string, Secret[]][];
+  exhaustion?: [string, number][];
 };
 /** A player character currently at the table. */
 export type Hero = { id: string; name: string; x: number; y: number };
@@ -50,16 +51,17 @@ export class Combat {
   private builds = new Map<string, Build>();
   /** Per foe, what players are not told. */
   private secrets = new Map<string, Secret[]>();
+  private tired = new Map<string, number>();
   private host: CombatHost;
 
   constructor(host: CombatHost, saved?: CombatSnapshot) {
     this.host = host;
     if (!saved) return;
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
-    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []);
+    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets] };
+    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -79,7 +81,7 @@ export class Combat {
   }
   hasStats(id: string) { return this.stats.has(id); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -118,6 +120,9 @@ export class Combat {
     catch { return false; }
   }
 
+  exhaustion(id: string) { return this.tired.get(id) ?? 0; }
+  private penalty(id: string) { return exhaustionPenalty(this.exhaustion(id)); }
+  private speedOf(id: string) { return Math.max(0, this.statsOf(id).speed - this.exhaustion(id)); }
   private statsOf(id: string) { return this.stats.get(id) ?? DEFAULT_STATS; }
   private hpOf(id: string) { return this.encounter?.combatants.find(c => c.id === id)?.hp ?? this.hp.get(id) ?? this.statsOf(id).hpMax; }
   private nameOf(id: string) { return this.npcs.get(id)?.name ?? this.host.heroes().find(h => h.id === id)?.name ?? this.names.get(id) ?? "Aventureiro"; }
@@ -136,7 +141,7 @@ export class Combat {
 
   private combatant(id: string, initiative: number): Combatant {
     const stats = this.statsOf(id);
-    let c = createCombatant({ id, name: this.nameOf(id).slice(0, 120), initiative, maxHp: stats.hpMax, hp: Math.min(stats.hpMax, this.hpOf(id)), speed: stats.speed });
+    let c = createCombatant({ id, name: this.nameOf(id).slice(0, 120), initiative, maxHp: stats.hpMax, hp: Math.min(stats.hpMax, this.hpOf(id)), speed: this.speedOf(id) });
     for (const kind of this.conditions.get(id) ?? []) c = addCondition(c, { id: kind, kind, source: "mestre" });
     return c;
   }
@@ -144,7 +149,7 @@ export class Combat {
     const ids = [...this.host.heroes().map(h => h.id), ...this.npcs.keys()];
     if (this.encounter || !ids.length) return false;
     const rolled = ids.map(id => {
-      const total = Math.max(-100, Math.min(100, rollExpression("1d20").total + this.statsOf(id).initiative));
+      const total = Math.max(-100, Math.min(100, rollExpression("1d20").total + this.statsOf(id).initiative - this.penalty(id)));
       return { id, total };
     }).sort((a, b) => b.total - a.total);
     this.encounter = { schemaVersion: 1, round: 1, turn: 0, combatants: rolled.map(r => this.combatant(r.id, r.total)) };
@@ -173,6 +178,25 @@ export class Combat {
     if (found) this.encounter = replaceCombatant(this.encounter!, change(found));
     const after = change(found ?? this.combatant(id, 0));
     this.hp.set(id, after.hp);
+    // Healing does not bring back someone who died of exhaustion.
+    if (this.exhaustion(id) >= MAX_EXHAUSTION) this.kill(id);
+  }
+
+  private kill(id: string) {
+    this.hp.set(id, 0);
+    const found = this.encounter?.combatants.find(c => c.id === id);
+    if (found) this.encounter = replaceCombatant(this.encounter!, { ...found, hp: 0 });
+  }
+  private tire(id: string, level: number) {
+    const before = this.speedOf(id);
+    if (level) this.tired.set(id, level); else this.tired.delete(id);
+    const found = this.encounter?.combatants.find(c => c.id === id);
+    if (found) {
+      // What was already walked this turn stays walked.
+      const speed = this.speedOf(id), movement = Math.max(0, found.resources.movement + speed - before);
+      this.encounter = replaceCombatant(this.encounter!, { ...found, speed, resources: { ...found.resources, movement } });
+    }
+    if (level >= MAX_EXHAUSTION) this.kill(id);
   }
 
   private attack(actorId: string, targetId: string): string | undefined {
@@ -185,7 +209,7 @@ export class Combat {
     try { this.encounter = spend(encounter, actorId, "action"); }
     catch { return "Você não pode atacar agora."; }
     const { mode, adjacent, held } = this.odds(actorId, targetId);
-    const die = rollExpression("1d20", mode).total, total = die + stats.attack;
+    const die = rollExpression("1d20", mode).total, total = die + stats.attack - this.penalty(actorId);
     const hit = die === 20 || (die !== 1 && total >= this.statsOf(targetId).ac), critical = hit && (die === 20 || autoCritical(held, adjacent));
     let outcome = "errou", dealt = 0;
     if (hit) {
@@ -229,11 +253,11 @@ export class Combat {
       const { mode, adjacent, held } = this.odds(actorId, targetId);
       if (spell.kind === "attack") {
         const die = rollExpression("1d20", mode).total;
-        hit = die === 20 || (die !== 1 && die + magic >= this.statsOf(targetId).ac);
+        hit = die === 20 || (die !== 1 && die + magic - this.penalty(actorId) >= this.statsOf(targetId).ac);
         critical = hit && (die === 20 || autoCritical(held, adjacent));
       } else if (spell.kind === "save") {
         // The initiative bonus stands in for the Dexterity saving throw.
-        hit = failsDexSave(held) || rollExpression("1d20", slowsDexSave(held) ? "disadvantage" : "normal").total + this.statsOf(targetId).initiative < 8 + magic;
+        hit = failsDexSave(held) || rollExpression("1d20", slowsDexSave(held) ? "disadvantage" : "normal").total + this.statsOf(targetId).initiative - this.penalty(targetId) < 8 + magic;
       }
       outcome = spell.kind === "save" ? "resistiu" : "errou";
       impact = { kind: "miss", amount: 0, critical: false };
@@ -286,7 +310,7 @@ export class Combat {
         const hp = full ? command.stats.hpMax : Math.min(current, command.stats.hpMax);
         this.hp.set(id, hp);
         const found = this.encounter?.combatants.find(c => c.id === id);
-        if (found) this.encounter = replaceCombatant(this.encounter!, { ...found, maxHp: command.stats.hpMax, hp, speed: command.stats.speed });
+        if (found) this.encounter = replaceCombatant(this.encounter!, { ...found, maxHp: command.stats.hpMax, hp, speed: this.speedOf(id) });
         return;
       }
     }
@@ -297,7 +321,9 @@ export class Combat {
       case "rest":
         if (this.encounter) return "Encerre o combate antes de descansar.";
         this.used.clear();
-        for (const id of [...this.hp.keys()]) if (!this.npcs.has(id)) this.hp.delete(id);
+        for (const id of [...this.hp.keys()]) if (!this.npcs.has(id) && this.exhaustion(id) < MAX_EXHAUSTION) this.hp.delete(id);
+        // A long rest takes away one level of exhaustion, but does not raise the dead.
+        for (const [id, level] of [...this.tired]) if (!this.npcs.has(id) && level < MAX_EXHAUSTION) this.tire(id, level - 1);
         this.record("O grupo descansou.");
         return;
       case "npc:add": {
@@ -329,6 +355,10 @@ export class Combat {
         if (!this.position(command.id)) return "Alvo indisponível.";
         this.update(command.id, c => command.delta >= 0 ? heal(c, command.delta) : command.delta ? applyDamage(c, [{ type: "force", amount: -command.delta }]).combatant : c);
         return;
+      case "exhaustion":
+        if (!this.position(command.id)) return "Alvo indisponível.";
+        this.tire(command.id, command.level);
+        return;
       case "condition": {
         if (!this.position(command.id)) return "Alvo indisponível.";
         const others = (this.conditions.get(command.id) ?? []).filter(k => k !== command.kind);
@@ -356,6 +386,7 @@ export class Combat {
       return {
         id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y,
         health, conditions: !gm && hides.includes("conditions") ? [] : this.conditions.get(id) ?? [],
+        exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),
         ...(gm || !npc ? { hp, stats } : {}), ...(this.builds.has(id) ? { build: this.builds.get(id)! } : {}),
       };

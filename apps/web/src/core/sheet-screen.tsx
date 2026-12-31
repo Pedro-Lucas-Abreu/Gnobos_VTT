@@ -1,7 +1,7 @@
 import {Suspense,lazy,useEffect,useState} from "react";
 import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_GET,SHEET_SAVE,SKILL_IDS,SKILLS,
   abilityMod,attackMod,emptySheet,initiativeMod,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
-  type Check,type ClassId,type PartySheet,type Sheet,type SheetAttack} from "@gnobos/protocol";
+  type Check,type ClassId,type PartySheet,type Sheet,type SheetAttack,exhaustionText} from "@gnobos/protocol";
 import type {Advantage} from "../../../../packages/rules/src/dice/roller.ts";
 import {CLASS_NAMES} from "./character-sheet.tsx";
 import type {TableSession} from "./session.ts";
@@ -13,6 +13,7 @@ const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",d
 
 export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
   const {sheet,notice,rolls,party}=session.features;
+  const tired=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.exhaustion??0;
   const [draft,setDraft]=useState<Sheet|null>(null);
   // Holds the level being left, so the screen closes by itself once the server raises it.
   const [leaving,setLeaving]=useState<number|null>(null);
@@ -57,6 +58,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
       {!error&&notice&&!notice.ok&&<span role="alert">{notice.text}</span>}
       {!error&&notice?.ok&&<span role="status">{notice.text}</span>}
     </div>
+    {tired>0&&!editing&&<p className="muted" role="status"><strong>Exaustão {tired}:</strong> {exhaustionText(tired)}</p>}
     {session.gm&&!editing&&<Party party={party}/>}
     {sheet===undefined?<p className="sheet">Carregando ficha…</p>:editing?<SheetForm value={editing} guided={sheet?.hero?sheet.classId:undefined} onChange={setDraft}/>:sheet&&<div className="sheet">
       <div className="roll-options">

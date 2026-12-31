@@ -73,7 +73,8 @@ export class TableRoom extends Room {
     },
     combat: {
       fighting: () => this.combat.fighting, known: id => this.combat.hasStats(id),
-      follow: (id, build, next, fresh) => { this.combat.follow(id, build, next, fresh); this.sendCombat(); },
+      exhaustion: id => this.combat.exhaustion(id),
+        follow: (id, build, next, fresh) => { this.combat.follow(id, build, next, fresh); this.sendCombat(); },
     },
   });
   // Internal preparation reference; never attach private data to the broadcast schema.

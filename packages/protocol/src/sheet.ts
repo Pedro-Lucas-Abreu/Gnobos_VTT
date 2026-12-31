@@ -85,9 +85,10 @@ export const initiativeMod = (sheet: Sheet) =>
 export const signed = (n: number) => (n < 0 ? "" : "+") + n;
 const plus = (dice: string, n: number) => dice + (n ? signed(n) : "");
 
-export function resolveCheck(sheet: Sheet, check: Check):
+export function resolveCheck(sheet: Sheet, check: Check, penalty = 0):
   { expression: string; label: string; purpose: "skill" | "save" | "initiative" | "attack" | "damage" } | undefined {
-  const d20 = (mod: number) => plus("1d20", mod);
+  // The penalty (exhaustion) touches d20 tests only, never damage.
+  const d20 = (mod: number) => plus("1d20", mod - penalty);
   const ability = ABILITY_IDS.find(a => a === check.key);
   if (check.kind === "ability") return ability && { expression: d20(abilityMod(sheet.abilities[ability])), label: `Teste de ${ABILITY_NAMES[ability]}`, purpose: "skill" };
   if (check.kind === "save") return ability && { expression: d20(saveMod(sheet, ability)), label: `Resistência de ${ABILITY_NAMES[ability]}`, purpose: "save" };
