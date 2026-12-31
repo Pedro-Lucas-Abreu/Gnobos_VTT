@@ -1,4 +1,5 @@
 import {useJukebox} from "./core/jukebox.ts";
+import {PlacesScreen} from "./core/places-screen.tsx";
 import {AlbumScreen} from "./core/album-screen.tsx";
 import {createRoot} from "react-dom/client";
 import {useState,useRef} from "react";
@@ -29,7 +30,7 @@ import "./theme.css";
 import {Icon} from "./core/icons.tsx";
 
 function LiveTable({session}:{session:TableSession}){
-  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album">("table");
+  const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album"|"places">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -37,7 +38,7 @@ function LiveTable({session}:{session:TableSession}){
     setAppearanceError(error??"");
     if(!error)setScreen("table");
   }
-  const tools=<><h4>Personagem e mesa</h4><button className="subtle prepare-button" onClick={()=>setScreen("album")}><Icon name="album"/>Álbum</button><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}><Icon name="sheet"/>Ficha</button>
+  const tools=<><h4>Personagem e mesa</h4><button className="subtle prepare-button" onClick={()=>setScreen("places")}><Icon name="web"/>Lugares</button><button className="subtle prepare-button" onClick={()=>setScreen("album")}><Icon name="album"/>Álbum</button><button className="subtle prepare-button" onClick={()=>setScreen("sheet")}><Icon name="sheet"/>Ficha</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("inventory")}><Icon name="bag"/>Inventário</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("journal")}><Icon name="book"/>Diário</button>
     <button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}><Icon name="person"/>Meu personagem</button>
@@ -55,6 +56,7 @@ function LiveTable({session}:{session:TableSession}){
   const draft=useRef<MapDocumentV1|null>(null);
   const [ready,setReady]=useState(false);
   const [vision,setVision]=useState(true);
+  const [placeName,setPlaceName]=useState(""),[newPlace,setNewPlace]=useState(false);
   // What the server held at the last sync; only changes made since then overwrite the draft.
   const synced=useRef<{fog:readonly number[];doors:Map<string,boolean>}>({fog:[],doors:new Map()});
   function baseline(doc:MapDocumentV1){
@@ -100,7 +102,7 @@ function LiveTable({session}:{session:TableSession}){
     }else if(tool&&cell.x>=0&&cell.y>=0)session.send(FOG_PAINT,{...cell,mode:{reveal:2,hide:1,auto:0}[tool]});
   }
   function prepare(){
-    draft.current=null;setReady(false);
+    draft.current=null;setReady(false);setNewPlace(false);setPlaceName("");
     setVision(session.published.prep?.vision??true);
     setTool(null);setEditing(true);
   }
@@ -115,11 +117,23 @@ function LiveTable({session}:{session:TableSession}){
     }catch(error){setMessage(error instanceof Error?error.message:"Não foi possível publicar.");}
     finally{setWorking(false);}
   }
+  async function keepAsPlace(){
+    if(working||!draft.current||!placeName.trim())return;
+    setWorking(true);setMessage("");
+    try{
+      const result=await session.addPlace(placeName.trim(),{...await preparePublication(draft.current),vision} as MapDocumentV1);
+      if(result.ok){setEditing(false);setScreen("places");}
+      else setMessage(result.error);
+    }catch(error){setMessage(error instanceof Error?error.message:"Não foi possível guardar.");}
+    finally{setWorking(false);}
+  }
   const view=editing&&session.gm?<main className="preparation">
     <div className="publication-bar"><button className="subtle" disabled={working} onClick={()=>setEditing(false)}>Voltar à mesa</button>
       <span>Rascunho local · Publicar substitui o mapa e reposiciona o grupo.</span>
       <label><input type="checkbox" checked={vision} onChange={e=>setVision(e.target.checked)}/> Neblina de guerra</label>
       <button className="primary" disabled={working||!ready||!session.online||!session.sceneReady} onClick={()=>void publish()}>{working?"Publicando…":"Publicar mapa"}</button>
+      <form className="new-place" onSubmit={e=>{e.preventDefault();void keepAsPlace();}}><input aria-label="Nome do novo lugar" placeholder="Nome do novo lugar" maxLength={40} value={placeName} autoFocus={newPlace} onChange={e=>setPlaceName(e.target.value)}/>
+        <button className={newPlace?"primary":"subtle"} disabled={working||!ready||!session.online||!placeName.trim()}>Guardar como novo lugar</button></form>
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
@@ -145,6 +159,7 @@ function LiveTable({session}:{session:TableSession}){
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
     <SpellCatalog initialClass={myClass} onCast={spell=>{setCasting(spell);setScreen("table");}}/>
   </main>;
+  if(screen==="places")return <PlacesScreen session={session} onClose={()=>setScreen("table")} onNew={()=>{setScreen("table");prepare();setPlaceName("");setNewPlace(true);}}/>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="inventory")return <InventoryScreen session={session} onClose={()=>setScreen("table")}/>;
   if(screen==="album")return <AlbumScreen session={session} onClose={()=>setScreen("table")}/>;

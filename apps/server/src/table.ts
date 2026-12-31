@@ -1,7 +1,7 @@
 import {LIGHT_SET,LIGHT_VIEW,isLight,type LightKind} from "@gnobos/protocol";
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { stepFrom, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
+import { stepFrom, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, PLACES_GET, PLACES_VIEW, PLACE_OP, PLACE_RESULT, parsePlaceOp, type PlaceOp, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
@@ -10,7 +10,8 @@ import {sceneCooldown} from "./png.ts";
 import {initialScene,prepareScene,prepareSecret,entryCells} from "./scene.ts";
 import {MapWorld} from "./world.ts";
 import {Combat, type CombatSnapshot} from "./combat.ts";
-import {TableFeatures} from "./features.ts";
+import {TableFeatures,emptyStash} from "./features.ts";
+import {Places, type Stash} from "./places.ts";
 import { CAMPAIGN_CODE, PLAYER_TOKEN, CampaignStore, hashToken, newMemberId, type Campaign, type Member } from "./store.ts";
 import { parseBackup, type Backup } from "./backup.ts";
 import { AvatarState, TableState } from "./state.ts";
@@ -34,6 +35,9 @@ export class TableRoom extends Room {
   private entries: Cell[] = [...spawnCells];
   private world = new MapWorld(initialScene);
   private sounds = new Map<string, string>();
+  private places = new Places();
+  /** Places left behind, for servers that keep no files. */
+  private stashes = new Map<string, string>();
   private lights = new Map<string, LightKind>();
   private lastLight = new Map<string, number>();
   private viewTimer: ReturnType<typeof setTimeout> | undefined;
@@ -219,19 +223,10 @@ export class TableRoom extends Room {
       try{
         const next=prepareScene(command.document,this.published.revision+1);
         const world=new MapWorld(next,prepareSecret(command.document));
-        const entries=entryCells(next,world.grid);
-        this.published=next;this.world=world;this.entries=entries;this.lastMove.clear();
         this.combat.resetMap();
-        let index=0;
-        for(const actor of this.state.players.values()){
-          const spot=entries[index++]??entries[0]!;
-          actor.x=spot.x;actor.y=spot.y;actor.direction="up";actor.moves++;
-        }
-        // Positions remembered for absent members belong to the old map.
-        for(const member of this.members.values()){delete member.x;delete member.y;}
-        this.state.sceneRevision=next.revision;
+        this.arrive(next,world);
         this.features.resetScene();
-        for(const other of this.clients)other.send(SCENE_UPDATE,this.world.sceneFor(other.sessionId===this.hostId));
+        this.sendPlaces();
         this.look();
         client.send(SCENE_RESULT,{ok:true,revision:next.revision});
         this.touch();
@@ -244,7 +239,78 @@ export class TableRoom extends Room {
         client.send(GM_CONTEXT_RESPONSE, { schemaVersion: 1, preparationId: this.gmContext.preparationId });
       }
     });
+    this.onMessage(PLACES_GET, client => { if (this.seats.has(client.sessionId)) this.sendPlaces(client); });
+    this.onMessage(PLACE_OP, (client, message: unknown) => {
+      const command = parsePlaceOp(message);
+      if (!command || client.sessionId !== this.hostId || !this.state.players.get(client.sessionId)?.connected) return;
+      let refused: string | undefined;
+      try { refused = this.changePlaces(command); }
+      catch (error) { refused = error instanceof Error ? error.message : "Não foi possível mudar os lugares."; }
+      client.send(PLACE_RESULT, refused ? { ok: false, error: refused } : { ok: true });
+    });
     this.features.register();
+  }
+
+  private getStash(id: string): Stash | undefined {
+    const text = this.store ? this.store.getPlace(this.roomId, id) : this.stashes.get(id);
+    return text === undefined ? undefined : JSON.parse(text) as Stash;
+  }
+  private putStash(id: string, stash: Stash) {
+    const text = JSON.stringify(stash);
+    if (this.store) this.store.putPlace(this.roomId, id, text);
+    else this.stashes.set(id, text);
+  }
+  private sendPlaces(only?: Client) {
+    for (const client of only ? [only] : this.clients) client.send(PLACES_VIEW, this.places.view(client.sessionId === this.hostId, this.published.scene.title));
+  }
+
+  /** Master only. Returns why it was refused. */
+  private changePlaces(command: PlaceOp): string | undefined {
+    if (command.op === "add") {
+      if (this.places.full) return "A rede já tem o máximo de lugares.";
+      const published = prepareScene(command.document, 1);
+      const map = new MapWorld(published, prepareSecret(command.document)).snapshot();
+      this.putStash(this.places.add(command.name), { published, map, foes: [], features: emptyStash() });
+    } else if (command.op === "go") {
+      if (command.id === this.places.data.current || !this.places.find(command.id)) return "Escolha outro lugar.";
+      const next = this.getStash(command.id);
+      if (!next) return "O mapa desse lugar não foi encontrado no servidor.";
+      const foes = this.combat.takeFoes();
+      this.putStash(this.places.data.current, { published: this.published, map: this.world.snapshot(), foes, features: this.features.stashScene(foes.map(f => f.npc.id)) });
+      this.places.travel(command.id, this.published.scene.title);
+      const { seen, ...secret } = next.map;
+      // Revisions only go up, or clients would ignore a map they consider older.
+      // The header shows where the group is, by the name the master gave the place.
+      const title = this.places.find(command.id)!.name ?? next.published.scene.title;
+      const published = { ...next.published, revision: this.published.revision + 1, scene: { ...next.published.scene, title } };
+      const world = new MapWorld(published, secret, seen);
+      this.arrive(published, world);
+      this.combat.putFoes(next.foes);
+      this.features.loadScene(next.features);
+      this.look();
+    } else {
+      if (!this.places.edit(command)) return "Não foi possível fazer isso com esse lugar.";
+      if (command.op === "remove") { this.stashes.delete(command.id); this.store?.removePlace(this.roomId, command.id); }
+    }
+    this.sendPlaces();
+    // Written at once, so the table file never disagrees with the place files for long.
+    this.touch();
+    if (command.op === "go" || command.op === "add") { clearTimeout(this.saveTimer); this.flush(); }
+  }
+
+  /** Puts the whole group at the entrance of another map and sends it to everyone. */
+  private arrive(published: PublishedSceneV1, world: MapWorld) {
+    const entries = entryCells(published, world.grid);
+    this.published = published; this.world = world; this.entries = entries; this.lastMove.clear();
+    let index = 0;
+    for (const actor of this.state.players.values()) {
+      const spot = entries[index++] ?? entries[0]!;
+      actor.x = spot.x; actor.y = spot.y; actor.direction = "up"; actor.moves++;
+    }
+    // Positions remembered for absent members belong to the old map.
+    for (const member of this.members.values()) { delete member.x; delete member.y; }
+    this.state.sceneRevision = published.revision;
+    for (const other of this.clients) other.send(SCENE_UPDATE, this.world.sceneFor(other.sessionId === this.hostId));
   }
 
   /** Reopens a saved table. Only someone who already belongs to it may wake it. */
@@ -258,6 +324,7 @@ export class TableRoom extends Room {
     this.roomId = code;
     this.gmId = saved.gmId;
     this.published = saved.published;
+    this.places = new Places(saved.places);
     const { seen, ...secret } = saved.map ?? { seen: "", vision: false, doors: [] };
     this.world = new MapWorld(saved.published, secret, seen);
     this.entries = saved.published.revision ? entryCells(saved.published, this.world.grid) : [...spawnCells];
@@ -445,6 +512,7 @@ export class TableRoom extends Room {
       version: 1, code: this.roomId, gmId: this.gmId!, paused: this.pauseChoice,
       members: Object.fromEntries(this.members), published: this.published,
       map: this.world.snapshot(),
+      places: this.places.data,
       combat: this.combat.snapshot(),
       lights: [...this.lights],
       features: this.features.snapshot(new Set([...this.members.values()].map(m => m.id))),
@@ -457,7 +525,11 @@ export class TableRoom extends Room {
       const data = this.store ? this.store.getAudio(id) : this.sounds.get(id);
       return data ? [[id, data]] : [];
     });
-    const backup: Backup = { kind: "gnobos-backup", version: 1, campaign, audio };
+    const places = this.places.data.list.filter(p => p.id !== this.places.data.current).flatMap(({ id }): [string, string][] => {
+      const stash = this.getStash(id);
+      return stash ? [[id, JSON.stringify(stash)]] : [];
+    });
+    const backup: Backup = { kind: "gnobos-backup", version: 1, campaign, audio, places };
     const text = JSON.stringify(backup), total = Math.ceil(text.length / BACKUP_CHUNK);
     for (let index = 0; index < total; index++) client.send(BACKUP_PART, { index, total, part: text.slice(index * BACKUP_CHUNK, (index + 1) * BACKUP_CHUNK) });
   }
@@ -481,7 +553,7 @@ export class TableRoom extends Room {
     if (!store || !hash) return "Este servidor não guarda mesas.";
     const backup = parseBackup(text);
     if (!backup) return "Esse arquivo não é um backup válido do Gnobos.";
-    const { campaign, audio } = backup, code = campaign.code, here = code === this.roomId;
+    const { campaign, audio, places = [] } = backup, code = campaign.code, here = code === this.roomId;
     if (!here) {
       if (openCodes.has(code)) return "A mesa desse backup está aberta. Todos precisam sair dela; espere meio minuto e tente de novo.";
       const saved = store.load(code);
@@ -498,8 +570,13 @@ export class TableRoom extends Room {
       const { seen, ...secret } = campaign.map ?? { seen: "", vision: false, doors: [] };
       new MapWorld(campaign.published, secret, seen);
       this.newCombat(campaign.combat);
+      for (const [, data] of places) {
+        const { published, map: { seen: known, ...hidden } } = JSON.parse(data) as Stash;
+        new MapWorld(published, hidden, known);
+      }
       for (const [id, data] of audio) if (store.getAudio(id) === undefined) store.putAudio(id, data);
       store.keep(code);
+      for (const [id, data] of places) store.putPlace(code, id, data);
       store.save(campaign);
     } catch (error) {
       console.error("Could not restore a table", code, error);

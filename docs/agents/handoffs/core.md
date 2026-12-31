@@ -193,3 +193,7 @@ Next concrete step: run `iniciar-mesa.bat` on the master's Windows PC (about Jan
 
 The group usually plays on hexes (pointy top). Added as a per-map option (`docs/agents/changes/19-hex-grid.md`). Checked: typecheck, unit 170/170, build, e2e 29/29 (Linux only).
 Next concrete step unchanged: first run on the master's Windows PC, and try one of the group's real hex maps to check alignment.
+
+## 2026-12-31 — visual novo e rede de lugares
+- Feito: tema novo (`theme.css`) e rede de lugares (`docs/agents/changes/19-places.md`). 172 unitários e 31 e2e passando.
+- Próximo passo concreto: esperar o teste do usuário com seus mapas; depois miniaturas na rede e revisar ficha/inventário.

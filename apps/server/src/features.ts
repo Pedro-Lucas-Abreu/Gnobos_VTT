@@ -62,6 +62,12 @@ export type FeatureSnapshot = {
   tokens?: [string, TokenArt][];
   poiSeen?: [string, [string, string[]][]][];
 };
+/** The points of one map, with what has happened to them and the pictures they use. */
+export type SceneStash = {
+  scene: PoiScene; poi: PoiState; extras: [string, Extra][]; seen: [string, [string, string[]][]][];
+  photos: [string, string][]; tokens: [string, TokenArt][];
+};
+export const emptyStash = (): SceneStash => ({ scene: emptyScene(), poi: initialPoiState(emptyScene()), extras: [], seen: [], photos: [], tokens: [] });
 type Extra = { items: Loot[]; gold: number; taken: boolean; image?: string; shop?: Ware[]; open?: boolean };
 type TokenArt = { hash: string; image: string };
 type Art = { id: string; name: string; kind: ArtKind; shown: boolean; image: string };
@@ -722,6 +728,27 @@ export class TableFeatures {
       inventories: this.poi.inventories.filter(i => i.actorId !== memberId),
       points: this.poi.points.map(r => sources.has(r.id) ? { ...r, used: false } : r),
     };
+    this.publishPoi();
+  }
+  stashScene(foes: readonly string[]): SceneStash {
+    const used = new Set([...this.extras.values()].flatMap(e => [...e.items, ...e.shop ?? []]).map(i => (i as { photo?: string }).photo));
+    return {
+      scene: this.scene, poi: { ...this.poi, inventories: [] }, extras: [...this.extras],
+      seen: [...this.seen].map(([id, found]) => [id, [...found]]),
+      photos: [...this.itemPhotos].filter(([id]) => used.has(id)),
+      tokens: foes.flatMap((id): [string, TokenArt][] => { const art = this.tokens.get(id); this.tokens.delete(id); return art ? [[id, art]] : []; }),
+    };
+  }
+  /** Brings a place's points back. What each character carries stays with the character. */
+  loadScene(saved: SceneStash) {
+    this.offers = [];
+    this.sendOffers();
+    this.scene = validatePoiScene(saved.scene);
+    this.extras = new Map(saved.extras);
+    this.seen = new Map(saved.seen.map(([id, found]) => [id, new Map(found)]));
+    for (const [id, photo] of saved.photos) this.itemPhotos.set(id, photo);
+    for (const [id, art] of saved.tokens) this.tokens.set(id, art);
+    this.poi = { ...saved.poi, inventories: this.poi.inventories, revision: this.poi.revision + 1 };
     this.publishPoi();
   }
   /** A new map makes old positions meaningless. */

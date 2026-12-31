@@ -5,6 +5,7 @@ import type { PublishedSceneV1 } from "@gnobos/protocol";
 import type { FeatureSnapshot } from "./features.ts";
 import type { CombatSnapshot } from "./combat.ts";
 import type { MapSnapshot } from "./world.ts";
+import type { PlacesData } from "./places.ts";
 
 export type Member = {
   id: string; name: string; color: string; appearanceId: string;
@@ -18,6 +19,8 @@ export type Campaign = {
   features: FeatureSnapshot;
   map?: MapSnapshot;
   combat?: CombatSnapshot;
+  /** Absent in tables saved before there was more than one map. */
+  places?: PlacesData;
   lights?: [string, import("@gnobos/protocol").LightKind][];
 };
 
@@ -61,6 +64,22 @@ export class CampaignStore {
     return existsSync(file) ? readFileSync(file, "utf8") : undefined;
   }
   removeAudio(id: string) { rmSync(this.audioFile(id), { force: true }); }
+  // One file per place left behind: maps are large and change only when the party leaves.
+  private placeFile(code: string, id: string) {
+    if (!CAMPAIGN_CODE.test(code) || !/^[0-9a-f]{16}$/.test(id)) throw new Error("Invalid place id");
+    return join(this.directory, "places", `${code}.${id}`);
+  }
+  putPlace(code: string, id: string, data: string) {
+    mkdirSync(join(this.directory, "places"), { recursive: true });
+    const file = this.placeFile(code, id);
+    writeFileSync(`${file}.tmp`, data, { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+  }
+  getPlace(code: string, id: string) {
+    const file = this.placeFile(code, id);
+    return existsSync(file) ? readFileSync(file, "utf8") : undefined;
+  }
+  removePlace(code: string, id: string) { rmSync(this.placeFile(code, id), { force: true }); }
   /** Keeps the version about to be replaced by a restored backup. */
   keep(code: string) {
     if (!CAMPAIGN_CODE.test(code)) return;

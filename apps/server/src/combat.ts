@@ -20,6 +20,8 @@ export type CombatSnapshot = {
   npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][]; builds?: [string, Build][]; secrets?: [string, Secret[]][];
   exhaustion?: [string, number][];
 };
+/** Foes left waiting in a place the party walked out of. */
+export type FoeStash = { npc: Npc; stats: StatBlock; hp: number; conditions: CombatCondition[]; secrets: Secret[]; exhaustion: number }[];
 /** A player character currently at the table. */
 export type Hero = { id: string; name: string; x: number; y: number };
 export type CombatHost = {
@@ -69,6 +71,26 @@ export class Combat {
     for (const id of this.npcs.keys()) this.drop(id);
   }
   forget(memberId: string) { this.drop(memberId); }
+  /** Ends the fight and takes this map's foes away, as they are. */
+  takeFoes(): FoeStash {
+    this.end();
+    const foes = [...this.npcs.values()].map(npc => ({
+      npc: { ...npc }, stats: this.statsOf(npc.id), hp: this.hpOf(npc.id), conditions: this.conditions.get(npc.id) ?? [],
+      secrets: this.secrets.get(npc.id) ?? [], exhaustion: this.exhaustion(npc.id),
+    }));
+    for (const { npc } of foes) this.drop(npc.id);
+    return foes;
+  }
+  putFoes(foes: FoeStash) {
+    for (const { npc, stats, hp, conditions, secrets, exhaustion } of foes) {
+      this.npcs.set(npc.id, npc);
+      this.stats.set(npc.id, stats);
+      this.hp.set(npc.id, hp);
+      if (conditions.length) this.conditions.set(npc.id, conditions);
+      if (secrets.length) this.secrets.set(npc.id, secrets);
+      if (exhaustion) this.tired.set(npc.id, exhaustion);
+    }
+  }
   /**
    * Numbers from a sheet the server has just built. The wounded stay wounded: only someone
    * at full health, or a `fresh` character, gets the new maximum.
