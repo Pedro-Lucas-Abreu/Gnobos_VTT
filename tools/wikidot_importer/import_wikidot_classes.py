@@ -246,12 +246,12 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
         for row in table[1:]:
             if len(row) <= max(level_index, feature_index):
                 continue
-            level_match = re.search(r"\\d+", row[level_index])
+            level_match = re.search(r"\d+", row[level_index])
             if not level_match:
                 continue
             level = int(level_match.group())
             feature_names = [
-                clean(name) for name in re.split(r",|;|\\s+\\+\\s+", row[feature_index])
+                clean(name) for name in re.split(r",|;|\s+\+\s+", row[feature_index])
                 if clean(name) and clean(name) not in {"—", "-", "None"}
             ]
             progression.append({
