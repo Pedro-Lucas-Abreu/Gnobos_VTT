@@ -1,0 +1,45 @@
+import unittest
+from import_wikidot_classes import (
+    classify, discover_classes, discover_subclasses, extract_page, parse_html,
+)
+
+class ImporterTests(unittest.TestCase):
+    def test_discovers_classes_from_index(self):
+        html = """
+        <h2>Classes</h2>
+        <a href="/barbarian:main">Barbarian</a>
+        <a href="/bard:main">Bard</a>
+        <a href="/barbarian:ua">Barbarian (UA1)</a>
+        <a href="/fireball">Fireball</a>
+        """
+        links = discover_classes(parse_html(html), "https://dnd2024.wikidot.com/class:all", "dnd2024.wikidot.com")
+        self.assertEqual([x.label for x in links], ["Barbarian", "Bard"])
+
+    def test_subclass_links_only_from_subclass_sections(self):
+        html = """
+        <h2>Class Features</h2><a href="/barbarian:rage">Rage</a>
+        <h2>Barbarian Subclasses</h2>
+        <a href="/barbarian:berserker">Path of the Berserker</a>
+        <a href="/spell:rage">Rage spell</a>
+        """
+        items = discover_subclasses(parse_html(html), "https://dnd2024.wikidot.com/barbarian:main", "dnd2024.wikidot.com")
+        self.assertEqual([x["name"] for x in items], ["Path of the Berserker"])
+
+    def test_extracts_level_features_and_tables(self):
+        html = """
+        <h1>Barbarian</h1><p>Source: Player's Handbook</p>
+        <table><tr><th>Level</th><th>Features</th></tr><tr><td>1</td><td>Rage</td></tr></table>
+        <h3>Level 1: Rage</h3><p>Enter a primal rage.</p>
+        <h3>Level 2: Danger Sense</h3><p>Sense danger.</p>
+        """
+        record = extract_page(html, "https://dnd2024.wikidot.com/barbarian:main", "2024", "class")
+        self.assertEqual([f["level"] for f in record["features"]], [1, 2])
+        self.assertEqual(len(record["tables"]), 1)
+        self.assertEqual(record["source_label"], "Player's Handbook")
+
+    def test_classifies_ua_and_homebrew(self):
+        self.assertEqual(classify("Psion (UA5)"), "unearthed_arcana")
+        self.assertEqual(classify("Blood Hunter (Homebrew)"), "homebrew")
+
+if __name__ == "__main__":
+    unittest.main()
