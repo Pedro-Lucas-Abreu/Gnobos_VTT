@@ -209,3 +209,6 @@ A folha completa do gerador LPC é recortada no envio (linhas de caminhada, 576x
 
 ## Criaturas grandes (2027-01-01)
 Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). Vale para colisão, alcance, linha de visão e visibilidade. O tamanho vem do bestiário e o mestre pode alterar no formulário. Heróis continuam com uma casa.
+
+## Animações de magia (2027-01-01)
+`apps/web/src/core/spell-fx.ts`: carga no conjurador, voo e impacto, com um desenho por elemento (a cor da magia define o elemento). Em criaturas grandes, mira o meio delas. Conferido em quadros renderizados num canvas e numa captura da Bola de Fogo no mapa. O efeito não representa a área da magia.

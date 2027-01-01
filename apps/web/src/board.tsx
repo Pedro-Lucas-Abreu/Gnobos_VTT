@@ -9,6 +9,7 @@ import { decodeAppearanceId } from "@gnobos/world/characters/ref";
 import { createCompositionCache } from "@gnobos/world/characters/cache";
 import type { ModularAppearance, Direction as Facing } from "@gnobos/world/characters/appearance";
 import { TILE } from "@gnobos/world/demo";
+import { drawSpell, SPELL_MS } from "./core/spell-fx.ts";
 import { cellAt, center, corners, gridSize, middle } from "../../../packages/world/src/hex.ts";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
 import type { Avatar, SceneViewV1, TableView, PublishedSceneV1 } from "@gnobos/protocol";
@@ -113,18 +114,7 @@ function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number,hex?:boo
   for(const c of areaCells(m,hex))g.fillStyle(0xffa53c,.3).fillPoints(shape(hex,c),true);
   g.lineStyle(2,0xfff3c8,.95).lineBetween(x0,y0,x,y);g.fillStyle(0xfff3c8,1).fillCircle(x0,y0,4).fillCircle(x,y,4);
 }
-const EFFECT_MS=1200,IMPACT_DELAY=350,SHAKE_MS=450;
-function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?:boolean){
-  const t=(now-e.at)/EFFECT_MS;
-  if(t<0||t>=1||e.visual==="none")return;
-  const color=Number.parseInt(e.color.slice(1),16),alpha=1-t*.7;
-  const {x:x0,y:y0}=mid(hex,e.from),{x,y}=mid(hex,e);
-  if(e.visual==="projectile"){const f=Math.min(1,t*1.6);g.fillStyle(color,alpha).fillCircle(x0+(x-x0)*f,y0+(y-y0)*f,6);}
-  else if(e.visual==="beam")g.lineStyle(5,color,alpha).lineBetween(x0,y0,x,y);
-  else if(e.visual==="circle")g.lineStyle(3,color,alpha).strokeCircle(x,y,8+t*26);
-  else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
-}
-
+const IMPACT_DELAY=350,SHAKE_MS=450;
 export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, sizes, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;sizes?:ReadonlyMap<string,number>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
@@ -143,6 +133,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
       terrain!: Phaser.GameObjects.Graphics;
       actors!: Phaser.GameObjects.Graphics;
       overlay!: Phaser.GameObjects.Graphics;
+      magic!: Phaser.GameObjects.Graphics;
       markers!: Phaser.GameObjects.Graphics;
       images = new Map<string, Phaser.GameObjects.Image>();
       labels = new Map<string, Phaser.GameObjects.Text>();
@@ -156,6 +147,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         this.markers = this.add.graphics();
         this.actors = this.add.graphics();
         this.overlay = this.add.graphics().setDepth(1);
+        this.magic = this.add.graphics().setDepth(1.5).setBlendMode(Phaser.BlendModes.ADD);
         const covered=current.current.fog;
         if(covered){
           this.textures.addCanvas("fog-map",covered.canvas);
@@ -247,7 +239,10 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         this.overlay.clear();
         current.current.renderers?.overlay?.(this.overlay,view,scene);
         const now=performance.now();
-        for(const effect of current.current.effects)drawEffect(this.overlay,effect,now,hex);
+        this.magic.clear();
+        // Aimed at a token, a spell goes to where it is drawn, which for a big one is its middle.
+        const spot=(cell:Cell)=>{const found=Object.entries(view.players).find(([,a])=>a.x===cell.x&&a.y===cell.y);return (found&&this.positions.get(found[0]))||mid(hex,cell);};
+        for(const e of current.current.effects)drawSpell(this.magic,e,spot(e.from),spot(e),(now-e.at)/SPELL_MS,e.key);
         this.showMarks(now);
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}
       }
@@ -314,7 +309,8 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           this.shown.add(i.key);
           const text=i.kind==="miss"?"errou":(i.kind==="heal"?"+":"−")+i.amount+(i.critical?"!":"");
           const color={damage:"#ff6b5e",heal:"#8ee6a0",miss:"#d9d5c5"}[i.kind];
-          const at=mid(hex,i);
+          const struck=Object.entries(current.current.view.players).find(([,a])=>a.x===i.x&&a.y===i.y);
+          const at=(struck&&this.positions.get(struck[0]))||mid(hex,i);
           const node=this.add.text(at.x,at.y-8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#0f1014",strokeThickness:4})
             .setOrigin(.5,1).setDepth(3).setVisible(false);
           this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,IMPACT_DELAY-(now-i.at)),duration:1100,ease:"Quad.easeIn",
