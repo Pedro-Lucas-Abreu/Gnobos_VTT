@@ -181,8 +181,15 @@ def discover_classes(events: list[dict], page_url: str, host: str) -> list[Link]
     for link in links:
         label = re.sub(r"\s*\([^)]*\)\s*", "", link.label).strip().lower()
         path = unquote(urlparse(link.url).path).strip("/").lower()
-        slug = path.split(":")[0].replace("-", " ")
-        if label.lower() in CLASS_NAMES or slug in CLASS_NAMES:
+        parts = path.split(":", 1)
+        slug = parts[0].replace("-", " ")
+        suffix = parts[1] if len(parts) == 2 else ""
+        # Canonical class pages are /class-slug (2014) or /class:main
+        # (2024). Other paths under a class slug are usually subclasses,
+        # features, or alternate/homebrew variants and must not inflate the
+        # class index count.
+        canonical_route = not suffix or suffix == "main"
+        if canonical_route and (label.lower() in CLASS_NAMES or slug in CLASS_NAMES):
             # Do not treat UA-only class variants as the canonical class page.
             if UA_MARKERS.search(link.label):
                 continue
