@@ -211,6 +211,7 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
     links = absolute_links(events, page_url, host)
     selected: list[dict] = []
     section = ""
+    saw_subclass_section = False
     for event in events:
         if event["type"] == "heading":
             section = event["text"]
@@ -222,6 +223,7 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
             if any(x in path for x in ("spell:", "feat:", "item:", "weapon:", "armor:")):
                 continue
             if SUBCLASS_HEADING.search(section):
+                saw_subclass_section = True
                 category = classify(event["label"], section)
                 if category == "unearthed_arcana_archived":
                     continue
@@ -232,7 +234,7 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
                 })
     # If the class page has no explicit subclass heading, use links whose URL
     # is nested under the class slug; never silently guess from all page links.
-    if not selected:
+    if not selected and not saw_subclass_section:
         class_slug = unquote(urlparse(page_url).path).strip("/").split(":")[0].lower()
         for link in links:
             path = unquote(urlparse(link.url).path).strip("/").lower()
