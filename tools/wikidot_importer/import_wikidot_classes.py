@@ -276,7 +276,7 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
     feature_levels: dict[str, int] = {}
     for entry in progression:
         for feature_name in entry["feature_names"]:
-            normalized = re.sub(r"\\s*\\([^)]*\\)\\s*", "", clean(feature_name)).casefold()
+            normalized = re.sub(r"\s*\([^)]*\)\s*", "", clean(feature_name)).casefold()
             if normalized:
                 feature_levels.setdefault(normalized, entry["level"])
 
@@ -288,7 +288,7 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
                 current = {"level": int(match.group(1)), "name": clean(match.group(2)), "text": []}
                 features.append(current)
             else:
-                normalized = re.sub(r"\\s*\\([^)]*\\)\\s*", "", clean(event["text"])).casefold()
+                normalized = re.sub(r"\s*\([^)]*\)\s*", "", clean(event["text"])).casefold()
                 inferred_level = feature_levels.get(normalized)
                 if inferred_level is not None:
                     current = {"level": inferred_level, "name": clean(event["text"]), "text": []}
