@@ -36,7 +36,7 @@ SITES = {
 CLASS_NAMES = {
     "artificer", "barbarian", "bard", "cleric", "druid", "fighter",
     "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock",
-    "wizard", "blood hunter", "mystic", "psion",
+    "wizard", "blood hunter",
 }
 SUBCLASS_HEADING = re.compile(
     r"subclass|published|unearthed arcana|primal path|bard college|"
