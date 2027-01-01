@@ -8,7 +8,7 @@ export function useSpellTexts(wanted:boolean):SpellTexts|undefined{
   useEffect(()=>{
     if(!wanted||texts)return;
     let live=true;
-    loadSrd2024().then(list=>{if(live)setTexts(new Map(list.flatMap(s=>s.source.kind==="srd"?[[s.source.recordKey,s] as const]:[])));},()=>{});
+    loadSrd2024().then(list=>{if(live)setTexts(new Map(list.flatMap(s=>s.source.kind==="srd"?[[s.source.recordKey,s] as const,[s.id,s] as const]:[])));},()=>{});
     return ()=>{live=false;};
   },[wanted,texts]);
   return texts;

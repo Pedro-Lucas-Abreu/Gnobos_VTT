@@ -1,3 +1,5 @@
+import {spellPt} from "./spell-pt.ts";
+
 /** Serializable rules data. No renderer, game state, HTML, or executable user code. */
 export const SCHOOLS = {
   abjuration: "Abjuração", conjuration: "Conjuração", divination: "Adivinhação",
@@ -142,7 +144,7 @@ export function filterSpells(spells:readonly Spell[], filters:SpellFilters={}):S
     if(filters.concentration!==undefined&&s.concentration!==filters.concentration) return false;
     if(filters.ritual!==undefined&&s.ritual!==filters.ritual) return false;
     if(filters.source&&s.source.kind!==filters.source) return false;
-    const haystack=normalizeSearch([s.name,...s.aliases,s.school,SCHOOLS[s.school],...s.classes,...s.classes.map(c=>CLASSES[c]),s.description].join(" "));
+    const haystack=normalizeSearch([s.name,...s.aliases,s.school,SCHOOLS[s.school],...s.classes,...s.classes.map(c=>CLASSES[c]),s.description,spellPt(s).summary??""].join(" "));
     return tokens.every(token=>haystack.includes(token));
   }).sort((a,b)=>a.level-b.level||a.name.localeCompare(b.name,"pt-BR")||a.id.localeCompare(b.id));
 }

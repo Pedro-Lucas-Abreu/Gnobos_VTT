@@ -6,7 +6,10 @@
 import type { DamageKind, Sheet } from "../../protocol/src/index.ts";
 import { ARMOR, CATALOG, WEAPONS } from "./progression/catalog.ts";
 import { WEAPON_NAMES } from "./progression/gear-pt.ts";
-import { classOf, listOf } from "./progression/derive.ts";
+import { listOf } from "./progression/derive.ts";
+import { classLevelOf } from "./progression/class-levels.ts";
+import { featIsOwned, featModifiers } from "./progression/feat-mechanics.ts";
+import type { Resolved } from "./dice/roller.ts";
 
 /** What an effect may look at: the sheet and the main attack, the one the table rolls. */
 export type AttackContext = { sheet: Sheet; melee: boolean; ranged: boolean; twoHanded: boolean; strength: boolean; style: (id: string) => boolean };
@@ -35,19 +38,19 @@ export const EFFECTS: readonly Effect[] = [
   { id: "great-weapon-fighting", name: "Armas Grandes", minDie: 3, when: c => c.style("great-weapon-fighting") && c.melee && c.twoHanded },
   {
     id: "rage", name: "Fúria", resist: ["bludgeoning", "piercing", "slashing"],
-    damage: c => c.strength ? Number(classOf(c.sheet)?.resources.rage_damage_bonus?.[c.sheet.level - 1] ?? 0) : 0,
-    when: c => c.sheet.classId === "barbarian" && !listOf(c.sheet, "gear").some(id => ARMOR.get(id)?.kind === "heavy"),
-    toggle: { uses: sheet => Number(classOf(sheet)?.resources.rage_count?.[sheet.level - 1] ?? 0) },
+    damage: c => c.strength ? Number(CATALOG.classes.barbarian.resources.rage_damage_bonus?.[classLevelOf(c.sheet, "barbarian") - 1] ?? 0) : 0,
+    when: c => classLevelOf(c.sheet, "barbarian") >= 1 && !listOf(c.sheet, "gear").some(id => ARMOR.get(id)?.kind === "heavy"),
+    toggle: { uses: sheet => Number(CATALOG.classes.barbarian.resources.rage_count?.[classLevelOf(sheet, "barbarian") - 1] ?? 0) },
   },
   {
-    id: "action-surge", name: "Surto de Ação", when: c => c.sheet.classId === "fighter" && c.sheet.level >= 2,
-    toggle: { uses: sheet => sheet.level >= 17 ? 2 : 1, instant: true },
+    id: "action-surge", name: "Surto de Ação", when: c => classLevelOf(c.sheet, "fighter") >= 2,
+    toggle: { uses: sheet => classLevelOf(sheet, "fighter") >= 17 ? 2 : 1, instant: true },
   },
 ];
 
 function contextOf(sheet: Sheet): AttackContext {
   const main = sheet.attacks[0], found = CATALOG.weapons.find(w => WEAPON_NAMES[w.id] === main?.name), weapon = found && WEAPONS.get(found.id);
-  const style = (id: string) => listOf(sheet, "styles").includes(id);
+  const style = (id: string) => featIsOwned(sheet, id);
   const shield = listOf(sheet, "gear").some(id => ARMOR.get(id)?.kind === "shield");
   // A versatile weapon is held in both hands only by someone without a shield who fights that way.
   const twoHanded = !!weapon && (weapon.properties.includes("two-handed") || weapon.properties.includes("versatile") && !shield && style("great-weapon-fighting"));
@@ -73,10 +76,15 @@ export function togglesOf(sheet: Sheet): (Effect & { uses: number })[] {
 
 /** Everything that applies to this character right now; `on` holds the switched-on ids. */
 export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> = new Set()) {
-  const total = { attack: 0, damage: 0, minDie: 1, resist: [] as DamageKind[], offence: [] as string[], defence: [] as string[], damageType: undefined as DamageKind | undefined };
+  const total = { attack: 0, damage: 0, minDie: 1, resist: [] as DamageKind[], offence: [] as string[], defence: [] as string[],
+    damageType: undefined as DamageKind | undefined, savageAttacker: false, ignoreResistance: [] as DamageKind[], naturalTwentyDamage: 0 };
   if (!sheet) return total;
   const context = contextOf(sheet);
   total.damageType = weaponType(sheet);
+  const mods = featModifiers(sheet);
+  total.savageAttacker = !!total.damageType && mods.savageAttacker;
+  total.ignoreResistance = [...mods.ignoreResistance];
+  total.naturalTwentyDamage = mods.naturalTwentyDamage;
   for (const effect of EFFECTS) {
     if (effect.toggle && !on.has(effect.id) || !effect.when(context)) continue;
     const damage = typeof effect.damage === "function" ? effect.damage(context) : effect.damage ?? 0;
@@ -87,4 +95,10 @@ export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> 
     if (effect.resist) { total.resist.push(...effect.resist); total.defence.push(effect.name); }
   }
   return total;
+}
+
+/** Adjust only kept dice (never the ability or other flat modifier). The caller
+ * can choose the better of two damage rolls without double-counting the modifier. */
+export function weaponDamageTotal(roll: Resolved, minDie = 1): number {
+  return roll.modifier + roll.dice.reduce((sum, die) => sum + die.kept.reduce((kept, i) => kept + Math.max(minDie, die.values[i]!), 0), 0);
 }

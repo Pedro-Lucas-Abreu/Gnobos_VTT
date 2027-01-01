@@ -24,7 +24,7 @@ test("a fighter levels up on a phone: gains, locked options, before and after",a
     await p.getByLabel("Nome",{exact:true}).fill("Espada longa");
     await p.getByRole("button",{name:"Salvar ficha"}).click();
     await p.getByRole("button",{name:"Subir de nível"}).click();
-    await expect(p.getByRole("heading",{name:/Guerreiro 3 para 4|Guerreiro 3 → 4/})).toBeVisible();
+    await expect(p.getByRole("heading",{name:/Nível 3 para 4|Nível 3 → 4/})).toBeVisible();
     const confirm=p.getByRole("button",{name:"Confirmar nível 4"});
     await expect(confirm).toBeDisabled();
     await choice(p,"Subclasse").getByRole("button",{name:/Campeão/}).click();
@@ -51,13 +51,13 @@ test("a fighter levels up on a phone: gains, locked options, before and after",a
     // The master follows the group; the player never receives that list.
     await gm.getByRole("button",{name:"Ficha",exact:true}).click();
     await gm.getByText("Jogador",{exact:true}).first().click();
-    await gm.getByText(/Classe, traços e magias/).click();
+    await gm.getByText(/Classes, traços e magias/).click();
     await expect(gm.getByText(/Maestrias: Espada longa/)).toBeVisible();
     expect(received.some(f=>f.includes("sheet:party"))).toBe(false);
     // Saved on the server, together with the choices.
     await p.reload();await join(p,"Jogador",code);await p.waitForTimeout(1500);
     await p.getByRole("button",{name:"Ficha",exact:true}).click();
-    await p.getByText(/Classe, traços e magias/).click();
+    await p.getByText(/Classes, traços e magias/).click();
     await expect(p.getByText("Crítico Aprimorado")).toBeVisible();
     expect(errors).toEqual([]);
   }finally{await gm.close();await p.close();}
@@ -74,21 +74,21 @@ test("a wizard finds, reads and prepares spells while levelling up",async({brows
     await p.getByRole("button",{name:"Subir de nível"}).click();
     await choice(p,"Subclasse").getByRole("button",{name:/Evoca/}).click();
     const gift=choice(p,"Grimório: evocação grátis"),book=choice(p,"Magias para o grimório"),ready=choice(p,"Magias preparadas");
-    await gift.getByRole("button",{name:/Burning Hands/}).click();await gift.getByRole("button",{name:/Shatter/}).click();
+    await gift.getByRole("button",{name:/Mãos Flamejantes/}).click();await gift.getByRole("button",{name:/Despedaçar/}).click();
     // The big list is searched, and what is out of reach is folded with its reason.
     await expect(book.getByText(/Bloqueadas agora/)).toBeVisible();
-    await book.getByRole("searchbox").fill("magic missile");await book.getByRole("button",{name:/Magic Missile/}).click();
-    await book.getByText("Detalhes").first().click();await expect(book.getByText(/Force damage/)).toBeVisible();
-    await book.getByRole("searchbox").fill("shield");await book.getByRole("button",{name:/^Shield/}).click();
+    await book.getByRole("searchbox").fill("magic missile");await book.getByRole("button",{name:/Mísseis Mágicos/}).click();
+    await book.getByText("Detalhes da magia").first().click();await expect(book.getByText(/projéteis de força/).first()).toBeVisible();
+    await book.getByRole("searchbox").fill("shield");await book.getByRole("button",{name:/^Escudo Arcano/}).click();
     // Only what is in the spellbook can be prepared, including what was just added.
     await expect(ready.locator(".choice-card")).toHaveCount(4);
-    await ready.getByRole("button",{name:/Magic Missile/}).click();
+    await ready.getByRole("button",{name:/Mísseis Mágicos/}).click();
     expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await p.screenshot({path:test.info().outputPath("wizard-phone.png")});
     await p.getByRole("button",{name:"Confirmar nível 3"}).click();
     await expect(p.getByText(/Mago 3 ·/)).toBeVisible();
-    await p.getByText(/Classe, traços e magias/).click();
-    await expect(p.getByText(/Magias preparadas: Magic Missile/)).toBeVisible();
+    await p.getByText(/Classes, traços e magias/).click();
+    await expect(p.getByText(/Magias preparadas.*(Magic Missile|Mísseis Mágicos)/)).toBeVisible();
     expect(errors).toEqual([]);
   }finally{await gm.close();await p.close();}
 });

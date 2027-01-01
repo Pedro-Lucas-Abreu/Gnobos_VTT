@@ -32,6 +32,7 @@ export function playerName(value: unknown): string {
     : "Aventureiro";
 }
 
+import { CLASS_IDS, type ClassId, type SlotChoice } from "./combat.ts";
 import { parseCreation, parsePicks, type Creation, type Picks } from "./sheet.ts";
 export * from "./integration.ts";
 export * from "./map.ts";
@@ -103,7 +104,7 @@ export type TableCommand =
   | { type: "chat:send"; text: string; to: string }
   | { type: "map:mark"; kind: string; x: number; y: number; toX: number; toY: number; show: boolean }
   | { type: "sheet:save"; sheet: unknown }
-  | { type: "sheet:levelup"; from: number; picks: Picks }
+  | { type: "sheet:levelup"; from: number; picks: Picks; classId?: ClassId }
   | { type: "sheet:create"; creation: Creation }
   | { type: "sheet:roll"; id: string; kind: string; key: string; advantage: string; visibility: string }
   | { type: "sprite:set"; sprite: unknown }
@@ -156,7 +157,7 @@ export const POI_VIEW = "poi:view", POI_GM = "poi:gm", NOTICE = "table:notice";
 export const SPRITE_ID = /^sprite:[0-9a-f]{32}$/;
 export const SPELL_VISUALS = ["none", "projectile", "beam", "circle", "burst"] as const;
 /** Cosmetic announcement only: no damage, resources or turns are resolved. */
-export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number };
+export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; spellId?: string; componentMode?: "inventory" | "manual"; inventoryRevision?: number; slot?: SlotChoice };
 export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number } };
 export type Notice = { ok: boolean; text: string };
 
@@ -187,9 +188,10 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     return creation && { type, creation };
   }
   if (type === "sheet:levelup") {
-    const data = exact(payload, ["from", "picks"]), picks = parsePicks(data?.picks);
+    const data = exact(payload, ["from", "picks"], ["classId"]), picks = parsePicks(data?.picks);
     // `from` is the level the player was looking at, so a repeated tap cannot raise two levels.
-    return data && picks && uint(data.from, 20) ? { type, from: data.from, picks } : undefined;
+    const classId = CLASS_IDS.find(c => c === data?.classId);
+    return data && picks && uint(data.from, 20) && (data.classId === undefined || classId) ? { type, from: data.from, picks, ...(classId ? { classId } : {}) } : undefined;
   }
   if (type === "sheet:roll") {
     const d = exact(payload, ["id", "kind", "key", "advantage", "visibility"]);
@@ -301,12 +303,19 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (d && typeof d.id === "string" && SPRITE_ID.test(d.id)) return { type, id: d.id };
   }
   if (type === "spell:cast") {
-    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"]);
+    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["spellId", "componentMode", "inventoryRevision", "slot"]);
     if (!d || typeof d.name !== "string" || d.name.length > 120 || !uint(d.level, 9) || !uint(d.x, 65535) || !uint(d.y, 65535)) return;
     const name = d.name.replace(/[\u0000-\u001F\u007F]/g, "").trim();
     const visual = SPELL_VISUALS.find(v => v === d.visual);
     if (!name || !visual || typeof d.color !== "string" || !/^#[0-9a-f]{6}$/i.test(d.color)) return;
-    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y } };
+    const { spellId, componentMode, inventoryRevision } = d;
+    const slot = d.slot === undefined ? undefined : exact(d.slot, ["pool","level"]);
+    if (d.slot !== undefined && (!spellId || !slot || (slot.pool !== "normal" && slot.pool !== "pact") || !uint(slot.level, 9) || slot.level === 0)) return;
+    if (spellId !== undefined && (typeof spellId !== "string" || spellId.length > 160 || !spellId)) return;
+    if (componentMode !== undefined && componentMode !== "inventory" && componentMode !== "manual") return;
+    if (inventoryRevision !== undefined && !uint(inventoryRevision)) return;
+    if ((componentMode !== undefined && !spellId) || (componentMode === "inventory" && inventoryRevision === undefined)) return;
+    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(spellId ? { spellId } : {}), ...(componentMode ? { componentMode } : {}), ...(inventoryRevision !== undefined ? { inventoryRevision } : {}), ...(slot ? { slot: { pool: slot.pool as SlotChoice["pool"], level: slot.level as number } } : {}) } };
   }
   if (type === "poi:interact") {
     const d = exact(payload, ["poiId", "expectedRevision"], ["answer"]);

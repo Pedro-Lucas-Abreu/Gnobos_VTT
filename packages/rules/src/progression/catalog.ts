@@ -1,18 +1,27 @@
 /** SRD 5.2 level tables, species, backgrounds and gear. Shared by the server and the guided screens. */
 import type { AbilityId, ClassId, SkillId } from "../../../protocol/src/index.ts";
 import data from "../data/srd-5.2-progression.ts";
+import { SUBCLASSES } from "./features-pt.ts";
 
 /** Twenty entries, one per level. */
 type Column<T> = readonly T[];
 type Entry = readonly [id: string, level: number];
 /** Item id and how many; "gp" is money, "any-…" is left to the player. */
 export type Package = readonly (readonly [id: string, count: number])[];
+/** Stable id is a lineage, not a publication: use the same id on revised versions. */
+export type SubclassRef = Readonly<{
+  id: string; name: string; summary?: string; edition?: number; source?: string;
+  always: Readonly<Record<string, readonly string[]>>; features: readonly Entry[];
+}>;
 export type ClassTable = Readonly<{
   hitDie: number; skills: { count: number; from: readonly SkillId[] }; training: readonly string[];
   cantrips: Column<number>; prepared: Column<number>; slots: Column<readonly number[]>;
   resources: Readonly<Record<string, Column<number | string>>>;
   features: readonly Entry[]; featLevels: readonly number[];
-  subclass: { id: string; name: string; always: Readonly<Record<string, readonly string[]>>; features: readonly Entry[] };
+  /** The legacy single-subclass table; leave it readable for existing sheets. */
+  subclass: SubclassRef;
+  /** Curated, licensed alternatives may extend or revise this table. */
+  subclasses?: readonly SubclassRef[];
   packages: readonly Package[];
 }>;
 export type SpellRef = Readonly<{ id: string; name: string; level: number; school: string; classes: readonly string[]; action: boolean }>;
@@ -33,3 +42,27 @@ export const CATALOG = data as Readonly<{
 const index = <T extends { id: string }>(items: readonly T[]): ReadonlyMap<string, T> => new Map(items.map(item => [item.id, item]));
 export const SPELLS = index(CATALOG.spells), FEAT_REFS = index(CATALOG.feats), WEAPONS = index(CATALOG.weapons), ARMOR = index(CATALOG.armor);
 export const SPECIES = index(CATALOG.species), BACKGROUNDS = index(CATALOG.backgrounds), BEASTS = index(CATALOG.beasts);
+
+/**
+ * Newest publication wins for the same stable lineage id. Do not infer lineage from
+ * display names: renamed editions must explicitly share an id. Keep the first
+ * (curated baseline) on an edition tie to avoid silently overriding trusted content.
+ */
+export function newestSubclasses(entries: readonly SubclassRef[]): SubclassRef[] {
+  const byId = new Map<string, SubclassRef>();
+  for (const entry of entries) {
+    const previous = byId.get(entry.id);
+    if (!previous || (entry.edition ?? 2024) > (previous.edition ?? 2024)) byId.set(entry.id, entry);
+  }
+  return [...byId.values()];
+}
+export function subclassesFor(classId: ClassId, table: ClassTable = CATALOG.classes[classId]): readonly SubclassRef[] {
+  return newestSubclasses([table.subclass, ...(table.subclasses ?? [])]);
+}
+export function subclassFor(classId: ClassId, id?: string): SubclassRef | undefined {
+  return subclassesFor(classId).find(s => s.id === id);
+}
+export function subclassText(subclass: SubclassRef): readonly [string, string] {
+  return subclass.summary !== undefined ? [subclass.name, subclass.summary]
+    : SUBCLASSES[subclass.id] ?? [subclass.name, "Consulte as regras da subclasse."];
+}

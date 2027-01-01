@@ -10,7 +10,9 @@ export const SPELL_SLOTS = 2;
 export const CLASS_IDS = ["barbarian", "bard", "cleric", "druid", "fighter", "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard"] as const;
 export type ClassId = (typeof CLASS_IDS)[number];
 /** Class, level and spellcasting modifier chosen by the player. */
-export type Build = Readonly<{ classId: ClassId; level: number; casting: number }>;
+export type SlotPools = Readonly<{ normal: readonly number[]; pact: readonly number[] }>;
+export type SlotChoice = Readonly<{ pool: "normal" | "pact"; level: number }>;
+export type Build = Readonly<{ classId: ClassId; level: number; casting: number; spellcasting?: Partial<Record<string, number>>; slotCount?: number; slotPools?: SlotPools; classLevels?: Partial<Record<ClassId, number>> }>;
 /**
  * Reviewed single-target spells (SRD 5.1, CC BY 4.0). The server owns every number:
  * a client only names the spell and the target. Range is in cells.
@@ -28,21 +30,25 @@ export type CombatSpell = (typeof COMBAT_SPELLS)[number];
 
 export const proficiencyBonus = (level: number) => 2 + Math.floor((level - 1) / 4);
 export const spellsFor = (build: Build | undefined): readonly CombatSpell[] =>
-  build ? COMBAT_SPELLS.filter(s => (s.classes as readonly string[]).includes(build.classId)) : COMBAT_SPELLS;
+  build ? COMBAT_SPELLS.filter(s => build.spellcasting ? Object.hasOwn(build.spellcasting, s.id) : (s.classes as readonly string[]).includes(build.classId)) : COMBAT_SPELLS;
+export const spellModifier = (spell: CombatSpell, build: Build): number => build.spellcasting?.[spell.id] ?? build.casting;
 /** Uses of the level 1+ spells above between rests (one shared pool, not one per slot level). */
 export function spellSlots(build: Build | undefined): number {
   if (!build) return SPELL_SLOTS;
+  if (build.slotCount !== undefined) return build.slotCount;
   const { classId, level } = build;
   if (["bard", "cleric", "druid", "sorcerer", "wizard"].includes(classId)) return Math.min(4, level + 1);
   if (classId === "paladin" || classId === "ranger") return level >= 5 ? 4 : level >= 3 ? 3 : 2;
   return 0;
 }
 /** Cantrips grow at levels 5, 11 and 17; healing adds the spellcasting modifier. */
-export function spellDice(spell: CombatSpell, build: Build | undefined): string {
+export function spellDice(spell: CombatSpell, build: Build | undefined, slotLevel = 1): string {
   if (!build) return spell.dice;
   const [, count, die] = /^(\d+)d(\d+)/.exec(spell.dice)!;
-  if (spell.kind === "heal") return `${count}d${die}${build.casting ? (build.casting > 0 ? "+" : "") + build.casting : ""}`;
-  if (spell.slot) return spell.dice;
+  const casting = spellModifier(spell, build);
+  if (spell.kind === "heal") return `${Number(count) + 2 * Math.max(0, slotLevel - 1)}d${die}${casting ? (casting > 0 ? "+" : "") + casting : ""}`;
+  if (spell.id === "magic-missile") return `${3 + Math.max(0, slotLevel - 1)}d4+${3 + Math.max(0, slotLevel - 1)}`;
+  if (spell.id === "guiding-bolt") return `${4 + Math.max(0, slotLevel - 1)}d6`;
   return `${1 + Number(build.level >= 5) + Number(build.level >= 11) + Number(build.level >= 17)}d${die}`;
 }
 
@@ -72,7 +78,7 @@ export type CombatOp =
   | { op: "npc:remove"; id: string }
   | { op: "attack"; target: string }
   | { op: "cast"; spell: CombatSpell["id"]; target: string }
-  | { op: "rest" }
+  | { op: "rest" } | { op: "short-rest" }
   | { op: "hp"; id: string; delta: number; type?: DamageKind }
   | Reaction
   | { op: "exhaustion"; id: string; level: number }
@@ -103,7 +109,7 @@ export type FighterViewV1 = Readonly<{
   /** Present for the master only. */
   hides?: readonly Secret[];
   /** Exact numbers: the master sees all, players see only the party's. */
-  hp?: number; stats?: StatBlock; build?: Build;
+  hp?: number; stats?: StatBlock; build?: Build; slots?: SlotPools;
   /** Abilities to switch on, sent to the master and to the character's own player. */
   toggles?: readonly { id: string; name: string; on: boolean; left: number; instant?: boolean }[];
   /** What can be done with the reaction right now; for the master and the character's own player. */
@@ -149,7 +155,7 @@ function parseBuild(value: unknown): Build | undefined {
 export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
   const o = payload as Record<string, unknown>, op = o.op;
-  if (op === "start" || op === "end" || op === "next" || op === "dash" || op === "rest") return exact(o, ["op"]) ? { op } : undefined;
+  if (op === "start" || op === "end" || op === "next" || op === "dash" || op === "rest" || op === "short-rest") return exact(o, ["op"]) ? { op } : undefined;
   if (op === "cast") {
     const spell = COMBAT_SPELLS.find(s => s.id === o.spell);
     return exact(o, ["op", "spell", "target"]) && spell && ident(o.target) ? { op, spell: spell.id, target: o.target } : undefined;

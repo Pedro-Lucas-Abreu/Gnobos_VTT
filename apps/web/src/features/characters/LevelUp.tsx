@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {SHEET_LEVELUP,type ClassId,type Picks,type Sheet} from "@gnobos/protocol";
 import type {Change} from "../../../../../packages/rules/src/progression/derive.ts";
-import {gainsAt,levelUpBlock,planLevelUp} from "../../../../../packages/rules/src/progression/level-up.ts";
+import {availableLevelUpClasses,gainsAt,levelUpBlock,planLevelUp} from "../../../../../packages/rules/src/progression/level-up.ts";
+import {classLevelOf,subclassOf} from "../../../../../packages/rules/src/progression/class-levels.ts";
 import {SRD_52_ATTRIBUTION} from "../../../../../packages/rules/src/spells.ts";
 import {CLASS_NAMES} from "../../core/character-sheet.tsx";
 import type {TableSession} from "../../core/session.ts";
@@ -27,28 +28,33 @@ export function LevelTrack({classId,subclass,level}:{classId:ClassId;subclass:st
 export default function LevelUp({session,sheet,onClose}:{session:TableSession;sheet:Sheet;onClose:()=>void}){
   const [picks,setPicks]=useState<Picks>({}),[sending,setSending]=useState(false);
   const top=useRef<HTMLElement>(null);
-  const blocked=levelUpBlock(sheet);
-  const plan=useMemo(()=>blocked?undefined:planLevelUp(sheet,picks),[blocked,sheet,picks]);
+  const [classId,setClassId]=useState<ClassId>(sheet.classId as ClassId);
+  const classes=availableLevelUpClasses(sheet);
+  const blocked=levelUpBlock(sheet,classId);
+  const plan=useMemo(()=>blocked?undefined:planLevelUp(sheet,picks,classId),[blocked,sheet,picks,classId]);
+  const selector=<section className="level-class-picker"><h2>Em qual classe você quer evoluir?</h2>
+    <div className="level-class-grid">{classes.map(c=><button key={c.id} className={c.id===classId?"level-class selected":"level-class"} aria-pressed={c.id===classId} disabled={!!c.blocked||sending} title={c.blocked||undefined} onClick={()=>{setClassId(c.id);setPicks({});}}>
+      <strong>{CLASS_NAMES[c.id]}</strong><small>{c.currentLevel? `Nível ${c.currentLevel} → ${c.nextLevel}`:"Nova classe · nível 1"}</small>{c.blocked&&<small>{c.blocked}</small>}</button>)}</div></section>;
   const texts=useSpellTexts(!!plan?.choices.some(c=>/cantrip|spell|book|arcanum|signature|mastered/.test(c.id)));
   const {notice}=session.features;
   // Any answer ends the wait; a new level unmounts this screen.
   useEffect(()=>{if(notice)setSending(false);},[notice]);
   useEffect(()=>{if(!sending)return;const timer=setTimeout(()=>setSending(false),8000);return ()=>clearTimeout(timer);},[sending]);
   useEffect(()=>top.current?.focus(),[]);
-  const classId=sheet.classId as ClassId;
   if(!plan)return <main className="customization guided"><div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à ficha</button><span role="alert">{blocked}</span></div>
-    {classId&&<div className="guided-body"><LevelTrack classId={classId} subclass={sheet.hero?.subclass??""} level={sheet.level}/></div>}</main>;
+    <div className="guided-body">{selector}{classId&&<LevelTrack classId={classId} subclass={subclassOf(sheet,classId)} level={classLevelOf(sheet,classId)}/>}</div></main>;
   function confirm(){
     setSending(true);
     // Only what is still on screen goes out: picks left behind by a changed mind are dropped.
-    session.features.send(SHEET_LEVELUP,{from:sheet.level,picks:Object.fromEntries(plan!.choices.filter(c=>c.picked.length).map(c=>[c.id,c.picked]))});
+    session.features.send(SHEET_LEVELUP,{from:sheet.level,classId,picks:Object.fromEntries(plan!.choices.filter(c=>c.picked.length).map(c=>[c.id,c.picked]))});
   }
   const waiting=plan.missing.length;
   return <main className="customization guided" ref={top} tabIndex={-1}>
     <div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à ficha</button>
       <span>Nada muda na sua ficha até você confirmar.</span></div>
     <div className="guided-body">
-      <header className="guided-title"><p className="kicker">SUBIR DE NÍVEL</p><h1>{CLASS_NAMES[classId]} {sheet.level} <span aria-label="para">→</span> {plan.level}</h1></header>
+      <header className="guided-title"><p className="kicker">SUBIR DE NÍVEL</p><h1>Nível {sheet.level} <span aria-label="para">→</span> {plan.level}</h1><p>{CLASS_NAMES[classId]} · nível {plan.classLevel}</p></header>
+      {selector}
       <div className="guided-columns"><div>
         <section><h2>O que você ganha</h2><ul className="gains">
           {plan.gains.filter(g=>!g.choice).map(g=><li key={g.id}><strong>{g.name}</strong><span>{g.summary}</span></li>)}
@@ -57,7 +63,7 @@ export default function LevelUp({session,sheet,onClose}:{session:TableSession;sh
         {plan.choices.length>0&&<><h2>Suas escolhas</h2>{plan.choices.map(c=><ChoicePanel key={c.id} choice={c} spells={texts} onPick={picked=>setPicks(p=>({...p,[c.id]:picked}))}/>)}</>}
       </div>
       <aside><h2>Antes e depois</h2><Changes changes={plan.changes}/></aside></div>
-      <LevelTrack classId={classId} subclass={plan.sheet.hero?.subclass??""} level={plan.level}/>
+      <LevelTrack classId={classId} subclass={subclassOf(plan.sheet,classId)} level={plan.classLevel}/>
       <small className="muted">{SRD_52_ATTRIBUTION}</small>
     </div>
     <footer className="guided-confirm">

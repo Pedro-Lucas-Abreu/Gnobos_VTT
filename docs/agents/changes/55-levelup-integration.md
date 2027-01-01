@@ -1,0 +1,11 @@
+# #55 — Progressão multiclasse, talentos e grimório (CORE)
+
+- Seleção de classe por avanço; requisitos e limite total de 20 níveis validados no servidor. Histórico de classe, subclasse, listas e recursos por classe; proficiência pelo nível total, pontos de vida por dados de vida de cada classe.
+- Conteúdo jogável do SRD 5.2.1: 12 classes, 12 subclasses e 17 talentos. ASI, talentos condicionados, estilos, opções, magias e grimório com prévia de alterações. A seleção de subclasse admite registros revisados adicionais com identidade de linhagem, preferindo a edição mais recente.
+- Conjuração multiclasse: níveis efetivos de conjurador e Pacto separados. Os círculos conhecidos/preparados seguem o nível individual da classe. Ledger de espaços por círculo/pool, persistência, uso em combate e conjuração livre com decisão explícita; descanso curto recupera Pacto, longo recupera ambos.
+- Interface: nomes e resumos originais em PT-BR, alcances em metros/pés, componentes V/S/M e materiais; regra integral licenciada acessível em inglês. Grimório pessoal vs catálogo geral.
+- Componentes: foco/bolsa quando aplicáveis, conferência e proposta de materiais com denominação exata, aviso sem veto rígido; consumo opt-in com revisão de inventário no servidor. Sem débito de ouro implícito. A conjuração livre desenha efeito e registra recursos; dano/cura ficam com o mestre salvo sete magias automatizadas no combate.
+- Talentos: efeitos de proficiência, iniciativa, CA, estilos, Ataque Selvagem, Ofensiva Irresistível; requisitos e escolhas por classe. Demais efeitos situacionais explicam adjudicação.
+- Testes unitários e multiplayer: exemplo de 15 níveis (Druida 5/Clérigo 3/Bruxo 2/Bárbaro 5) e 4/3/3/2 espaços normais + 2 Pacto, seleção, consumo, recuperação, privacidade e tentativa de repetir revisão.
+
+Limites: os 166 candidatos de subclasses da investigação #53/#54 são metadados, não 166 regras jogáveis. Sem redistribuir descrições comerciais não autorizadas. Subclasses conjuradoras de 1/3 não estão na base SRD implementada. Em conjuração com fontes múltiplas a automação escolhe a primeira fonte disponível; regras situacionais e efeitos não verificados são manuais. Migração de gastos antigos agregados conserva a quantidade, atribuindo-os a espaços normais mais baixos primeiro, depois Pacto. Descanso curto não automatiza outros recursos/Dados de Vida. 

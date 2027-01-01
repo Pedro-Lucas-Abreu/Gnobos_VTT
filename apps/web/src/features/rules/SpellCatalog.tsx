@@ -4,6 +4,12 @@ import {ABILITIES,CLASSES,SCHOOLS,SRD_51_ATTRIBUTION,SRD_52_ATTRIBUTION,blankDra
 import type {Spell,SpellDraft,SpellFilters,SpellClass,School,Edition,Ability} from "../../../../../packages/rules/src/spells.ts";
 import {loadSrd2024} from "../../../../../packages/rules/src/srd2024.ts";
 import type {CacheStorage} from "../../../../../packages/rules/src/open5e.ts";
+import type {ClassId,Sheet} from "@gnobos/protocol";
+import {CLASS_NAMES} from "@gnobos/protocol";
+import {spellPt,formatSpellTime,formatSpellRange,formatSpellArea,formatSpellDamage,spellUpcastPt} from "../../../../../packages/rules/src/spell-pt.ts";
+import {spellMaterialPt} from "../../../../../packages/rules/src/spell-materials-pt.ts";
+import {resolveSpellComponents,componentSummary,materialGuidance} from "../../../../../packages/rules/src/spell-components.ts";
+import {personalSpells,personalStatus,isReady} from "./spellbook/personal.ts";
 import "./rules.css";
 
 const HOME_KEY="gnobos-rules:homebrew:v1";
@@ -71,20 +77,36 @@ function SpellEditor({initial,onSave,onCancel}:{initial:Spell|null;onSave:(draft
 }
 
 export function SpellDetail({spell,onEdit,children}:{spell:Spell;onEdit?:()=>void;children?:React.ReactNode}){
-  const {resolution:r}=spell;
+  const {resolution:r}=spell, localized=spellPt(spell), components=resolveSpellComponents(spell);
+  const material=spellMaterialPt(spell)??components.materialText;
+  const upcast=spellUpcastPt(spell);
+  const aliases=spell.aliases.filter(x=>x!==localized.name);
+  if(localized.name!==spell.name)aliases.unshift(spell.name);
   return <article className="rules-detail">
-    <div className="rules-detail-title"><div><p className="rules-meta">{levelLabel(spell.level)} · {SCHOOLS[spell.school]} · {spell.edition==="5e-2014"?"2014":"2024"}</p><h2>{spell.name}</h2><p>{spell.aliases.join(" / ")}</p></div><EffectPreview visual={spell.visual}/></div>
+    <div className="rules-detail-title"><div><p className="rules-meta">{levelLabel(spell.level)} · {SCHOOLS[spell.school]} · {spell.edition==="5e-2014"?"2014":"2024"}</p><h2>{localized.name}</h2>{aliases.length>0&&<p>{[...new Set(aliases)].join(" / ")}</p>}</div><EffectPreview visual={spell.visual}/></div>
     <div className="rules-source">{sourceLabel(spell.source)}{spell.source.kind==="homebrew"&&onEdit&&<button onClick={onEdit}>Editar</button>}</div>
     <dl className="rules-stats">{[
-      ["Conjuração",spell.castingTime],["Alcance",spell.range],["Duração",spell.duration],
-      ["Área",spell.area],["Alvo",spell.target],["Componentes",spell.components],
+      ["Conjuração",formatSpellTime(spell.castingTime)],["Alcance",formatSpellRange(spell.range)],["Duração",formatSpellTime(spell.duration)],
+      ["Área",formatSpellArea(spell.area)],["Alvo",spell.target],["Componentes",componentSummary(components)],
       ["Classes",spell.classes.map(x=>CLASSES[x]).join(", ")],
       ["Resolução",r.kind==="save"&&r.ability?`Teste · ${ABILITIES[r.ability]}`:r.kind==="attack"?"Ataque":"Manual"],
-      ["Dano",r.damage],["Cura",r.healing],
+      [spell.source.kind==="srd"?"Dano indicado na fonte":"Dano",formatSpellDamage(r.damage)],["Cura",r.healing],
     ].filter(([,v])=>v).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    {(components.material||components.unknown)&&<section className="rules-materials">
+      <h3>Materiais e requisitos</h3>{material&&<p>{material}</p>}
+      {materialGuidance(components).map((line,i)=><p key={i}>{line}</p>)}
+      {components.unknown&&<p>Componentes não verificados; confirme com o mestre.</p>}
+      <small>Falta de componente gera aviso. A mesa pode permitir exceções; o débito de materiais não é obrigatório.</small>
+    </section>}
     {children}<div className="rules-checks">{spell.concentration&&<span className="rules-meta-pill">Concentração</span>}{spell.ritual&&<span className="rules-meta-pill">Ritual</span>}</div>
-    <h3>Descrição</h3><p className="rules-description">{spell.description}</p>
-    {spell.upcast&&<><h3>Em níveis superiores</h3><p className="rules-description">{spell.upcast}</p></>}
+    {localized.summary?<><h3>O que faz</h3><p className="rules-description">{localized.summary}</p>
+      {upcast&&<><h3>Em níveis superiores</h3><p>{upcast}</p></>}
+      <small>Resumo em português, não uma tradução oficial. Consulte a regra integral para dados e condições exatas.</small>
+      <details className="rules-reference"><summary>Referência completa do SRD (inglês)</summary><p lang="en" className="rules-description">{spell.description}</p>
+        {spell.upcast&&<><h3>Em níveis superiores</h3><p lang="en" className="rules-description">{spell.upcast}</p></>}
+      </details></>:<><h3>Descrição</h3><p className="rules-description">{spell.description}</p>
+        {spell.upcast&&<><h3>Em níveis superiores</h3><p className="rules-description">{spell.upcast}</p></>}
+      </>}
     {spell.source.kind==="srd"&&<small className="rules-attribution">{spell.source.document==="srd-2024"?SRD_52_ATTRIBUTION:SRD_51_ATTRIBUTION}</small>}
   </article>;
 }
@@ -92,10 +114,18 @@ export function SpellDetail({spell,onEdit,children}:{spell:Spell;onEdit?:()=>voi
 /** Local prototype. CORE must supply campaign persistence and server authorization before multiplayer. */
 /** The table's shared spells. Only the master may write them. */
 export type TableSpells={spells:readonly unknown[];gm:boolean;error:string;save:(spells:Spell[])=>void;remove:(id:string)=>void};
-export function SpellCatalog({onPick,isPicked,onCast,initialClass,table}:{table?:TableSpells;initialClass?:SpellClass;onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean;onCast?:(spell:Spell)=>void}={}){
+export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{table?:TableSpells;sheet?:Sheet|null;initialClass?:SpellClass;onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean;onCast?:(spell:Spell)=>void}={}){
   const storage=useMemo(memoryStorage,[]);
   const [srd,setSrd]=useState<Spell[]|null>(null),[failed,setFailed]=useState(false),[home,setHome]=useState(()=>readHome(storage));
   const [filters,setFilters]=useState<SpellFilters>(initialClass?{spellClass:initialClass}:{}),[selected,setSelected]=useState<string|null>(null);
+  const [scope,setScope]=useState<"personal"|"catalog">();
+  const [personalClass,setPersonalClass]=useState<ClassId|"">("");
+  const [readyOnly,setReadyOnly]=useState(false);
+  const personal=useMemo(()=>personalSpells(sheet),[sheet]);
+  const myGrimoire=!!sheet?.hero&&(scope??"personal")==="personal";
+  const ownedClasses=useMemo(()=>[...new Set([...personal.values()].flatMap(origins=>origins.flatMap(o=>o.classId?[o.classId]:[])))],[personal]);
+  const spellKey=(spell:Spell)=>spell.source.kind==="srd"?spell.source.recordKey:spell.id;
+  const origins=(spell:Spell)=>personal.get(spellKey(spell))??[];
   const [editing,setEditing]=useState<Spell|null|undefined>(undefined);
   const [notice,setNotice]=useState("");
   const load=()=>{setFailed(false);void loadSrd2024().then(setSrd,()=>setFailed(true));};
@@ -103,13 +133,20 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table}:{table?
   const shared=useMemo(()=>(table?.spells??[]).flatMap(value=>{try{return [validateSpell(value)];}catch{return [];}}),[table?.spells]);
   const isShared=(id:string)=>shared.some(s=>s.id===id);
   const own=home.filter(s=>!isShared(s.id));
-  const filtered=useMemo(()=>filterSpells([...(srd??[]),...shared,...own],filters),[srd,shared,home,filters]);
+  const filtered=useMemo(()=>{
+    const all=[...(srd??[]),...shared,...home.filter(s=>!shared.some(q=>q.id===s.id))];
+    const pool=myGrimoire?all.filter(s=>{
+      const entries=(personal.get(spellKey(s))??[]).filter(o=>!personalClass||o.classId===personalClass);
+      return entries.length>0&&(!readyOnly||isReady(entries));
+    }):all;
+    return filterSpells(pool,myGrimoire?{...filters,spellClass:undefined}:filters);
+  },[srd,shared,home,filters,myGrimoire,personal,personalClass,readyOnly]);
   const writeHome=(next:Spell[])=>{setHome(next);try{if(!storage)return false;storage.setItem(HOME_KEY,JSON.stringify(next));return true;}catch{return false;}};
   const current=filtered.find(s=>s.id===selected)??filtered[0];
   const setFilter=<K extends keyof SpellFilters>(key:K,value:SpellFilters[K])=>{setFilters(f=>({...f,[key]:value}));setEditing(undefined);};
   const save=(draft:SpellDraft)=>{
     const before=editing??null,spell=createHomebrew(draft,before?before.id.slice("homebrew:".length):crypto.randomUUID());
-    setEditing(undefined);setFilters({source:"homebrew"});setSelected(spell.id);
+    setEditing(undefined);setScope("catalog");setFilters({source:"homebrew"});setSelected(spell.id);
     // The master's spells live in the table, so everyone sees them and the backup carries them.
     if(table?.gm){table.save([spell]);setNotice("Magia enviada para a mesa.");return;}
     if(!before&&home.length>=150)throw new Error("Limite de 150 magias locais.");
@@ -117,26 +154,34 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table}:{table?
     setNotice(saved?"Magia salva neste navegador.":"Magia salva apenas nesta sessão; armazenamento indisponível.");
   };
   return <section className="rules-catalog">
-    <header className="rules-head"><div><h1>Grimório</h1><p>Catálogo de magias e criação livre</p></div><div className="rules-head-actions">{table?.gm&&own.length>0&&<button onClick={()=>{table.save(own);setNotice("Enviando suas magias para a mesa.");}}>Compartilhar com a mesa ({own.length})</button>}<button className="rules-primary" onClick={()=>{setEditing(null);setNotice("");}}>+ Nova magia</button></div></header>
-    <div className="rules-status" role="status">{table?.error||notice||(failed?"Não foi possível carregar o catálogo.":srd?`${srd.length} magias do SRD 5.2, em inglês.`:"Carregando magias…")} {failed&&<button className="rules-text-button" onClick={load}>Tentar de novo</button>}</div>
+    <header className="rules-head"><div><h1>Grimório</h1><p>{myGrimoire?"Magias registradas na ficha do personagem":"Catálogo de magias e criação livre"}</p></div><div className="rules-head-actions">{table?.gm&&own.length>0&&<button onClick={()=>{table.save(own);setNotice("Enviando suas magias para a mesa.");}}>Compartilhar com a mesa ({own.length})</button>}<button className="rules-primary" onClick={()=>{setScope("catalog");setEditing(null);setNotice("");}}>+ Nova magia</button></div></header>
+    <div className="rules-status" role="status">{table?.error||notice||(failed?"Não foi possível carregar o catálogo.":srd?`${srd.length} magias do SRD 5.2 · nomes e resumos em português.`:"Carregando magias…")} {failed&&<button className="rules-text-button" onClick={load}>Tentar de novo</button>}</div>
     <div className="rules-layout">
       <aside className="rules-side">
+        {!!sheet?.hero&&<nav className="rules-scope" aria-label="Seções do grimório">
+          <button aria-pressed={myGrimoire} onClick={()=>{setScope("personal");setSelected(null);setEditing(undefined);}}>Minhas magias ({personal.size})</button>
+          <button aria-pressed={!myGrimoire} onClick={()=>{setScope("catalog");setSelected(null);setEditing(undefined);}}>Catálogo completo</button>
+        </nav>}
         <label>Buscar magia<input type="search" placeholder="Nome em português ou inglês" value={filters.query??""} onChange={e=>setFilter("query",e.target.value)}/></label>
         <div className="rules-filter-grid">
           <label>Nível<select aria-label="Nível" value={filters.level??""} onChange={e=>setFilter("level",e.target.value===""?undefined:Number(e.target.value))}><option value="">Todos</option>{Array.from({length:10},(_,i)=><option key={i} value={i}>{levelLabel(i)}</option>)}</select></label>
-          <label>Classe<select aria-label="Classe" value={filters.spellClass??""} onChange={e=>setFilter("spellClass",(e.target.value||undefined) as SpellClass|undefined)}><option value="">Todas</option>{Object.entries(CLASSES).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
+          {myGrimoire?<label>Classe de origem<select aria-label="Classe de origem" value={personalClass} onChange={e=>{setPersonalClass(e.target.value as ClassId|"");setSelected(null);}}><option value="">Todas / origens extras</option>{ownedClasses.map(id=><option key={id} value={id}>{CLASS_NAMES[id]}</option>)}</select></label>
+          :<label>Classe<select aria-label="Classe" value={filters.spellClass??""} onChange={e=>setFilter("spellClass",(e.target.value||undefined) as SpellClass|undefined)}><option value="">Todas</option>{Object.entries(CLASSES).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>}
           <label>Escola<select aria-label="Escola" value={filters.school??""} onChange={e=>setFilter("school",(e.target.value||undefined) as School|undefined)}><option value="">Todas</option>{Object.entries(SCHOOLS).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
           <label>Edição<select aria-label="Edição" value={filters.edition??""} onChange={e=>setFilter("edition",(e.target.value||undefined) as Edition|undefined)}><option value="">Todas</option><option value="5e-2014">2014</option><option value="5e-2024">2024</option></select></label>
           <label>Origem<select aria-label="Origem" value={filters.source??""} onChange={e=>setFilter("source",(e.target.value||undefined) as Spell["source"]["kind"]|undefined)}><option value="">Todas</option><option value="srd">SRD</option><option value="homebrew">Homebrew</option><option value="fixture">Exemplo</option></select></label>
         </div>
-        <div className="rules-checks"><label><input type="checkbox" checked={filters.concentration===true} onChange={e=>setFilter("concentration",e.target.checked?true:undefined)}/>Concentração</label><label><input type="checkbox" checked={filters.ritual===true} onChange={e=>setFilter("ritual",e.target.checked?true:undefined)}/>Ritual</label></div>
-        <div className="rules-list-head"><span>{filtered.length} magia(s)</span><button className="rules-text-button" onClick={()=>{setFilters({});setEditing(undefined);}}>Limpar filtros</button></div>
-        <div className="rules-list">{filtered.map(spell=><button className="rules-list-item" key={spell.id} aria-pressed={current?.id===spell.id&&editing===undefined} onClick={()=>{setSelected(spell.id);setEditing(undefined);}}>
-          <span className="rules-level">{spell.level===0?"T":spell.level}</span><span><strong>{spell.name}</strong><small>{spell.aliases[0]?`${spell.aliases[0]} · `:""}{SCHOOLS[spell.school]} · {sourceLabel(spell.source)}</small></span>
-        </button>)}</div>
-        {filtered.length===0&&<p className="rules-empty">Nenhuma magia encontrada.</p>}
+        <div className="rules-checks">{myGrimoire&&<label><input type="checkbox" checked={readyOnly} onChange={e=>setReadyOnly(e.target.checked)}/>Só preparadas, truques e concedidas</label>}<label><input type="checkbox" checked={filters.concentration===true} onChange={e=>setFilter("concentration",e.target.checked?true:undefined)}/>Concentração</label><label><input type="checkbox" checked={filters.ritual===true} onChange={e=>setFilter("ritual",e.target.checked?true:undefined)}/>Ritual</label></div>
+        <div className="rules-list-head"><span>{filtered.length} magia(s)</span><button className="rules-text-button" onClick={()=>{setFilters({});setPersonalClass("");setReadyOnly(false);setEditing(undefined);}}>Limpar filtros</button></div>
+        <div className="rules-list">{filtered.map(spell=>{const display=spellPt(spell).name;const owned=origins(spell);return <button className="rules-list-item" key={spell.id} aria-pressed={current?.id===spell.id&&editing===undefined} onClick={()=>{setSelected(spell.id);setEditing(undefined);}}>
+          <span className="rules-level">{spell.level===0?"T":spell.level}</span><span><strong>{display}</strong><small>{display!==spell.name?`${spell.name} · `:""}{SCHOOLS[spell.school]} · {sourceLabel(spell.source)}</small>
+            {owned.length>0&&<small className="rules-known">{owned.map(personalStatus).join(" · ")}</small>}</span>
+        </button>;})}</div>
+        {filtered.length===0&&<p className="rules-empty">{myGrimoire&&personal.size===0?"Nenhuma magia registrada. Aprenda magias na criação ou evolução do personagem.":"Nenhuma magia encontrada."}</p>}
       </aside>
-      <main className="rules-main">{editing!==undefined?<SpellEditor key={editing?.id??"new"} initial={editing} onSave={save} onCancel={()=>setEditing(undefined)}/>:current?<SpellDetail spell={current} onEdit={!isShared(current.id)||table?.gm?()=>setEditing(current):undefined}>{table?.gm&&isShared(current.id)&&<p><button type="button" onClick={()=>{if(confirm(`Apagar "${current.name}" da mesa?`)){writeHome(home.filter(s=>s.id!==current.id));table.remove(current.id);}}}>Apagar da mesa</button></p>}{onCast&&<p><button type="button" className="rules-primary" onClick={()=>onCast(current)}>Conjurar na mesa</button></p>}{onPick&&<button className="rules-primary" disabled={isPicked?.(current)} onClick={()=>onPick(current)}>{isPicked?.(current)?"No grimório":"+ Adicionar ao grimório"}</button>}</SpellDetail>:<p className="rules-empty">Ajuste os filtros ou crie uma magia.</p>}</main>
+      <main className="rules-main">{editing!==undefined?<SpellEditor key={editing?.id??"new"} initial={editing} onSave={save} onCancel={()=>setEditing(undefined)}/>:current?<SpellDetail spell={current} onEdit={!isShared(current.id)||table?.gm?()=>setEditing(current):undefined}>{table?.gm&&isShared(current.id)&&<p><button type="button" onClick={()=>{if(confirm(`Apagar "${current.name}" da mesa?`)){writeHome(home.filter(s=>s.id!==current.id));table.remove(current.id);}}}>Apagar da mesa</button></p>}{sheet?.hero&&<div className="rules-known-detail"><strong>{origins(current).length?"Origens na ficha":"Não registrada na ficha"}</strong>{origins(current).map((o,i)=><small key={i}>{personalStatus(o)}</small>)}
+        {!isReady(origins(current))&&<small>Esta magia não está preparada/concedida. O efeito manual continua disponível para adjudicação.</small>}</div>}
+      {onCast&&<p><button type="button" className="rules-primary" onClick={()=>onCast(current)}>{!sheet?.hero||isReady(origins(current))?"Conjurar na mesa":"Conjurar na mesa · manual"}</button></p>}{onPick&&<button className="rules-primary" disabled={isPicked?.(current)} onClick={()=>onPick(current)}>{isPicked?.(current)?"No grimório":"+ Adicionar ao grimório"}</button>}</SpellDetail>:<p className="rules-empty">Ajuste os filtros ou crie uma magia.</p>}</main>
     </div>
   </section>;
 }

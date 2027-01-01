@@ -3,12 +3,17 @@ import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_GET,SH
   abilityMod,attackMod,emptySheet,initiativeMod,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
   type Check,type ClassId,type PartySheet,type Sheet,type SheetAttack,exhaustionText} from "@gnobos/protocol";
 import type {Advantage} from "../../../../packages/rules/src/dice/roller.ts";
+import {classLevelsOf} from "../../../../packages/rules/src/progression/class-levels.ts";
 import {CLASS_NAMES} from "./character-sheet.tsx";
 import type {TableSession} from "./session.ts";
 import type {TableRoll} from "./use-features.ts";
 
 // The rules tables are only fetched by people who open a sheet with a class.
 const LevelUp=lazy(()=>import("../features/characters/LevelUp.tsx")),CharacterWizard=lazy(()=>import("../features/characters/CharacterWizard.tsx")),HeroSummary=lazy(()=>import("../features/characters/HeroSummary.tsx"));
+function classLabel(sheet:Sheet) {
+  const levels=Object.entries(classLevelsOf(sheet));
+  return levels.length?levels.map(([id,n])=>`${CLASS_NAMES[id as ClassId]} ${n}`).join(" / "):`Nível ${sheet.level}`;
+}
 const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",disadvantage:"Desvantagem"};
 
 export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
@@ -67,7 +72,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
         <output aria-live="polite">{last?<><span>{last.label}</span><strong>{last.result.total}</strong>
           <small>{last.result.dice.map(d=>d.values.join(", ")).join(" + ")}{last.result.modifier?` (${signed(last.result.modifier)})`:""}</small></>:<span className="muted">O resultado aparece aqui.</span>}</output>
       </div>
-      <p>{sheet.classId?`${CLASS_NAMES[sheet.classId]} ${sheet.level}`:`Nível ${sheet.level}`} · Proficiência {signed(proficiencyBonus(sheet.level))} · Percepção passiva {10+skillMod(sheet,"perception")}</p>
+      <p>{classLabel(sheet)} · Proficiência {signed(proficiencyBonus(sheet.level))} · Percepção passiva {10+skillMod(sheet,"perception")}</p>
       {button({kind:"initiative",key:"dex"},"Iniciativa",initiativeMod(sheet))}
       {sheet.classId&&<Suspense fallback={null}><HeroSummary sheet={sheet}/></Suspense>}
       {sheet.attacks.length>0&&<><h2>Ataques</h2>{sheet.attacks.map((attack,i)=><div className="attack-row" key={i}>
@@ -88,7 +93,7 @@ function Party({party}:{party:readonly PartySheet[]}){
   const list=(entries:[string,number][])=>entries.map(([name,value])=>`${name} ${signed(value)}`).join(" · ");
   return <section className="sheet"><h2>Fichas do grupo</h2>
     {!party.length&&<p className="muted">Nenhum jogador conectado salvou a ficha ainda.</p>}
-    {party.map(({id,name,sheet})=><details key={id}><summary><strong>{name}</strong> · {sheet.classId?`${CLASS_NAMES[sheet.classId]} ${sheet.level}`:`Nível ${sheet.level}`}
+    {party.map(({id,name,sheet})=><details key={id}><summary><strong>{name}</strong> · {classLabel(sheet)}
       <small>Passivas: Percepção {10+skillMod(sheet,"perception")} · Intuição {10+skillMod(sheet,"insight")} · Investigação {10+skillMod(sheet,"investigation")}</small></summary>
       <p>{list(ABILITY_IDS.map(a=>[`${ABILITY_NAMES[a]} ${sheet.abilities[a]}`,abilityMod(sheet.abilities[a])]))}</p>
       <p><b>Resistências:</b> {list(ABILITY_IDS.map(a=>[ABILITY_NAMES[a],saveMod(sheet,a)]))}</p>
@@ -104,11 +109,11 @@ function SheetForm({value,guided,onChange}:{value:Sheet;/** Class the guided cho
   const attack=(index:number,patch:Partial<SheetAttack>)=>set({attacks:value.attacks.map((a,i)=>i===index?{...a,...patch}:a)});
   const abilityOptions=ABILITY_IDS.map(a=><option key={a} value={a}>{ABILITY_NAMES[a]}</option>);
   return <div className="sheet">
-    {guided&&guided!==value.classId&&<p role="alert">Trocar de classe apaga as escolhas feitas na criação e nas subidas de nível.</p>}
+    {guided&&<p className="muted">Classe e nível são alterados pela progressão guiada.</p>}
     <div className="check-grid">
-      <label>Classe<select value={value.classId} onChange={e=>{const classId=e.target.value as ClassId|"";set({classId,...(classId?{saves:CLASS_SAVES[classId]}:{})});}}>
+      <label>Classe<select value={value.classId} disabled={!!guided} onChange={e=>{const classId=e.target.value as ClassId|"";set({classId,...(classId?{saves:CLASS_SAVES[classId]}:{})});}}>
         <option value="">Sem classe</option>{CLASS_IDS.map(c=><option key={c} value={c}>{CLASS_NAMES[c]}</option>)}</select></label>
-      <label>Nível<select value={value.level} onChange={e=>set({level:Number(e.target.value)})}>{Array.from({length:20},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}</select></label>
+      <label>Nível<select value={value.level} disabled={!!guided} onChange={e=>set({level:Number(e.target.value)})}>{Array.from({length:20},(_,i)=><option key={i} value={i+1}>{i+1}</option>)}</select></label>
       {ABILITY_IDS.map(a=><label key={a}>{ABILITY_NAMES[a]} ({signed(abilityMod(value.abilities[a]||10))})
         <input type="number" inputMode="numeric" min={1} max={30} value={value.abilities[a]||""} onChange={e=>set({abilities:{...value.abilities,[a]:Number(e.target.value)}})}/></label>)}
     </div>

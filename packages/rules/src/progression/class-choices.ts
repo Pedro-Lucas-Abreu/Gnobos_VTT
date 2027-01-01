@@ -37,7 +37,7 @@ export function classChoices(run: Run, before: number) {
     if (level < 2 && classId !== "fighter") return;
     const missing = wanted - listOf(run.sheet, "styles").length, due = classId === "fighter" || now(2);
     const picked = run.ask({ id: `style-${classId}`, title: "Estilo de luta", hint: before ? "" : "Defesa é a recomendação do SRD para começar.", min: due ? missing : 0, max: missing,
-      options: [...featOptions(run, "fighting-style"), ...(extra ? [optionCard(extra)] : [])] });
+      options: [...featOptions(run, "fighting-style"), ...(extra ? [{ ...optionCard(extra), ...(run.has("styles", extra) ? { locked: "Você já tem este estilo" } : {}) }] : [])] });
     run.add("styles", picked);
     if (extra && picked.includes(extra)) run.fresh.add("bonus-cantrips");
   };
@@ -50,16 +50,23 @@ export function classChoices(run: Run, before: number) {
       if (now(3) && subclass === "college-of-lore") run.train(run.ask({ id: "lore-skills", title: "Colégio do Conhecimento: perícias", max: 3, options: run.skillOptions() }), 1);
       expertise(2, 2); expertise(9, 2);
       const discoveries = () => spellOptions(run, s => s.classes.some(c => ["cleric", "druid", "wizard"].includes(c)), topSlot(run.sheet));
-      const extra = [...listOf(run.sheet, "extraCantrips"), ...listOf(run.sheet, "extraSpells")];
+      const extra = listOf(run.sheet, "options").filter(o => o.startsWith("lore-discovery:")).map(o => o.slice("lore-discovery:".length));
       if (before >= 6 && subclass === "college-of-lore" && extra.length) {
         const [out] = run.ask({ id: "discovery-out", title: "Descobertas Mágicas: trocar uma", hint: "Opcional, a cada nível.", min: 0, max: 1, options: extra.map(id => ({ id, name: SPELLS.get(id)!.name, summary: "" })) });
         const [next] = out ? run.ask({ id: "discovery-in", title: "Descobertas Mágicas: a nova", max: 1, options: discoveries() }) : [];
-        if (out && next) for (const list of ["extraCantrips", "extraSpells"] as const)
-          run.set(list, [...listOf(run.sheet, list).filter(id => id !== out), ...(!!SPELLS.get(next)!.level === (list === "extraSpells") ? [next] : [])]);
+        if (out && next) {
+          const retained = listOf(run.sheet, "options").some(o => (/^(magic-initiate-spell|magic-initiate-cantrip):/.test(o) && o.endsWith(`:${out}`)) || o === `legacy-extra:${out}`);
+          for (const list of ["extraCantrips", "extraSpells"] as const) {
+            const previous = listOf(run.sheet, list).filter(id => retained || id !== out);
+            run.set(list, [...new Set([...previous, ...(!!SPELLS.get(next)!.level === (list === "extraSpells") ? [next] : [])])]);
+          }
+          run.set("options", listOf(run.sheet, "options").map(o => o === `lore-discovery:${out}` ? `lore-discovery:${next}` : o));
+        }
       }
       if (now(6) && subclass === "college-of-lore") {
         const found = run.ask({ id: "discoveries", title: "Descobertas Mágicas", hint: "De clérigo, druida ou mago. Ficam sempre preparadas.", max: 2, options: discoveries() });
-        run.add("extraCantrips", found.filter(id => !SPELLS.get(id)!.level)); run.add("extraSpells", found.filter(id => SPELLS.get(id)!.level));
+        run.add("options", found.map(id => `lore-discovery:${id}`));
+        run.add("extraCantrips", found.filter(id => !SPELLS.get(id)!.level && !run.has("extraCantrips", id))); run.add("extraSpells", found.filter(id => SPELLS.get(id)!.level && !run.has("extraSpells", id)));
       }
       break;
     }

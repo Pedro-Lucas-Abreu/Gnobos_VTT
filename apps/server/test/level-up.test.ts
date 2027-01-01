@@ -11,6 +11,8 @@ const fighter:Sheet={...emptySheet(),classId:"fighter",level:4,abilities:{str:16
 
 test("a level-up request must have the right shape",()=>{
   assert.ok(parseTableCommand(SHEET_LEVELUP,{from:4,picks:{feat:["alert"]}}));
+  assert.deepEqual(parseTableCommand(SHEET_LEVELUP,{from:4,picks:{},classId:"druid"}),{type:SHEET_LEVELUP,from:4,picks:{},classId:"druid"});
+  assert.equal(parseTableCommand(SHEET_LEVELUP,{from:4,picks:{},classId:"unknown"}),undefined);
   for(const bad of [null,{from:4},{from:4,picks:[]},{from:"4",picks:{}},{from:4,picks:{feat:"alert"}},{from:4,picks:{feat:[1]}},{from:4,picks:{"__proto__x":["a"]}},
     {from:4,picks:{feat:["x".repeat(61)]}},{from:4,picks:{},sheet:{level:20}},{from:4,picks:{feat:Array(61).fill("a")}}])
     assert.equal(parseTableCommand(SHEET_LEVELUP,bad),undefined,JSON.stringify(bad)?.slice(0,60));
@@ -54,7 +56,7 @@ test("the server builds the next level, moves combat along and keeps it private"
     await delay(750);
     assert.match((await reply(()=>p.send(SHEET_LEVELUP,{from:4,picks}))).text,/ficha mudou/);
     assert.equal(mine.sheet!.level,5);
-    // Editing by hand keeps what was chosen; changing class drops it.
+    // Editing by hand keeps what was chosen; changing class/level must use progression.
     const {hero,...plain}=mine.sheet!;
     await reply(()=>p.send(SHEET_SAVE,{...plain,abilities:{...plain.abilities,wis:12}}));
     assert.deepEqual(mine.sheet!.hero,hero);
@@ -74,8 +76,8 @@ test("the server builds the next level, moves combat along and keeps it private"
     await until(()=>me().stats!.hpMax===52);
     assert.equal(me().hp,34);assert.equal(me().stats!.attack,7);assert.equal(me().stats!.damage,"1d8+4");
     await delay(350);
-    await reply(()=>p.send(SHEET_SAVE,{...plain,classId:"wizard"}));
-    assert.equal(mine.sheet!.hero,undefined);
+    assert.equal((await reply(()=>p.send(SHEET_SAVE,{...plain,classId:"wizard"}))).ok,false);
+    assert.equal(mine.sheet!.hero!.subclass,"champion"); assert.equal(mine.sheet!.level,6);
   }finally{await server.gracefullyShutdown(false);}
 });
 

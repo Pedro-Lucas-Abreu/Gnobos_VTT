@@ -8,9 +8,13 @@ import {Lobby} from "./core/lobby.tsx";
 import {TableShell} from "./core/table-shell.tsx";
 import {CharacterEditor} from "./features/characters/CharacterEditor.tsx";
 import {DEFAULT_APPEARANCE,type Appearance} from "@gnobos/world/characters/appearance";
-import {POI_SAVE,SPELL_CAST,DOOR_TOGGLE,FOG_PAINT} from "@gnobos/protocol";
+import {POI_SAVE,SPELL_CAST,DOOR_TOGGLE,FOG_PAINT,emptyInventory,type SlotChoice} from "@gnobos/protocol";
 import {Compendium} from "./features/rules/Compendium.tsx";
 import {CLASSES,type SpellClass} from "../../../packages/rules/src/spells.ts";
+import {spellcastingAbilityFor} from "../../../packages/rules/src/progression/derive.ts";
+import {inventoryComponentPlan} from "../../../packages/rules/src/cast-inventory.ts";
+import {spellPt} from "../../../packages/rules/src/spell-pt.ts";
+import {materialInventoryLabel,componentSummary} from "../../../packages/rules/src/spell-components.ts";
 import {SpellCatalog} from "./features/rules/SpellCatalog.tsx";
 import type {Spell} from "../../../packages/rules/src/spells.ts";
 import {MasterMapTools,TOOL_HINTS,type MasterTool} from "./core/map-controls.tsx";
@@ -33,6 +37,21 @@ import {Icon} from "./core/icons.tsx";
 function LiveTable({session}:{session:TableSession}){
   const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album"|"places">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
+  const [castChoice,setCastChoice]=useState<{mode:"inventory"|"manual";revision:number;slot?:SlotChoice}|null>(null);
+  const [pendingCast,setPendingCast]=useState<Spell|null>(null),[chosenSlot,setChosenSlot]=useState("");
+  const bag=session.features.bag??emptyInventory();
+  const componentPlan=pendingCast?inventoryComponentPlan(pendingCast,session.features.sheet,bag):null;
+  const ownFighter=session.combat?.fighters.find(f=>f.id===session.combat?.you);
+  const spellKey=pendingCast?.source.kind==="srd"?pendingCast.source.recordKey:pendingCast?.id;
+  const availableSlots=ownFighter?.slots;
+  const slotChoices:SlotChoice[]=pendingCast&&pendingCast.level>0&&spellKey&&session.features.sheet&&
+    spellcastingAbilityFor(session.features.sheet,spellKey)&&!session.combat?.active&&availableSlots?
+    (["normal","pact"] as const).flatMap(pool=>availableSlots[pool].flatMap((qty,i)=>qty>0&&i+1>=pendingCast.level?[{pool,level:i+1}]:[])):[];
+  const selectedSlot=slotChoices.find(s=>`${s.pool}:${s.level}`===chosenSlot);
+  function chooseCast(mode:"inventory"|"manual"){
+    if(!pendingCast)return;
+    setCastChoice({mode,revision:bag.revision,...(selectedSlot?{slot:selectedSlot}:{})});setCasting(pendingCast);setPendingCast(null);setScreen("table");
+  }
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
     const error=await session.sendAppearance(look.current);
@@ -49,8 +68,8 @@ function LiveTable({session}:{session:TableSession}){
   function castAt(cell:{x:number;y:number}){
     const {width,height}=session.published.scene.grid;
     if(!casting||cell.x<0||cell.y<0||cell.x>=width||cell.y>=height)return;
-    session.features.send(SPELL_CAST,{name:casting.aliases[0]??casting.name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y});
-    setCasting(null);
+    session.features.send(SPELL_CAST,{name:spellPt(casting).name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(castChoice?{spellId:casting.id,componentMode:castChoice.mode,inventoryRevision:castChoice.revision,...(castChoice.slot?{slot:castChoice.slot}:{})}:{})});
+    setCasting(null);setCastChoice(null);
   }
   const [editing,setEditing]=useState(false),[working,setWorking]=useState(false),[message,setMessage]=useState("");
   // The scene open in the library; null until it has loaded.
@@ -138,7 +157,7 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
-  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {casting.aliases[0]??casting.name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {spellPt(casting).name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
     slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}><Icon name="map"/>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}><Icon name="pin"/>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}><Icon name="pinAdd"/>Colocar ponto no mapa</button>{tools}<h4>Backup</h4><button className="subtle prepare-button" disabled={!session.online} onClick={session.downloadBackup}><Icon name="download"/>Baixar backup</button><label className="subtle prepare-button file-button"><Icon name="upload"/>Restaurar backup<input type="file" accept=".json,application/json" disabled={!session.online} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file&&confirm("Restaurar este backup? A mesa salva nele é substituída pelo arquivo."))void session.restoreBackup(file);}}/></label></>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
@@ -156,11 +175,26 @@ function LiveTable({session}:{session:TableSession}){
   const build=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.build;
   const classId=build?.classId??session.features.sheet?.classId;
   const myClass=classId&&classId in CLASSES?classId as SpellClass:undefined;
+  if(pendingCast&&componentPlan)return <main className="customization guided"><div className="publication-bar"><button className="subtle" onClick={()=>setPendingCast(null)}>Voltar ao grimório</button></div><div className="guided-body">
+    <h1>{spellPt(pendingCast).name}</h1><h2>Componentes da magia</h2><p>{componentSummary(componentPlan.spec)}</p>
+    <p className="muted">Conjuração livre no mapa: a animação não causa dano nem cura. Você pode registrar o espaço e os materiais; no combate use o painel de combate.</p>
+    {componentPlan.satisfied.map((s,i)=><p key={i}>✓ {s.via==="focus"?"Foco mágico":s.via==="pouch"?"Bolsa de componentes":materialInventoryLabel(s.itemId)}</p>)}
+    {componentPlan.proposedCharges.map(c=><p key={c.itemId}>Consumir {c.quantity} × {materialInventoryLabel(c.itemId)}</p>)}
+    {componentPlan.warnings.map((w,i)=><p key={i} role="status">{w.message}</p>)}
+    {!componentPlan.warnings.length&&!componentPlan.proposedCharges.length&&<p>Nenhum material será gasto.</p>}
+    {pendingCast.level>0&&<label>Espaço de magia<select value={chosenSlot} onChange={e=>setChosenSlot(e.target.value)}>
+      <option value="">Sem gasto automático (resolver manualmente)</option>
+      {slotChoices.map(s=><option key={`${s.pool}:${s.level}`} value={`${s.pool}:${s.level}`}>{s.level}º círculo · {s.pool==="pact"?"Pacto":"normal"} ({availableSlots?.[s.pool][s.level-1]} disponíveis)</option>)}
+      </select>{!slotChoices.length&&<small>Não há espaço compatível disponível para registro fora do combate, ou a magia não está preparada na ficha.</small>}</label>}
+    <button className="primary" disabled={!session.online||!session.features.bag||pendingCast.source.kind!=="srd"||pendingCast.source.document!=="srd-2024"} onClick={()=>chooseCast("inventory")}>Mirar usando materiais disponíveis</button>
+    <button className="subtle" disabled={!session.online} onClick={()=>chooseCast("manual")}>Mirar e resolver materiais manualmente</button>
+    <p className="muted">Componentes ausentes não impedem a conjuração livre; confirme exceções com o mestre.</p>
+    </div></main>;
   if(screen==="grimoire")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
     <SpellCatalog table={{spells:session.features.custom.spells,gm:session.gm,error:session.features.customError,
-      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} onCast={spell=>{setCasting(spell);setScreen("table");}}/>
+      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} sheet={session.features.sheet} onCast={spell=>{setChosenSlot("");setPendingCast(spell);}}/>
   </main>;
   if(screen==="places")return <PlacesScreen session={session} onClose={()=>setScreen("table")} onNew={()=>{setScreen("table");prepare();setPlaceName("");setNewPlace(true);}}/>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;

@@ -1,12 +1,15 @@
 import { CASTING_ABILITY, type ClassId } from "../../../protocol/src/index.ts";
 import { CATALOG, SPELLS, type SpellRef } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
-import { alwaysPrepared, listOf, slotsOf, topSlot } from "./derive.ts";
+import { alwaysPrepared, alwaysPreparedForClass, listOf, slotsOf, topSlot } from "./derive.ts";
 import { SCHOOL_NAMES } from "./gear-pt.ts";
 
 const KNOWN = ["cantrips", "spells", "extraCantrips", "extraSpells", "arcanum"] as const;
+const scopeKnown = ["cantrips", "spells", "arcanum"] as const;
+const classAlways = (run: Run) => Object.keys(run.classLevels).length > 1 && run.sheet.classId
+  ? alwaysPreparedForClass(run.sheet, run.sheet.classId) : alwaysPrepared(run.sheet);
 export const knownSpells = (run: Run): Set<string> =>
-  new Set([...KNOWN.flatMap(list => listOf(run.sheet, list)), ...alwaysPrepared(run.sheet)]);
+  new Set([...(Object.keys(run.classLevels).length > 1 ? scopeKnown : KNOWN).flatMap(list => listOf(run.sheet, list)), ...classAlways(run)]);
 
 export function spellOption(run: Run, spell: SpellRef, top = 9, known = knownSpells(run)): Option {
   const locked = known.has(spell.id) ? "Você já tem esta magia" : spell.level > top ? `Exige espaço de nível ${spell.level}` : "";
@@ -23,8 +26,8 @@ const from = (lists: readonly string[]): Filter => s => s.classes.some(c => list
 /** Whose cantrips a class picks from: some fighting styles borrow another class's list. */
 function cantrips(run: Run, before: number) {
   const { classId, level } = run.sheet, table = CATALOG.classes[classId as ClassId];
-  const borrowed = run.has("styles", "blessed-warrior") ? "cleric" : run.has("styles", "druidic-warrior") ? "druid" : "";
-  const bonus = Number(run.has("options", "divine-order:thaumaturge") || run.has("options", "primal-order:magician")) + (borrowed ? 2 : 0);
+  const borrowed = classId === "paladin" && listOf(run.sheet, "styles").includes("blessed-warrior") ? "cleric" : classId === "ranger" && listOf(run.sheet, "styles").includes("druidic-warrior") ? "druid" : "";
+  const bonus = Number(classId === "cleric" && run.has("options", "divine-order:thaumaturge") || classId === "druid" && run.has("options", "primal-order:magician")) + (borrowed ? 2 : 0);
   const have = listOf(run.sheet, "cantrips").length, total = table.cantrips[level - 1]! + bonus;
   const pool: Filter = s => s.level === 0 && s.classes.includes(borrowed || classId);
   // The wizard changes cantrips when resting, not when gaining a level.
@@ -71,7 +74,7 @@ export function spellChoices(run: Run, before: number) {
   cantrips(run, before);
   if (classId === "wizard") { spellbook(run, before); bookChoices(run); }
   // A spell that a feature now always prepares gives its place back.
-  const always = new Set(alwaysPrepared(run.sheet)), listed = listOf(run.sheet, "spells"), kept = listed.filter(id => !always.has(id));
+  const always = new Set(classAlways(run)), listed = listOf(run.sheet, "spells"), kept = listed.filter(id => !always.has(id));
   if (kept.length < listed.length) run.set("spells", kept);
   const lists = classId === "bard" && level >= 10 ? ["bard", "cleric", "druid", "wizard"] : [classId], top = topSlot(run.sheet);
   const pool: Filter = s => s.level > 0 && (classId === "wizard" ? run.has("book", s.id) : from(lists)(s));
