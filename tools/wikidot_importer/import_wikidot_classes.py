@@ -56,6 +56,15 @@ UA_ISSUE = re.compile(r"(?:unearthed\s+arcana|\bUA)\s*#?\s*(\d+)\b", re.I)
 UA_CUTOFF_YEAR = 2020
 HOME_MARKERS = re.compile(r"homebrew|unofficial", re.I)
 
+# Unearthed Arcana playtests later published under a different subclass name.
+# Collapse an alias only when its published counterpart is also present.
+SUBCLASS_SUPERSESSION = {
+    "cleric": {"unity": "peace"},
+    "fighter": {"psi knight": "psi warrior"},
+    "sorcerer": {"psionic soul": "aberrant mind", "lunar magic": "lunar sorcery"},
+    "warlock": {"noble genie": "genie"},
+}
+
 
 @dataclass
 class Link:
@@ -256,11 +265,15 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
                     "category": category,
                 })
     # Prefer a published page over a playtest page when both describe the same subclass.
+    # Some playtests were renamed before publication (e.g. Unity -> Peace).
+    class_slug = unquote(urlparse(page_url).path).strip("/").split(":")[0].lower()
+    aliases = SUBCLASS_SUPERSESSION.get(class_slug, {})
     by_name: dict[str, list[dict]] = {}
     for item in selected:
         if item["url"] == page_url:
             continue
         key = re.sub(r"\s*\((?:UA|20\d{2})\)\s*$", "", clean(item["name"]), flags=re.I).casefold()
+        key = aliases.get(key, key)
         by_name.setdefault(key, []).append(item)
     deduped: list[dict] = []
     for candidates in by_name.values():
