@@ -42,6 +42,26 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(record["progression"][0]["feature_names"], ["Rage"])
         self.assertEqual(record["source_label"], "Player's Handbook")
 
+    def test_extracts_2014_features_from_plain_headings_and_captioned_table(self):
+        html = """
+        <h1>Barbarian</h1>
+        <table>
+          <tr><th colspan="3">The Barbarian</th></tr>
+          <tr><th>Level</th><th>Proficiency Bonus</th><th>Features</th></tr>
+          <tr><td>1st</td><td>+2</td><td>Rage, Unarmored Defense</td></tr>
+          <tr><td>2nd</td><td>+2</td><td>Reckless Attack, Danger Sense</td></tr>
+        </table>
+        <h3>Rage</h3><p>Fight with primal ferocity.</p>
+        <h3>Unarmored Defense</h3><p>Your AC equals ten plus modifiers.</p>
+        <h3>Danger Sense</h3><p>You sense nearby danger.</p>
+        """
+        record = extract_page(html, "https://dnd5e.wikidot.com/barbarian", "2014", "class")
+        self.assertEqual([row["level"] for row in record["progression"]], [1, 2])
+        self.assertEqual(
+            [(feature["level"], feature["name"]) for feature in record["features"]],
+            [(1, "Rage"), (1, "Unarmored Defense"), (2, "Danger Sense")],
+        )
+
     def test_classifies_ua_and_homebrew(self):
         self.assertEqual(classify("Psion (UA5)"), "unearthed_arcana")
         self.assertEqual(classify("Blood Hunter (Homebrew)"), "homebrew")
