@@ -96,7 +96,7 @@ class ImporterTests(unittest.TestCase):
         )
 
     def test_classifies_ua_and_homebrew(self):
-        self.assertEqual(classify("Psion (UA5)"), "unearthed_arcana")
+        self.assertEqual(classify("Psion (UA5)"), "unearthed_arcana_archived")
         self.assertEqual(classify("Blood Hunter (Homebrew)"), "homebrew")
 
     def test_archives_only_ua_explicitly_dated_before_2020(self):
@@ -104,8 +104,13 @@ class ImporterTests(unittest.TestCase):
         self.assertTrue(is_archived_ua("UA 2019"))
         self.assertFalse(is_archived_ua("Unearthed Arcana 2020"))
         self.assertFalse(is_archived_ua("Unearthed Arcana: no date"))
+        self.assertTrue(is_archived_ua("Unearthed Arcana 66 - Fighter, Rogue, Wizard"))
+        self.assertFalse(is_archived_ua("Unearthed Arcana 67 - Subclasses, Part 1"))
+        self.assertFalse(is_archived_ua("UA83 - Giant Options"))
         self.assertEqual(classify("Subclass", "Unearthed Arcana 2018"), "unearthed_arcana_archived")
         self.assertEqual(classify("Subclass", "Unearthed Arcana 2021"), "unearthed_arcana")
+        self.assertEqual(classify("Subclass", "Unearthed Arcana 66"), "unearthed_arcana_archived")
+        self.assertEqual(classify("Subclass", "Unearthed Arcana 67"), "unearthed_arcana")
 
     def test_skips_archived_ua_subclass_sections(self):
         html = """
@@ -118,6 +123,32 @@ class ImporterTests(unittest.TestCase):
             parse_html(html), "https://dnd5e.wikidot.com/barbarian", "dnd5e.wikidot.com"
         )
         self.assertEqual([item["name"] for item in items], ["New Path"])
+
+
+    def test_extracts_2024_class_features_table(self):
+        html = """
+        <h1>Fighter</h1>
+        <table>
+          <tr><th>Level</th><th>Proficiency Bonus</th><th>Class Features</th></tr>
+          <tr><td>1</td><td>+2</td><td>Fighting Style, Second Wind</td></tr>
+          <tr><td>2</td><td>+2</td><td>Action Surge</td></tr>
+        </table>
+        <h3>Level 1: Fighting Style</h3><p>Choose a style.</p>
+        """
+        record = extract_page(html, "https://dnd2024.wikidot.com/fighter:main", "2024", "class")
+        self.assertEqual([row["level"] for row in record["progression"]], [1, 2])
+        self.assertEqual(record["progression"][0]["feature_names"], ["Fighting Style", "Second Wind"])
+
+    def test_published_subclass_wins_over_ua_duplicate(self):
+        html = """
+        <h2>Published Subclasses</h2>
+        <a href="/barbarian:beast">Path of the Beast</a>
+        <h2>Unearthed Arcana</h2>
+        <a href="/barbarian:beast-ua">Path of the Beast</a>
+        """
+        items = discover_subclasses(parse_html(html), "https://dnd5e.wikidot.com/barbarian", "dnd5e.wikidot.com")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["url"], "https://dnd5e.wikidot.com/barbarian:beast")
 
     def test_archived_ua_only_section_does_not_trigger_fallback(self):
         html = """
