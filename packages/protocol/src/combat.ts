@@ -16,11 +16,11 @@ export type Build = Readonly<{ classId: ClassId; level: number; casting: number 
  * a client only names the spell and the target. Range is in cells.
  */
 export const COMBAT_SPELLS = [
-  { id: "fire-bolt", classes: ["sorcerer","wizard"], name: "Raio de Fogo", kind: "attack", dice: "1d10", range: 24, slot: false, bonus: false, visual: "projectile", color: "#ff8c3b" },
-  { id: "ray-of-frost", classes: ["sorcerer","wizard"], name: "Raio de Gelo", kind: "attack", dice: "1d8", range: 12, slot: false, bonus: false, visual: "beam", color: "#8fd8ff" },
-  { id: "sacred-flame", classes: ["cleric"], name: "Chama Sagrada", kind: "save", dice: "1d8", range: 12, slot: false, bonus: false, visual: "burst", color: "#ffe9a3" },
-  { id: "magic-missile", classes: ["sorcerer","wizard"], name: "Mísseis Mágicos", kind: "auto", dice: "3d4+3", range: 24, slot: true, bonus: false, visual: "projectile", color: "#c79bff" },
-  { id: "guiding-bolt", classes: ["cleric"], name: "Raio Guiador", kind: "attack", dice: "4d6", range: 24, slot: true, bonus: false, visual: "beam", color: "#fff1b8" },
+  { id: "fire-bolt", classes: ["sorcerer","wizard"], name: "Raio de Fogo", kind: "attack", dice: "1d10", range: 24, slot: false, bonus: false, visual: "projectile", color: "#ff8c3b", type: "fire" },
+  { id: "ray-of-frost", classes: ["sorcerer","wizard"], name: "Raio de Gelo", kind: "attack", dice: "1d8", range: 12, slot: false, bonus: false, visual: "beam", color: "#8fd8ff", type: "cold" },
+  { id: "sacred-flame", classes: ["cleric"], name: "Chama Sagrada", kind: "save", dice: "1d8", range: 12, slot: false, bonus: false, visual: "burst", color: "#ffe9a3", type: "radiant" },
+  { id: "magic-missile", classes: ["sorcerer","wizard"], name: "Mísseis Mágicos", kind: "auto", dice: "3d4+3", range: 24, slot: true, bonus: false, visual: "projectile", color: "#c79bff", type: "force" },
+  { id: "guiding-bolt", classes: ["cleric"], name: "Raio Guiador", kind: "attack", dice: "4d6", range: 24, slot: true, bonus: false, visual: "beam", color: "#fff1b8", type: "radiant" },
   { id: "cure-wounds", classes: ["bard","cleric","druid","paladin","ranger"], name: "Curar Ferimentos", kind: "heal", dice: "2d8+3", range: 1, slot: true, bonus: false, visual: "circle", color: "#8ee6a0" },
   { id: "healing-word", classes: ["bard","cleric","druid"], name: "Palavra Curativa", kind: "heal", dice: "2d4+3", range: 12, slot: true, bonus: true, visual: "circle", color: "#8ee6a0" },
 ] as const;
@@ -46,9 +46,24 @@ export function spellDice(spell: CombatSpell, build: Build | undefined): string 
   return `${1 + Number(build.level >= 5) + Number(build.level >= 11) + Number(build.level >= 17)}d${die}`;
 }
 
+export const DAMAGE_TYPE_NAMES = {
+  acid: "Ácido", bludgeoning: "Concussão", cold: "Frio", fire: "Fogo", force: "Energético", lightning: "Elétrico", necrotic: "Necrótico",
+  piercing: "Perfurante", poison: "Veneno", psychic: "Psíquico", radiant: "Radiante", slashing: "Cortante", thunder: "Trovejante",
+} as const;
+export type DamageKind = keyof typeof DAMAGE_TYPE_NAMES;
+export const DAMAGE_KINDS = Object.keys(DAMAGE_TYPE_NAMES) as DamageKind[];
+const isKind = (v: unknown): v is DamageKind => DAMAGE_KINDS.includes(v as DamageKind);
+
 export type StatBlock = Readonly<{
   hpMax: number; ac: number; attack: number; damage: string;
   initiative: number; speed: number; range: number;
+  /** Type of the weapon damage, when it is not taken from the character's weapon. */
+  damageType?: DamageKind;
+  resist?: readonly DamageKind[]; immune?: readonly DamageKind[]; vulnerable?: readonly DamageKind[];
+  /** Attacks per action (a monster's Multiattack). */
+  attacks?: number;
+  /** Failed saving throws that can be turned into successes between rests. */
+  legendary?: number;
 }>;
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
@@ -58,12 +73,22 @@ export type CombatOp =
   | { op: "attack"; target: string }
   | { op: "cast"; spell: CombatSpell["id"]; target: string }
   | { op: "rest" }
-  | { op: "hp"; id: string; delta: number }
+  | { op: "hp"; id: string; delta: number; type?: DamageKind }
+  | Reaction
   | { op: "exhaustion"; id: string; level: number }
   | { op: "effect"; id: string; effect: string; on: boolean }
   | { op: "condition"; id: string; kind: CombatCondition; on: boolean }
   | { op: "reveal"; id: string; what: Secret; on: boolean }
   | { op: "start" } | { op: "end" } | { op: "next" } | { op: "dash" };
+
+/** Something done with the reaction, on anyone's turn. */
+export type Reaction = { op: "react"; id: string } & (
+  | { kind: "shield" }
+  | { kind: "dodge" }
+  | { kind: "attack"; target: string }
+  | { kind: "cast"; spell: CombatSpell["id"]; target: string }
+  /** Anything the table has no button for; `slot` also spends a spell slot. */
+  | { kind: "other"; text: string; slot: boolean });
 
 /** What the master may keep from players about a foe. Exact hit points are never theirs. */
 export const SECRETS = ["health", "conditions"] as const;
@@ -80,7 +105,9 @@ export type FighterViewV1 = Readonly<{
   /** Exact numbers: the master sees all, players see only the party's. */
   hp?: number; stats?: StatBlock; build?: Build;
   /** Abilities to switch on, sent to the master and to the character's own player. */
-  toggles?: readonly { id: string; name: string; on: boolean; left: number }[];
+  toggles?: readonly { id: string; name: string; on: boolean; left: number; instant?: boolean }[];
+  /** What can be done with the reaction right now; for the master and the character's own player. */
+  reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean }>;
 }>;
 export type CombatViewV1 = Readonly<{
   active: boolean; round: number;
@@ -90,7 +117,7 @@ export type CombatViewV1 = Readonly<{
   order: readonly string[];
   fighters: readonly FighterViewV1[];
   /** Movement, action and dash left, for the fighter this session may control now. */
-  resources: Readonly<{ movement: number; action: number; bonus: number; slots: number }> | null;
+  resources: Readonly<{ movement: number; action: number; bonus: number; slots: number; reaction: number; attacks: number }> | null;
   log: readonly string[];
 }>;
 
@@ -101,11 +128,15 @@ const exact = (o: Record<string, unknown>, keys: readonly string[]) => Object.ke
 export function parseStats(value: unknown): StatBlock | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const s = value as Record<string, unknown>;
-  if (!exact(s, ["hpMax", "ac", "attack", "damage", "initiative", "speed", "range"])) return;
+  const optional = ["damageType", "resist", "immune", "vulnerable", "attacks", "legendary"].filter(k => s[k] !== undefined);
+  if (!exact(s, ["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional])) return;
   if (!int(s.hpMax, 1, 999) || !int(s.ac, 0, 40) || !int(s.attack, -20, 30) || !int(s.initiative, -20, 20) || !int(s.speed, 0, 24) || !int(s.range, 1, 30)) return;
   // One dice group and an optional bonus, such as 1d8+3.
   if (typeof s.damage !== "string" || !/^([1-9]|1\d|20)d(4|6|8|10|12|20)([+-]\d{1,2})?$/.test(s.damage)) return;
-  return { hpMax: s.hpMax, ac: s.ac, attack: s.attack, damage: s.damage, initiative: s.initiative, speed: s.speed, range: s.range } as StatBlock;
+  const list = (v: unknown) => v === undefined || Array.isArray(v) && v.every(isKind) && new Set(v).size === v.length;
+  if (s.damageType !== undefined && !isKind(s.damageType) || !list(s.resist) || !list(s.immune) || !list(s.vulnerable)) return;
+  if (s.attacks !== undefined && !int(s.attacks, 1, 9) || s.legendary !== undefined && !int(s.legendary, 0, 9)) return;
+  return Object.fromEntries(["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional].map(k => [k, s[k]])) as unknown as StatBlock;
 }
 
 function parseBuild(value: unknown): Build | undefined {
@@ -126,7 +157,23 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (op === "attack") return exact(o, ["op", "target"]) && ident(o.target) ? { op, target: o.target } : undefined;
   if (op === "npc:remove") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
   if (op === "npc:move") return exact(o, ["op", "id", "x", "y"]) && ident(o.id) && int(o.x, 0, 65535) && int(o.y, 0, 65535) ? { op, id: o.id, x: o.x as number, y: o.y as number } : undefined;
-  if (op === "hp") return exact(o, ["op", "id", "delta"]) && ident(o.id) && int(o.delta, -999, 999) ? { op, id: o.id, delta: o.delta as number } : undefined;
+  if (op === "hp") {
+    const typed = o.type !== undefined;
+    return exact(o, ["op", "id", "delta", ...(typed ? ["type"] : [])]) && ident(o.id) && int(o.delta, -999, 999) && (!typed || isKind(o.type))
+      ? { op, id: o.id, delta: o.delta as number, ...(typed ? { type: o.type as DamageKind } : {}) } : undefined;
+  }
+  if (op === "react") {
+    const { id, kind } = o;
+    if (!ident(id)) return;
+    if (kind === "shield" || kind === "dodge") return exact(o, ["op", "id", "kind"]) ? { op, id, kind } : undefined;
+    if (kind === "attack") return exact(o, ["op", "id", "kind", "target"]) && ident(o.target) ? { op, id, kind, target: o.target } : undefined;
+    if (kind === "cast") {
+      const spell = COMBAT_SPELLS.find(s => s.id === o.spell);
+      return exact(o, ["op", "id", "kind", "spell", "target"]) && spell && ident(o.target) ? { op, id, kind, spell: spell.id, target: o.target } : undefined;
+    }
+    const text = typeof o.text === "string" ? o.text.trim() : "";
+    return kind === "other" && exact(o, ["op", "id", "kind", "text", "slot"]) && text && text.length <= 60 && typeof o.slot === "boolean" ? { op, id, kind, text, slot: o.slot } : undefined;
+  }
   if (op === "reveal") {
     return exact(o, ["op", "id", "what", "on"]) && ident(o.id) && typeof o.on === "boolean" && SECRETS.includes(o.what as Secret)
       ? { op, id: o.id, what: o.what as Secret, on: o.on } : undefined;

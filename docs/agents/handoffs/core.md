@@ -197,3 +197,6 @@ Next concrete step unchanged: first run on the master's Windows PC, and try one 
 ## 2026-12-31 — visual novo e rede de lugares
 - Feito: tema novo (`theme.css`) e rede de lugares (`docs/agents/changes/19-places.md`). 172 unitários e 31 e2e passando.
 - Próximo passo concreto: esperar o teste do usuário com seus mapas; depois miniaturas na rede e revisar ficha/inventário.
+
+## Turno e dano (2027-01-01)
+Ver `docs/agents/changes/19-turn-and-damage.md`. Próximo passo concreto: testar uma luta numa mesa real; depois, decidir sobre avisos automáticos de reação.

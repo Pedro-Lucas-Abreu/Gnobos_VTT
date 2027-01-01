@@ -25,12 +25,17 @@ test("the master places a foe, starts a fight and turns pass to the player",asyn
       await gm.getByRole("button",{name:"Encerrar turno"}).click();await gm.waitForTimeout(400);
     }
     await expect(p.getByTestId("turn")).toContainText("(você)");
+    await p.getByText(/^Reação:/).click();
+    await p.getByLabel("Outra reação").fill("Aparar");
+    await p.getByRole("button",{name:"Usar reação"}).click();
+    await expect(gm.getByText("Jogador usou a reação: Aparar.")).toBeVisible();
     await p.getByRole("button",{name:/Goblin/}).click();
     await p.getByRole("button",{name:"Atacar Goblin"}).click();
     await expect(p.getByText(/Jogador atacou Goblin|Alvo fora de alcance/).first()).toBeVisible();
     await p.waitForTimeout(650);
     await p.screenshot({path:"/tmp/night/impact.png"});
     await p.screenshot({path:info.outputPath("player-combat.png")});
+    await p.screenshot({path:"/tmp/night/reaction.png",fullPage:true});
     await gm.screenshot({path:info.outputPath("master-combat.png")});
     expect(errors).toEqual([]);
   }finally{await gm.close();await p.close();}

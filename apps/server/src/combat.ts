@@ -1,12 +1,13 @@
 import { reach } from "../../../packages/world/src/hex.ts";
+import { attacksPerAction } from "../../../packages/rules/src/progression/derive.ts";
 import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
 import type { Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type FighterViewV1, type StatBlock } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
-  addCondition, active, applyDamage, createCombatant, dash, heal, nextTurn, removeCondition, replaceCombatant, spend, spendMovement,
+  DAMAGE_TYPES, addCondition, active, applyDamage, createCombatant, dash, heal, nextTurn, removeCondition, replaceCombatant, spend, spendMovement,
   type Combatant, type Encounter,
 } from "../../../packages/rules/src/combat/encounter.ts";
 import { rollExpression } from "../../../packages/rules/src/dice/roller.ts";
@@ -23,9 +24,19 @@ export type CombatSnapshot = {
   exhaustion?: [string, number][];
   /** Switched-on effects and uses spent since the last rest. */
   active?: [string, string[]][]; spent?: [string, number][];
+  turnState?: TurnState; legendary?: [string, number][];
 };
+/** The last blow a fighter took, which a reaction may still soften. */
+type Blow = { lost: number; total: number | null; critical: boolean; missile: boolean };
+/** What lasts until a turn ends or begins. */
+type TurnState = {
+  /** Attacks left from an action already spent, and once-per-turn marks, for the active fighter. */
+  turn: string; swings: number; surged: boolean; cast: boolean;
+  shielded: string[]; blows: [string, Blow][];
+};
+const freshTurn = (): TurnState => ({ turn: "", swings: 0, surged: false, cast: false, shielded: [], blows: [] });
 /** Foes left waiting in a place the party walked out of. */
-export type FoeStash = { npc: Npc; stats: StatBlock; hp: number; conditions: CombatCondition[]; secrets: Secret[]; exhaustion: number }[];
+export type FoeStash = { npc: Npc; stats: StatBlock; hp: number; conditions: CombatCondition[]; secrets: Secret[]; exhaustion: number; legendary?: number }[];
 /** A player character currently at the table. */
 export type Hero = { id: string; name: string; x: number; y: number };
 export type CombatHost = {
@@ -62,6 +73,9 @@ export class Combat {
   private tired = new Map<string, number>();
   private on = new Map<string, string[]>();
   private spent = new Map<string, number>();
+  /** Legendary Resistances used by each foe. */
+  private resisted = new Map<string, number>();
+  private state = freshTurn();
   private host: CombatHost;
 
   constructor(host: CombatHost, saved?: CombatSnapshot) {
@@ -69,9 +83,10 @@ export class Combat {
     if (!saved) return;
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
     this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map(saved.spent ?? []);
+    this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent] };
+    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent], turnState: this.state, legendary: [...this.resisted] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -84,13 +99,14 @@ export class Combat {
     this.end();
     const foes = [...this.npcs.values()].map(npc => ({
       npc: { ...npc }, stats: this.statsOf(npc.id), hp: this.hpOf(npc.id), conditions: this.conditions.get(npc.id) ?? [],
-      secrets: this.secrets.get(npc.id) ?? [], exhaustion: this.exhaustion(npc.id),
+      secrets: this.secrets.get(npc.id) ?? [], exhaustion: this.exhaustion(npc.id), legendary: this.resisted.get(npc.id) ?? 0,
     }));
     for (const { npc } of foes) this.drop(npc.id);
     return foes;
   }
   putFoes(foes: FoeStash) {
-    for (const { npc, stats, hp, conditions, secrets, exhaustion } of foes) {
+    for (const { npc, stats, hp, conditions, secrets, exhaustion, legendary } of foes) {
+      if (legendary) this.resisted.set(npc.id, legendary);
       this.npcs.set(npc.id, npc);
       this.stats.set(npc.id, stats);
       this.hp.set(npc.id, hp);
@@ -104,14 +120,16 @@ export class Combat {
    * at full health, or a `fresh` character, gets the new maximum.
    */
   follow(id: string, build: Build | undefined, next: (stats: StatBlock) => StatBlock, fresh = false) {
-    const before = this.statsOf(id), after = next(before), current = this.hpOf(id);
+    // Defences typed over a character survive a new set of numbers from the sheet.
+    const before = this.statsOf(id), { resist, immune, vulnerable } = before;
+    const after = { ...(resist ? { resist } : {}), ...(immune ? { immune } : {}), ...(vulnerable ? { vulnerable } : {}), ...next(before) }, current = this.hpOf(id);
     this.stats.set(id, after);
     this.hp.set(id, fresh || current >= before.hpMax ? after.hpMax : Math.min(current, after.hpMax));
     if (build) this.builds.set(id, build);
   }
   hasStats(id: string) { return this.stats.has(id); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.unguard(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -124,6 +142,7 @@ export class Combat {
     // Whoever inherits the turn starts it fresh.
     const next = active(this.encounter);
     this.encounter = replaceCombatant(this.encounter, { ...next, resources: { movement: next.speed, action: 1, bonus: 1, reaction: 1 } });
+    this.unguard(this.active()!);
     this.skipIdle();
   }
   /** Fighters that are no longer at the table, after a restart, cannot come back. */
@@ -162,6 +181,53 @@ export class Combat {
 
   private effects(id: string) {
     return attackEffects(this.npcs.has(id) ? undefined : this.host.sheetOf?.(id), new Set(this.hpOf(id) > 0 ? this.on.get(id) : []));
+  }
+  private active() { return this.encounter ? active(this.encounter).id : undefined; }
+  private acOf(id: string) { return this.statsOf(id).ac + (this.state.shielded.includes(id) ? 5 : 0); }
+  private unguard(id: string) {
+    this.state.shielded = this.state.shielded.filter(s => s !== id);
+    this.state.blows = this.state.blows.filter(([who]) => who !== id);
+  }
+  /** The marks of the turn being played; a new turn starts with none. */
+  private now(): TurnState {
+    const turn = this.encounter ? `${this.encounter.round}:${active(this.encounter).id}` : "";
+    if (this.state.turn !== turn) this.state = { ...this.state, turn, swings: 0, surged: false, cast: false };
+    return this.state;
+  }
+  private advance() {
+    this.encounter = nextTurn(this.encounter!);
+    this.unguard(active(this.encounter).id);
+  }
+  private attacksOf(id: string) {
+    const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id), build = this.builds.get(id);
+    const own = sheet?.classId ? attacksPerAction(sheet) : build ? attacksPerAction(build as unknown as Sheet) : 1;
+    return Math.max(own, this.statsOf(id).attacks ?? 1);
+  }
+  private canAct(id: string) {
+    const held = this.conditions.get(id) ?? [];
+    return this.hpOf(id) > 0 && !held.some(k => ["incapacitated", "unconscious", "paralyzed", "stunned", "petrified"].includes(k));
+  }
+  /**
+   * Damage after the target's defences, which are read at the moment of the blow.
+   * Returns what got through.
+   */
+  private harm(id: string, type: DamageKind, amount: number): number {
+    const stats = this.statsOf(id), held = this.conditions.get(id) ?? [];
+    const resist = resistsAll(held) ? [...DAMAGE_TYPES] : [...new Set([...stats.resist ?? [], ...this.effects(id).resist])];
+    let dealt = 0;
+    this.update(id, c => {
+      const result = applyDamage({ ...c, resistance: resist, immunity: [...stats.immune ?? []], vulnerability: [...stats.vulnerable ?? []] }, [{ type, amount }]);
+      dealt = result.total;
+      return { ...result.combatant, resistance: c.resistance, immunity: c.immunity, vulnerability: c.vulnerability };
+    });
+    return dealt;
+  }
+  private reduced(id: string, type: DamageKind, rolled: number, dealt: number) {
+    if (dealt === rolled) return "";
+    if (dealt > rolled) return ", vulnerável";
+    if (!dealt) return ", imune";
+    const from = this.effects(id).resist.includes(type) ? this.effects(id).defence.join(", ") : "resistência";
+    return `, reduzido por ${from}`;
   }
   private usesKey(id: string, effect: string) { return `${id}:${effect}`; }
 
@@ -205,7 +271,7 @@ export class Combat {
     for (let i = 0; this.encounter && i < this.encounter.combatants.length; i++) {
       const c = active(this.encounter);
       if (this.npcs.has(c.id) ? c.hp > 0 : present.has(c.id)) return;
-      this.encounter = nextTurn(this.encounter);
+      this.advance();
     }
   }
   private update(id: string, change: (c: Combatant) => Combatant) {
@@ -234,39 +300,45 @@ export class Combat {
     if (level >= MAX_EXHAUSTION) this.kill(id);
   }
 
-  private attack(actorId: string, targetId: string): string | undefined {
+  private attack(actorId: string, targetId: string, reaction = false): string | undefined {
     const encounter = this.encounter;
     if (!encounter) return "Não há combate.";
     const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
     // One message for unknown and unseen targets, so ids cannot be probed.
     if (actorId === targetId || !from || !to || (this.npcs.has(targetId) && this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
     if (reach(this.host.grid().hex, from, to) > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
-    try { this.encounter = spend(encounter, actorId, "action"); }
-    catch { return "Você não pode atacar agora."; }
+    const turn = this.now();
+    if (!reaction && turn.swings > 0 && this.canAct(actorId)) turn.swings--;
+    else {
+      try { this.encounter = spend(encounter, actorId, reaction ? "reaction" : "action"); }
+      catch { return reaction ? "Sem reação disponível." : "Você não pode atacar agora."; }
+      if (!reaction) turn.swings = this.attacksOf(actorId) - 1;
+    }
     const { mode, adjacent, held } = this.odds(actorId, targetId);
-    const mine = this.effects(actorId), theirs = this.effects(targetId);
+    const mine = this.effects(actorId);
     const die = rollExpression("1d20", mode).total, total = die + stats.attack + mine.attack - this.penalty(actorId);
-    const hit = die === 20 || (die !== 1 && total >= this.statsOf(targetId).ac), critical = hit && (die === 20 || autoCritical(held, adjacent));
+    const hit = die === 20 || (die !== 1 && total >= this.acOf(targetId)), critical = hit && (die === 20 || autoCritical(held, adjacent));
     let outcome = "errou", dealt = 0;
     if (hit) {
       const [, count, rest] = /^(\d+)(d.*)$/.exec(stats.damage)!;
       const roll = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`);
       const raised = roll.dice.reduce((sum, d) => sum + d.kept.reduce((more, i) => more + Math.max(0, mine.minDie - d.values[i]!), 0), 0);
       const rolled = Math.max(0, roll.total + raised + mine.damage);
-      // Resistances do not stack.
-      const amount = resistsAll(held) || theirs.resist ? Math.floor(rolled / 2) : rolled;
-      this.update(targetId, c => amount ? applyDamage(c, [{ type: "slashing", amount }]).combatant : c);
+      const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.hpOf(targetId);
+      const amount = this.harm(targetId, type, rolled);
+      this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
       dealt = amount;
-      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${mine.offence.length ? ` (${mine.offence.join(", ")})` : ""}${theirs.resist ? `, reduzido por ${theirs.defence.join(", ")}` : ""}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${mine.offence.length ? ` (${mine.offence.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
-    this.record(`${a} atacou ${t} (${total}${NOTE[mode]}): ${outcome}.`,
-      this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} atacou ${unseen(targetId, t)}${this.open(actorId, targetId) ? NOTE[mode] : ""}: ${outcome}.`);
+    const verb = reaction ? "reagiu atacando" : "atacou";
+    this.record(`${a} ${verb} ${t} (${total}${NOTE[mode]}): ${outcome}.`,
+      this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} ${verb} ${unseen(targetId, t)}${this.open(actorId, targetId) ? NOTE[mode] : ""}: ${outcome}.`);
     this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical });
   }
 
-  private cast(actorId: string, spellId: string, targetId: string): string | undefined {
+  private cast(actorId: string, spellId: string, targetId: string, reaction = false): string | undefined {
     const spell = COMBAT_SPELLS.find(s => s.id === spellId)!, encounter = this.encounter;
     if (!encounter) return "Não há combate.";
     const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
@@ -278,8 +350,12 @@ export class Combat {
     if (reach(this.host.grid().hex, from, to) > spell.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
     const used = this.used.get(actorId) ?? 0;
     if (spell.slot && used >= spellSlots(build)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
-    try { this.encounter = spend(encounter, actorId, spell.bonus ? "bonus" : "action"); }
-    catch { return "Você não pode conjurar agora."; }
+    const turn = this.now(), acting = !reaction && !spell.bonus;
+    // Action Surge gives an action, but not a second spell with it.
+    if (acting && turn.surged && turn.cast) return "O Surto de Ação não permite outra magia de ação.";
+    try { this.encounter = spend(encounter, actorId, reaction ? "reaction" : spell.bonus ? "bonus" : "action"); }
+    catch { return reaction ? "Sem reação disponível." : "Você não pode conjurar agora."; }
+    if (acting) turn.cast = true;
     if (spell.slot) this.used.set(actorId, used + 1);
     let outcome: string, impact: Omit<CombatImpact, "x" | "y">;
     if (healing) {
@@ -288,24 +364,33 @@ export class Combat {
       outcome = `recuperou ${amount} PV`;
       impact = { kind: "heal", amount, critical: false };
     } else {
-      let hit = true, critical = false;
+      let hit = true, critical = false, total: number | null = null, legendary = false;
       const { mode, adjacent, held } = this.odds(actorId, targetId);
       if (spell.kind === "attack") {
         const die = rollExpression("1d20", mode).total;
-        hit = die === 20 || (die !== 1 && die + magic - this.penalty(actorId) >= this.statsOf(targetId).ac);
+        hit = die === 20 || (die !== 1 && die + magic - this.penalty(actorId) >= this.acOf(targetId));
+        total = die + magic - this.penalty(actorId);
         critical = hit && (die === 20 || autoCritical(held, adjacent));
       } else if (spell.kind === "save") {
         // The initiative bonus stands in for the Dexterity saving throw.
         hit = failsDexSave(held) || rollExpression("1d20", slowsDexSave(held) ? "disadvantage" : "normal").total + this.statsOf(targetId).initiative - this.penalty(targetId) < 8 + magic;
       }
-      outcome = spell.kind === "save" ? "resistiu" : "errou";
+      const left = this.npcs.has(targetId) ? (this.statsOf(targetId).legendary ?? 0) - (this.resisted.get(targetId) ?? 0) : 0;
+      if (spell.kind === "save" && hit && left > 0) {
+        this.resisted.set(targetId, (this.resisted.get(targetId) ?? 0) + 1);
+        hit = false; legendary = true;
+      }
+      outcome = legendary ? "usou Resistência Lendária" : spell.kind === "save" ? "resistiu" : "errou";
       impact = { kind: "miss", amount: 0, critical: false };
       if (hit) {
         const [, count, rest] = /^(\d+)(d.*)$/.exec(dice)!;
         const rolled = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total;
-        const amount = resistsAll(held) ? Math.floor(rolled / 2) : rolled;
-        this.update(targetId, c => applyDamage(c, [{ type: "force", amount }]).combatant);
-        outcome = `${amount} de dano${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+        const type = "type" in spell ? spell.type : "force", before = this.hpOf(targetId);
+        // Shield stops magic missiles altogether.
+        const blocked = spell.id === "magic-missile" && this.state.shielded.includes(targetId);
+        const amount = blocked ? 0 : this.harm(targetId, type, rolled);
+        this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: spell.id === "magic-missile" });
+        outcome = `${amount} de dano${blocked ? ", barrado pelo Escudo" : this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
         impact = { kind: "damage", amount, critical };
       }
     }
@@ -315,6 +400,53 @@ export class Combat {
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} conjurou ${spell.name} em ${unseen(targetId, t)}: ${outcome}.`);
     this.host.effect?.(spell, unseen(actorId, a), from, to);
     this.host.impact?.({ x: to.x, y: to.y, ...impact });
+  }
+
+  private blow(id: string, blow: Blow) {
+    this.state.blows = [...this.state.blows.filter(([who]) => who !== id), [id, blow]];
+  }
+  private slotsLeft(id: string) { return Math.max(0, spellSlots(this.builds.get(id)) - (this.used.get(id) ?? 0)); }
+  private canShield(id: string) { return ["sorcerer", "wizard"].includes(this.builds.get(id)?.classId ?? ""); }
+  private canDodge(id: string) { const build = this.builds.get(id); return build?.classId === "rogue" && build.level >= 5; }
+
+  private react(command: Reaction): string | undefined {
+    const id = command.id;
+    if (!this.encounter?.combatants.some(c => c.id === id)) return "Reações só valem durante o combate.";
+    if (command.kind === "attack") return this.attack(id, command.target, true);
+    if (command.kind === "cast") return this.cast(id, command.spell, command.target, true);
+    const blow = this.state.blows.find(([who]) => who === id)?.[1];
+    // A blow that is taken back is undone before asking whether its target can still act.
+    let back = 0, slot = false, done: string;
+    if (command.kind === "shield") {
+      if (!this.canShield(id)) return "A sua classe não tem Escudo.";
+      if (this.state.shielded.includes(id)) return "O Escudo já está erguido.";
+      const stops = blow && (blow.missile || blow.total !== null && !blow.critical && blow.total < this.statsOf(id).ac + 5);
+      if (stops) back = blow.lost;
+      slot = true;
+      done = `ergueu o Escudo (+5 na CA)${stops ? " e anulou o último golpe" : ""}`;
+    } else if (command.kind === "dodge") {
+      if (!this.canDodge(id)) return "Só ladinos a partir do nível 5 têm Esquiva Sobrenatural.";
+      if (!blow || !blow.lost || blow.total === null) return "Não há ataque para esquivar.";
+      back = Math.ceil(blow.lost / 2);
+      done = "usou Esquiva Sobrenatural e levou metade do dano";
+    } else {
+      slot = command.slot;
+      done = `usou a reação: ${command.text}`;
+    }
+    if (slot && !this.slotsLeft(id)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
+    const kept = this.encounter, hp = this.hp.get(id);
+    if (back) this.update(id, c => heal(c, back));
+    try { this.encounter = spend(this.encounter!, id, "reaction"); }
+    catch {
+      this.encounter = kept;
+      if (hp === undefined) this.hp.delete(id); else this.hp.set(id, hp);
+      return "Sem reação disponível.";
+    }
+    if (slot) this.used.set(id, (this.used.get(id) ?? 0) + 1);
+    if (command.kind === "shield") this.state.shielded = [...this.state.shielded, id];
+    if (back) this.state.blows = this.state.blows.filter(([who]) => who !== id);
+    const name = this.nameOf(id);
+    this.record(`${name} ${done}.`, this.hidden(id) ? null : `${name} ${done}.`);
   }
 
   /** Applies a command already parsed. Returns a message when it is refused. */
@@ -327,10 +459,11 @@ export class Combat {
     switch (command.op) {
       case "attack": return mine ? this.attack(turn!, command.target) : "Aguarde o seu turno.";
       case "cast": return mine ? this.cast(turn!, command.spell, command.target) : "Aguarde o seu turno.";
+      case "react": return actor.gm || command.id === actor.id ? this.react(command) : "Só o mestre faz isso por outra pessoa.";
       case "next":
         // Without the master, anyone may pass a foe's turn so the fight is not stuck.
         if (!mine && !(turn && this.npcs.has(turn) && this.host.masterAway?.())) return "Aguarde o seu turno.";
-        this.encounter = nextTurn(this.encounter!); this.skipIdle();
+        this.advance(); this.skipIdle();
         return;
       case "dash":
         if (!mine) return "Aguarde o seu turno.";
@@ -348,6 +481,18 @@ export class Combat {
         const key = this.usesKey(id, effect.id), used = this.spent.get(key) ?? 0;
         if (this.hpOf(id) === 0) return "Caído não pode fazer isso.";
         if (used >= effect.uses) return "Sem usos. O mestre pode conceder um descanso.";
+        if (effect.toggle?.instant) {
+          if (this.active() !== id) return this.encounter ? "Aguarde o seu turno." : "Só em combate.";
+          const marks = this.now();
+          if (marks.surged) return "Só uma vez por turno.";
+          if (!this.canAct(id)) return "Você não pode agir agora.";
+          const c = active(this.encounter!);
+          this.encounter = replaceCombatant(this.encounter!, { ...c, resources: { ...c.resources, action: c.resources.action + 1 } });
+          marks.surged = true;
+          this.spent.set(key, used + 1);
+          this.record(`${this.nameOf(id)}: ${effect.name}.`);
+          return;
+        }
         if (this.encounter) {
           if (!actor.gm && active(this.encounter).id !== id) return "Aguarde o seu turno.";
           if (active(this.encounter).id === id) {
@@ -383,6 +528,7 @@ export class Combat {
       case "rest":
         if (this.encounter) return "Encerre o combate antes de descansar.";
         this.used.clear();
+        this.resisted.clear();
         this.on.clear();
         this.spent.clear();
         for (const id of [...this.hp.keys()]) if (!this.npcs.has(id) && this.exhaustion(id) < MAX_EXHAUSTION) this.hp.delete(id);
@@ -417,7 +563,10 @@ export class Combat {
       }
       case "hp":
         if (!this.position(command.id)) return "Alvo indisponível.";
-        this.update(command.id, c => command.delta >= 0 ? heal(c, command.delta) : command.delta ? applyDamage(c, [{ type: "force", amount: -command.delta }]).combatant : c);
+        // With a type, the target's defences apply; without one, the master's number is final.
+        if (command.delta >= 0) this.update(command.id, c => heal(c, command.delta));
+        else if (command.type) this.harm(command.id, command.type, -command.delta);
+        else this.update(command.id, c => applyDamage({ ...c, resistance: [], immunity: [], vulnerability: [] }, [{ type: "force", amount: -command.delta }]).combatant);
         return;
       case "exhaustion":
         if (!this.position(command.id)) return "Alvo indisponível.";
@@ -441,7 +590,12 @@ export class Combat {
 
   private togglesFor(id: string) {
     const sheet = this.host.sheetOf?.(id), found = sheet ? togglesOf(sheet) : [];
-    return found.length ? { toggles: found.map(e => ({ id: e.id, name: e.name, on: !!this.on.get(id)?.includes(e.id) && this.hpOf(id) > 0, left: Math.max(0, e.uses - (this.spent.get(this.usesKey(id, e.id)) ?? 0)) })) } : {};
+    return found.length ? { toggles: found.map(e => ({ id: e.id, name: e.name, on: !!this.on.get(id)?.includes(e.id) && this.hpOf(id) > 0, left: Math.max(0, e.uses - (this.spent.get(this.usesKey(id, e.id)) ?? 0)), ...(e.toggle?.instant ? { instant: true } : {}) })) } : {};
+  }
+
+  private reactionOf(id: string) {
+    const c = this.encounter!.combatants.find(x => x.id === id);
+    return { ready: !!c?.resources.reaction, shield: this.canShield(id), dodge: this.canDodge(id), slots: this.slotsLeft(id), shielded: this.state.shielded.includes(id) };
   }
 
   viewFor(memberId: string, gm: boolean): CombatViewV1 {
@@ -458,7 +612,8 @@ export class Combat {
         exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),
         ...(gm || !npc ? { hp, stats } : {}),
-        ...(!npc && (gm || id === memberId) ? this.togglesFor(id) : {}), ...(this.builds.has(id) ? { build: this.builds.get(id)! } : {}),
+        ...(!npc && (gm || id === memberId) ? this.togglesFor(id) : {}),
+        ...(this.encounter && (gm || id === memberId) ? { reaction: this.reactionOf(id) } : {}), ...(this.builds.has(id) ? { build: this.builds.get(id)! } : {}),
       };
     });
     const turn = this.encounter ? active(this.encounter) : undefined;
@@ -468,7 +623,7 @@ export class Combat {
       order: this.encounter?.combatants.map(c => c.id).filter(id => ids.includes(id)) ?? [],
       fighters,
       resources: turn && (gm || turn.id === memberId) ? {
-        movement: turn.resources.movement, action: turn.resources.action, bonus: turn.resources.bonus, slots: Math.max(0, spellSlots(this.builds.get(turn.id)) - (this.used.get(turn.id) ?? 0)),
+        movement: turn.resources.movement, action: turn.resources.action, bonus: turn.resources.bonus, slots: this.slotsLeft(turn.id), reaction: turn.resources.reaction, attacks: this.now().swings,
       } : null,
       log: this.log.flatMap(e => (gm ? e.gm : e.player) ?? []),
     };

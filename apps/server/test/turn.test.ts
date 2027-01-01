@@ -1,0 +1,98 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {emptySheet,parseCombatOp,type CombatOp,type Sheet,type StatBlock} from "@gnobos/protocol";
+import {makeGrid} from "@gnobos/world/terrain";
+import {Combat} from "../src/combat.ts";
+
+const stats:StatBlock={hpMax:100,ac:10,attack:30,damage:"1d4+5",initiative:0,speed:6,range:10};
+const sheet=(classId:Sheet["classId"],level:number):Sheet=>({...emptySheet(),classId,level,hero:{lists:{}} as unknown as Sheet["hero"]});
+
+function table(sheets:Record<string,Sheet>,foe:Partial<StatBlock>={}){
+  const combat=new Combat({heroes:()=>[{id:"a",name:"Brom",x:1,y:1},{id:"b",name:"Ana",x:2,y:1}],grid:()=>makeGrid(8,6),seen:()=>true,sheetOf:id=>sheets[id]});
+  const run=(command:CombatOp,id="gm")=>combat.apply({id,gm:id==="gm",paused:false},command);
+  assert.equal(run({op:"npc:add",name:"Ogro",x:3,y:3,stats:{...stats,...foe}}),undefined);
+  for(const id of ["a","b"]){
+    const own=sheets[id];
+    run({op:"stats",id,stats,...(own?.classId?{build:{classId:own.classId,level:own.level,casting:3}}:{})});
+  }
+  run({op:"start"});
+  const view=(id="gm")=>combat.viewFor(id,id==="gm");
+  const foeId=view().fighters.find(f=>f.kind==="npc")!.id;
+  const until=(id:string)=>{for(let i=0;i<6&&view().turn!==id;i++)run({op:"next"});assert.equal(view().turn,id);};
+  const hp=(id:string)=>view().fighters.find(f=>f.id===id)!.hp!;
+  return {run,view,foeId,until,hp};
+}
+
+test("extra attack and action surge give the extra swings, and only once",()=>{
+  const {run,view,foeId,until}=table({a:sheet("fighter",5)});
+  until("a");
+  const attack=()=>run({op:"attack",target:foeId},"a");
+  assert.equal(attack(),undefined);
+  assert.equal(view().resources!.attacks,1);
+  assert.equal(attack(),undefined);
+  assert.ok(attack(),"no third attack");
+  const surge={op:"effect",id:"a",effect:"action-surge",on:true} as const;
+  assert.equal(run(surge,"a"),undefined);
+  assert.equal(attack(),undefined);assert.equal(attack(),undefined);assert.ok(attack());
+  assert.ok(run(surge,"a"),"no uses left");
+});
+
+test("resistance, immunity and vulnerability change the damage",()=>{
+  for(const [defence,low,high] of [[{resist:["slashing"]},3,4],[{immune:["slashing"]},0,0],[{vulnerable:["slashing"]},12,18]] as const){
+    const {run,foeId,until,hp}=table({},defence as Partial<StatBlock>);
+    until("a");
+    const before=hp(foeId);run({op:"attack",target:foeId},"a");
+    const lost=before-hp(foeId);
+    // A natural 1 misses and a natural 20 doubles the die.
+    if(lost||high===0)assert.ok(lost>=low&&lost<=high+4,`${lost}`);
+    run({op:"hp",id:foeId,delta:-10});
+    assert.equal(before-lost-hp(foeId),10,"untyped damage from the master is not changed");
+  }
+});
+
+test("a wizard raises Shield on someone else's turn and takes the blow back",()=>{
+  const {run,view,foeId,until,hp}=table({a:sheet("wizard",3)},{attack:-9,ac:10});
+  const shield={op:"react",id:"a",kind:"shield"} as const;
+  run({op:"stats",id:"a",stats:{...stats,ac:1}});
+  let landed=false;
+  for(let i=0;i<20&&!landed;i++){
+    until(foeId);const before=hp("a");
+    run({op:"attack",target:"a"});
+    const total=/\((-?\d+)/.exec(view().log[0]!)![1]!;
+    landed=hp("a")<before&&Number(total)<6&&!view().log[0]!.includes("crítico");
+    if(!landed){until("b");continue;}
+    assert.ok(run(shield,"b"),"nobody else may use it");
+    assert.equal(run(shield,"a"),undefined);
+    assert.equal(hp("a"),before,"the hit is undone");
+    assert.match(view().log[0]!,/Escudo/);
+    assert.ok(run({op:"react",id:"a",kind:"other",text:"Contramágica",slot:true},"a"),"one reaction per round");
+    assert.equal(view("a").fighters.find(f=>f.id==="a")!.reaction!.shielded,true);
+    until("a");
+    assert.equal(view("a").fighters.find(f=>f.id==="a")!.reaction!.shielded,false);
+  }
+});
+
+test("anyone may react off turn, with an attack or an announced reaction",()=>{
+  const {run,view,foeId,until}=table({b:sheet("cleric",3)});
+  until("a");
+  assert.equal(run({op:"react",id:"b",kind:"attack",target:foeId},"b"),undefined);
+  assert.match(view().log[0]!,/reagiu atacando/);
+  assert.ok(run({op:"react",id:"b",kind:"cast",spell:"sacred-flame",target:foeId},"b"));
+  assert.equal(run({op:"react",id:"a",kind:"other",text:"Aparar",slot:false},"a"),undefined);
+  assert.ok(run({op:"react",id:"a",kind:"shield"},"a"),"not a wizard");
+  assert.equal(view("b").fighters.find(f=>f.id==="a")!.reaction,undefined);
+});
+
+test("legendary resistance turns failed saves into successes until it runs out",()=>{
+  const {run,view,foeId,until}=table({a:sheet("cleric",3)},{legendary:1,initiative:-20});
+  let used=0;
+  for(let i=0;i<12;i++){until("a");run({op:"cast",spell:"sacred-flame",target:foeId},"a");used+=Number(view().log[0]!.includes("Lendária"));until("b");}
+  assert.equal(used,1);
+});
+
+test("the new commands are parsed strictly",()=>{
+  assert.ok(parseCombatOp({op:"react",id:"a",kind:"other",text:"Aparar",slot:false}));
+  assert.equal(parseCombatOp({op:"react",id:"a",kind:"shield",target:"b"}),undefined);
+  assert.equal(parseCombatOp({op:"hp",id:"a",delta:-1,type:"water"}),undefined);
+  assert.equal(parseCombatOp({op:"stats",stats:{...stats,resist:["fire","fire"]}}),undefined);
+});

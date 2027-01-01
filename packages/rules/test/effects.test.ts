@@ -26,7 +26,7 @@ test("rage needs to be switched on, and heavy armor forbids it",()=>{
   assert.deepEqual(togglesOf(raging).map(t=>[t.id,t.uses>0]),[["rage",true]]);
   assert.equal(attackEffects(raging).damage,0);
   const on=attackEffects(raging,new Set(["rage"]));
-  assert.equal(on.damage,3);assert.equal(on.resist,true);
+  assert.equal(on.damage,3);assert.equal(on.resist.length,3);
   assert.equal(togglesOf(hero("barbarian","greatsword",[],["chain-mail"])).length,0);
   assert.equal(togglesOf(hero("fighter","greatsword")).length,0);
 });
