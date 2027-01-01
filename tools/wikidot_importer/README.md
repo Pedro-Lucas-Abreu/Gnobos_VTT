@@ -15,6 +15,9 @@ python3 tools/wikidot_importer/import_wikidot_classes.py --edition 2014 --refres
 
 # Somente 2024
 python3 tools/wikidot_importer/import_wikidot_classes.py --edition 2024
+
+# Verificação live curta (índice + uma página de classe por edição)
+python3 tools/wikidot_importer/import_wikidot_classes.py --edition both --live-smoke
 \`\`\`
 
 Saídas padrão:
@@ -38,7 +41,7 @@ O importador não importa feats nem magias. Conteúdo integral permanece no comp
 
 ## Validação atual
 
-O CI do GitHub Actions executa os testes Python e a verificação `--help` do CLI. A execução #95 passou em 2027-01-01. Isso valida fixtures sintéticas e inicialização do CLI, mas não substitui uma importação live completa das duas wikis; essa etapa permanece pendente.
+O CI do GitHub Actions executa os testes Python e a verificação `--help` do CLI. A execução #95 passou em 2027-01-01, validando fixtures sintéticas e inicialização do CLI. O CI agora também executa `--live-smoke`, que consulta os índices e uma página de classe de cada edição para detectar mudanças de conectividade/layout. Esse smoke test não substitui a importação live completa de todas as classes e subclasses.
 
 ## Testes
 
