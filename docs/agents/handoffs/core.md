@@ -212,3 +212,6 @@ Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). 
 
 ## Animações de magia (2027-01-01)
 `apps/web/src/core/spell-fx.ts`: carga no conjurador, voo e impacto, com um desenho por elemento (a cor da magia define o elemento). Em criaturas grandes, mira o meio delas. Conferido em quadros renderizados num canvas e numa captura da Bola de Fogo no mapa. O efeito não representa a área da magia.
+
+## Magias de área (2027-01-01)
+`spellArea` lê a área dos dados ou do texto (inglês e português) e `spellCells` calcula as casas; o grimório mostra a prévia no primeiro toque e conjura no segundo. É só visual: paredes não cortam a área, não há lista de atingidos nem dano automático.

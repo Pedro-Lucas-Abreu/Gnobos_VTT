@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import * as Phaser from "phaser";
 import { spriteFrame } from "@gnobos/world/characters/appearance";
 import type { FogImage } from "./core/map-memory.ts";
-import {areaCells,distanceText,squares} from "@gnobos/protocol";
+import {areaCells,distanceText,spellCells,squares} from "@gnobos/protocol";
 import type { ActiveEffect,ActiveImpact,ActiveMark, LoadedSprite } from "./core/use-features.ts";
 import type { PublicPoi } from "@gnobos/world/interactions/model";
 import { decodeAppearanceId } from "@gnobos/world/characters/ref";
@@ -115,15 +115,15 @@ function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number,hex?:boo
   g.lineStyle(2,0xfff3c8,.95).lineBetween(x0,y0,x,y);g.fillStyle(0xfff3c8,1).fillCircle(x0,y0,4).fillCircle(x,y,4);
 }
 const IMPACT_DELAY=350,SHAKE_MS=450;
-export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, sizes, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;sizes?:ReadonlyMap<string,number>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, sizes, preview, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;sizes?:ReadonlyMap<string,number>;preview?:readonly Cell[];portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const hex=scene.grid.hex,size=gridSize(hex,scene.grid.width,scene.grid.height);
   const W=raster?raster.width*scale:size.width*TILE,H=raster?raster.height*scale:size.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, fog });
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, preview, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, fog };
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, preview, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
@@ -240,9 +240,14 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         current.current.renderers?.overlay?.(this.overlay,view,scene);
         const now=performance.now();
         this.magic.clear();
+        const inside=(c:Cell)=>c.x>=0&&c.y>=0&&c.x<scene.grid.width&&c.y<scene.grid.height;
+        for(const c of current.current.preview??[])if(inside(c))this.overlay.fillStyle(0xffa53c,.28).fillPoints(shape(hex,c),true).lineStyle(1,0xffd9a0,.8).strokePoints(shape(hex,c),true);
         // Aimed at a token, a spell goes to where it is drawn, which for a big one is its middle.
         const spot=(cell:Cell)=>{const found=Object.entries(view.players).find(([,a])=>a.x===cell.x&&a.y===cell.y);return (found&&this.positions.get(found[0]))||mid(hex,cell);};
-        for(const e of current.current.effects)drawSpell(this.magic,e,spot(e.from),spot(e),(now-e.at)/SPELL_MS,e.key);
+        for(const e of current.current.effects){
+          const cells=e.area?spellCells(e.area,e.from,e,hex).filter(inside):undefined;
+          drawSpell(this.magic,e,spot(e.from),spot(e),(now-e.at)/SPELL_MS,e.key,cells&&{shape:e.area!.shape,cells:cells.map(c=>mid(hex,c))});
+        }
         this.showMarks(now);
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}
       }

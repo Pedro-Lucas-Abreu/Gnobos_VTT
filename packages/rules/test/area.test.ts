@@ -1,0 +1,34 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {spellArea,spellCells,parseTableCommand} from "../../protocol/src/index.ts";
+
+test("areas are read from the SRD wording and from Portuguese",()=>{
+  assert.deepEqual(spellArea("20-foot-radius Sphere",false),{shape:"sphere",size:4});
+  assert.deepEqual(spellArea("60-foot Cone",true),{shape:"cone",size:12});
+  assert.deepEqual(spellArea("a 100-foot-long, 5-foot-wide Line blasts out",true),{shape:"line",size:20});
+  assert.deepEqual(spellArea("15-foot Cube",true),{shape:"wave",size:3});
+  assert.deepEqual(spellArea("15-foot Emanation",true),{shape:"emanation",size:3});
+  assert.deepEqual(spellArea("Um cone de 4,5 m de chamas.",true),{shape:"cone",size:3});
+  assert.deepEqual(spellArea("Explode numa esfera com 6 metros.",false),{shape:"sphere",size:4});
+  assert.equal(spellArea("A bolt of fire hits one creature.",false),undefined);
+});
+
+test("each shape covers the expected squares",()=>{
+  const from={x:10,y:10},east={x:14,y:10},keys=(c:{x:number;y:number}[])=>new Set(c.map(p=>`${p.x},${p.y}`));
+  const line=keys(spellCells({shape:"line",size:6},from,east));
+  assert.equal(line.size,6);assert.ok(line.has("16,10")&&!line.has("10,10"));
+  const cone=keys(spellCells({shape:"cone",size:3},from,east));
+  assert.ok(cone.has("13,11")&&cone.has("13,9")&&!cone.has("9,10"));
+  const wave=spellCells({shape:"wave",size:3},from,{x:10,y:2});
+  assert.equal(wave.length,9);assert.ok(wave.every(c=>c.y<10&&Math.abs(c.x-10)<=1));
+  assert.ok(!keys(spellCells({shape:"emanation",size:2},from,from)).has("10,10"));
+  assert.ok(keys(spellCells({shape:"sphere",size:2},from,east)).has("14,12"));
+  assert.ok(spellCells({shape:"cone",size:3},from,from,true).length,"aiming at oneself still gives a direction");
+});
+
+test("the area of a cast is validated",()=>{
+  const cast={name:"Bola de Fogo",level:3,visual:"burst",color:"#ff8c3b",x:1,y:1};
+  assert.ok(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:4}}));
+  assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:400}}),undefined);
+  assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"blob",size:1}}),undefined);
+});

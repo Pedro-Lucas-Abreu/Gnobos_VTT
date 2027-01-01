@@ -151,11 +151,58 @@ function burst(g: Brush, element: Element, at: Point, p: number, seed: number, c
   }
 }
 
+export type Area = { shape: string; cells: readonly Point[] };
+
+/**
+ * An area spell sweeps outwards from its origin, and every square it covers flares as the front
+ * reaches it. `p` is 0 when the sweep starts.
+ */
+function blast(g: Brush, element: Element, area: Area, origin: Point, p: number, seed: number, color: number) {
+  const far = Math.max(1, ...area.cells.map(c => Math.hypot(c.x - origin.x, c.y - origin.y)));
+  const front = ease(clamp(p * 2.6)) * far, fade = clamp((1 - p) * 1.8);
+  area.cells.forEach((cell, i) => {
+    const distance = Math.hypot(cell.x - origin.x, cell.y - origin.y);
+    if (distance > front + 16) return;
+    const own = seed + i * 13, flare = clamp(1 - (front - distance) / 90);
+    g.fillStyle(color, (.2 + flare * .25) * fade);
+    g.fillTriangle(cell.x - 16, cell.y - 16, cell.x + 16, cell.y - 16, cell.x + 16, cell.y + 16);
+    g.fillTriangle(cell.x - 16, cell.y - 16, cell.x + 16, cell.y + 16, cell.x - 16, cell.y + 16);
+    for (let k = 0; k < 3; k++) {
+      const x = cell.x + (noise(own, k) - .5) * 30, y = cell.y + (noise(own + 1, k) - .5) * 30, q = (p * 2 + noise(own + 2, k)) % 1, a = fade * (1 - q);
+      if (element === "fire") glow(g, { x, y: y - q * 22 }, (2 + noise(own + 3, k) * 5) * (1 - q), [0xffd04a, 0xff8c3b, 0xe0401c][k]!, fade);
+      else if (element === "cold") diamond(g, { x: x + q * (cell.x - origin.x) / far * 14, y: y + q * (cell.y - origin.y) / far * 14 }, Math.atan2(cell.y - origin.y, cell.x - origin.x), 7 * (1 - q) + 2, 2, 0xcff4ff, fade);
+      else if (element === "lightning") bolt(g, { x, y }, { x: cell.x + (noise(own + 4, k) - .5) * 30, y: cell.y + (noise(own + 5, k) - .5) * 30 }, own + k + Math.floor(p * 16), 1, color, fade * flare);
+      else glow(g, { x, y: y - q * 12 }, 1.5 + noise(own + 3, k) * 3, color, a);
+    }
+  });
+  if (area.shape === "line") {
+    const end = area.cells.reduce((a, b) => Math.hypot(b.x - origin.x, b.y - origin.y) > Math.hypot(a.x - origin.x, a.y - origin.y) ? b : a, origin);
+    const head = mix(origin, end, clamp(p * 2.6));
+    if (element === "lightning") for (let i = 0; i < 2; i++) bolt(g, origin, head, seed + i + Math.floor(p * 18), 3 - i, color, fade);
+    else { g.lineStyle(12 * fade, color, fade * .6); g.lineBetween(origin.x, origin.y, head.x, head.y); }
+  } else if (area.shape === "sphere" || area.shape === "emanation") ring(g, origin, front + 14, 5 * fade + 1, color, clamp(1 - p * 2.2));
+}
+
 /** One frame of a spell, `t` from 0 to 1 over SPELL_MS. */
-export function drawSpell(g: Brush, effect: { color: string; visual: string }, from: Point, to: Point, t: number, seed: number) {
-  if (t < 0 || t >= 1 || effect.visual === "none") return;
+export function drawSpell(g: Brush, effect: { color: string; visual: string }, from: Point, to: Point, t: number, seed: number, area?: Area) {
+  // An area is always worth showing, even for a spell drawn with no effect of its own.
+  if (t < 0 || t >= 1 || effect.visual === "none" && !area) return;
   const color = Number.parseInt(effect.color.slice(1), 16), element = spellSound(effect);
   const flies = effect.visual === "projectile" || effect.visual === "beam";
+  if (area?.cells.length) {
+    // A sphere or a thrown cube flies to its point first; everything else starts at the caster.
+    const thrown = area.shape === "sphere" || area.shape === "cube", origin = thrown ? to : from;
+    if (t < HIT) {
+      ring(g, from, 20 - t / HIT * 8, 2, color, t / HIT);
+      if (thrown) travel(g, element, "projectile", from, to, t / HIT, seed, color);
+      else glow(g, from, 3 + t / HIT * 9, color, t / HIT);
+      return;
+    }
+    const p = (t - HIT) / (1 - HIT);
+    blast(g, element, area, origin, p, seed, color);
+    if (thrown && p < .6) burst(g, element, to, p / .6, seed, color);
+    return;
+  }
   if (t < HIT) {
     // The caster gathers the magic while it flies, or while it forms on the spot.
     const p = t / HIT, angle = p * 4;
