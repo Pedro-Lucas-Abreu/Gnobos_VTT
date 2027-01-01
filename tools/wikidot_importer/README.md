@@ -41,7 +41,7 @@ O importador não importa feats nem magias. Conteúdo integral permanece no comp
 
 ## Validação atual
 
-O CI do GitHub Actions executa os testes Python e a verificação `--help` do CLI. A execução #95 passou em 2027-01-01, validando fixtures sintéticas e inicialização do CLI. O CI agora também executa `--live-smoke`, que consulta os índices e uma página de classe de cada edição para detectar mudanças de conectividade/layout. Esse smoke test não substitui a importação live completa de todas as classes e subclasses.
+O CI do GitHub Actions executa os testes Python, a verificação `--help` e o `--live-smoke` nas duas edições. O smoke test confirma conectividade/layout e valida uma página de classe por edição; não substitui a importação live completa. A política editorial do catálogo desconsidera material de Unearthed Arcana explicitamente datado antes de 2020. UA de 2020 em diante permanece quando não há versão oficial posterior; quando há publicação oficial, ela prevalece. Conteúdo UA sem data explícita não é descartado automaticamente e deve ser auditado.
 
 ## Testes
 
