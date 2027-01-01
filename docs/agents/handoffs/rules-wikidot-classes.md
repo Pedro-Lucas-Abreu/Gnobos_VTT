@@ -20,11 +20,13 @@
 - A execução anterior encontrou falha no `source_label`; corrigida em `c327d88` e o CI subsequente ficou verde.
 
 ## Pendências / riscos
+- Adicionado `--live-smoke`: consulta o índice e uma página de classe por edição; o CI passa a executar esse teste live.
 - Ainda falta executar a importação completa contra as duas wikis e comparar contagens/classes/subclasses com os índices.
 - Confirmar páginas com layouts não padronizados; parser pode precisar de seletores adicionais.
 - Revisar licença/termos e proveniência antes de qualquer redistribuição.
 - A integração com ficha/personagem depende do contrato RULES/CHAR/CORE e não faz parte desta primeira entrega.
 
 ## Próximo passo exato
-- Executar importação live 2014/2024 em ambiente com rede; comparar contagens, subclasses, progressões e falhas com os índices/páginas de origem.
+- Acompanhar o CI com `--live-smoke` e corrigir falhas de conectividade/layout.
+- Executar importação live completa 2014/2024 em ambiente com rede; comparar contagens, subclasses, progressões e falhas com os índices/páginas de origem.
 - Corrigir falsos positivos/negativos encontrados e registrar os resultados antes de retirar o draft.
