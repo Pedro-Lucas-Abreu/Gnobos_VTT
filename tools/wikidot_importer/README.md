@@ -36,6 +36,10 @@ O Wikidot não oferece um esquema único para todas as páginas. O parser é con
 
 O importador não importa feats nem magias. Conteúdo integral permanece no computador de quem executa o comando e não deve ser commitado ou redistribuído sem verificar os direitos, termos do site e atribuição aplicáveis. O repositório guarda apenas o código do importador e fixtures sintéticas.
 
+## Validação atual
+
+O CI do GitHub Actions executa os testes Python e a verificação `--help` do CLI. A execução #95 passou em 2027-01-01. Isso valida fixtures sintéticas e inicialização do CLI, mas não substitui uma importação live completa das duas wikis; essa etapa permanece pendente.
+
 ## Testes
 
 \`\`\`bash
