@@ -54,9 +54,12 @@ UA_MARKERS = re.compile(r"\bUA\d*\b|unearthed arcana|playtest", re.I)
 UA_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 UA_ISSUE = re.compile(r"(?:unearthed\s+arcana|\bUA)\s*#?\s*(\d+)\b", re.I)
 UA_CUTOFF_YEAR = 2020
-SUBCLASS_LEVEL_IN_TEXT = re.compile(
-    r"^(?:(?:starting|beginning)\s+)?(?:(?:when you [^.]{0,180}?\b(?:at|reach))|(?:also\s+at)|(?:by)|(?:at))\s+(\d{1,2})(?:st|nd|rd|th)?(?:-\s*|\s+)level\b|^(\d{1,2})(?:st|nd|rd|th)?-level\b",
-    re.I,
+SUBCLASS_LEVEL_PATTERNS = (
+    re.compile(r"\b(?:level\s*)?(\d{1,2})\s*\+\s+(?:[A-Za-z’'-]+\s+){0,8}feature\b", re.I),
+    re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)-level\b", re.I),
+    re.compile(r"\b(?:(?:starting|beginning)\s+)?when you [^.]{0,180}?\b(?:at|reach)\s+(\d{1,2})(?:st|nd|rd|th)?\s+level\b", re.I),
+    re.compile(r"\b(?:(?:starting|beginning)\s+)?(?:also\s+at|by|at)\s+(\d{1,2})(?:st|nd|rd|th)?\s+level\b", re.I),
+    re.compile(r"\b(?:starting|beginning)\s+at\s+(\d{1,2})(?:st|nd|rd|th)?\s+level\b", re.I),
 )
 BOILERPLATE_HEADINGS = {"dnd 5th edition", "d&d 5e (2024)", "5th edition 2024 content", "community wiki", "site navigation", "create a page"}
 HOME_MARKERS = re.compile(r"homebrew|unofficial", re.I)
@@ -370,9 +373,12 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
     for feature in features:
         description = clean(" ".join(feature.pop("text")))
         if kind == "subclass" and feature["level"] is None:
-            level_match = SUBCLASS_LEVEL_IN_TEXT.match(description)
-            if level_match:
-                feature["level"] = int(level_match.group(1) or level_match.group(2))
+            opening = description[:350]
+            for level_pattern in SUBCLASS_LEVEL_PATTERNS:
+                level_match = level_pattern.search(opening)
+                if level_match:
+                    feature["level"] = int(level_match.group(1))
+                    break
         feature["description"] = description
     # Empty headings (site chrome and table labels) are not class features.
     features = [feature for feature in features if feature["description"]]
