@@ -41,11 +41,11 @@ O importador não importa feats nem magias. Conteúdo integral permanece no comp
 
 ## Validação atual
 
-O CI do GitHub Actions executa os testes Python, a verificação `--help` e o `--live-smoke` nas duas edições. O smoke test confirma conectividade/layout e valida uma página de classe por edição; não substitui a importação live completa. A política editorial do catálogo desconsidera material de Unearthed Arcana explicitamente datado antes de 2020. UA de 2020 em diante permanece quando não há versão oficial posterior; quando há publicação oficial, ela prevalece. Conteúdo UA sem data explícita não é descartado automaticamente e deve ser auditado.
+O CI do GitHub Actions executa os testes Python, a verificação `--help` e o `--live-smoke` nas duas edições. O smoke test confirma conectividade/layout e valida uma página de classe por edição; não substitui a importação live completa. A política editorial do catálogo desconsidera material de Unearthed Arcana anterior a 2020. Como as fontes frequentemente identificam o material pelo número do artigo, o importador usa a cronologia oficial: UA #1–66 (2015–2019) é descartada; UA #67 em diante (2020+) permanece quando não há versão oficial posterior. Quando há publicação oficial, ela prevalece. Material sem ano/número identificável não é descartado automaticamente e deve ser auditado.
 
 ## Importação live completa e auditoria
 
-A importação integral é executada sob demanda pelo workflow **Wikidot full import audit** (Actions → Wikidot full import audit → Run workflow). O workflow baixa as duas edições com intervalo de 1,25 s, executa `audit_import.py` e publica por sete dias os JSONs e `audit-summary.json` como artefato. A auditoria resume contagens, categorias, progressões/características ausentes, duplicatas de subclasses, UA antiga retida para revisão e falhas de download. Ela aponta duplicatas; não escolhe silenciosamente uma versão sem evidência de qual é a mais recente.
+A importação integral é executada sob demanda pelo workflow **Wikidot full import audit** (Actions → Wikidot full import audit → Run workflow). O workflow baixa as duas edições com intervalo de 1,25 s, executa `audit_import.py` e publica por sete dias os JSONs e `audit-summary.json` como artefato. A auditoria resume contagens, categorias, progressões/características ausentes, duplicatas de subclasses, UA antiga retida para revisão e falhas de download. A progressão aceita tanto cabeçalhos `Features` (2014) quanto `Class Features` (2024). Ela aponta duplicatas; não escolhe silenciosamente uma versão sem evidência de qual é a mais recente.
 
 Para executar localmente após a importação:
 
