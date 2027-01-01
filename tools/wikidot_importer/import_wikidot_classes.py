@@ -51,6 +51,8 @@ LEVEL_FEATURE = re.compile(
     re.I,
 )
 UA_MARKERS = re.compile(r"\bUA\d*\b|unearthed arcana|playtest", re.I)
+UA_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+UA_CUTOFF_YEAR = 2020
 HOME_MARKERS = re.compile(r"homebrew|unofficial", re.I)
 
 
@@ -164,10 +166,18 @@ def absolute_links(events: Iterable[dict], page_url: str, host: str) -> list[Lin
     return list(found.values())
 
 
+def is_archived_ua(value: str) -> bool:
+    """Return true only when UA material is explicitly dated before 2020."""
+    if not UA_MARKERS.search(value):
+        return False
+    year_match = UA_YEAR.search(value)
+    return bool(year_match and int(year_match.group()) < UA_CUTOFF_YEAR)
+
+
 def classify(label: str, context: str = "") -> str:
     joined = f"{label} {context}"
     if UA_MARKERS.search(joined):
-        return "unearthed_arcana"
+        return "unearthed_arcana_archived" if is_archived_ua(joined) else "unearthed_arcana"
     if HOME_MARKERS.search(joined):
         return "homebrew"
     if re.search(r"setting|eberron|ravenloft|ravnica|dragonlance|wildemount|theros|spelljammer|planescape|innistrad|amonkhet", joined, re.I):
@@ -212,10 +222,13 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
             if any(x in path for x in ("spell:", "feat:", "item:", "weapon:", "armor:")):
                 continue
             if SUBCLASS_HEADING.search(section):
+                category = classify(event["label"], section)
+                if category == "unearthed_arcana_archived":
+                    continue
                 selected.append({
                     "name": event["label"],
                     "url": url,
-                    "category": classify(event["label"], section),
+                    "category": category,
                 })
     # If the class page has no explicit subclass heading, use links whose URL
     # is nested under the class slug; never silently guess from all page links.
@@ -224,10 +237,13 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
         for link in links:
             path = unquote(urlparse(link.url).path).strip("/").lower()
             if ":" in path and path.split(":")[0] == class_slug and path != class_slug + ":main":
+                category = classify(link.label)
+                if category == "unearthed_arcana_archived":
+                    continue
                 selected.append({
                     "name": link.label,
                     "url": link.url,
-                    "category": classify(link.label),
+                    "category": category,
                 })
     deduped: dict[str, dict] = {}
     for item in selected:
@@ -412,7 +428,9 @@ def import_edition(edition: str, output: Path, delay: float, refresh: bool) -> d
                     record = extract_page(sub_html, sub["url"], edition, "subclass")
                     record["name"] = sub["name"]
                     record["class_name"] = class_link.label
-                    record["category"] = sub["category"]
+                    record["category"] = classify(sub["name"], record.get("source_label") or sub["category"])
+                    if record["category"] == "unearthed_arcana_archived":
+                        continue
                     subclasses.append(record)
                 except RuntimeError as exc:
                     failures.append({"url": sub["url"], "error": str(exc)})
