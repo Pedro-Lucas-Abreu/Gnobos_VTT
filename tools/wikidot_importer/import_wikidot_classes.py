@@ -299,7 +299,12 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
             current["text"].append(event["text"])
     for feature in features:
         feature["description"] = clean(" ".join(feature.pop("text")))
-    source_match = re.search(r"Source:\s*([^\n|]+)", " ".join(lines), re.I)
+    # Match the source within its own text node. Joining every paragraph first
+    # lets the source label absorb all later feature descriptions on the page.
+    source_match = next(
+        (match for line in lines if (match := re.search(r"Source:\s*([^|]+?)\s*$", line, re.I))),
+        None,
+    )
     return {
         "id": stable_id(edition, kind, url),
         "kind": kind,
