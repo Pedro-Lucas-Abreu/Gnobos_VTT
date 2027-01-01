@@ -18,6 +18,19 @@ class ImporterTests(unittest.TestCase):
         links = discover_classes(parse_html(html), "https://dnd2024.wikidot.com/class:all", "dnd2024.wikidot.com")
         self.assertEqual([x.label for x in links], ["Barbarian", "Bard"])
 
+    def test_does_not_treat_archived_mystic_or_psion_as_classes(self):
+        html = """
+        <a href="/barbarian">Barbarian</a>
+        <a href="/mystic">Mystic</a>
+        <a href="/psion">Psion</a>
+        """
+        links = discover_classes(
+            parse_html(html),
+            "https://dnd5e.wikidot.com/",
+            "dnd5e.wikidot.com",
+        )
+        self.assertEqual([x.label for x in links], ["Barbarian"])
+
     def test_does_not_mistake_subclass_routes_for_classes(self):
         html = """
         <a href="/barbarian:main">Barbarian</a>
