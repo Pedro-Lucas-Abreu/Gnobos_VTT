@@ -140,6 +140,20 @@ class ImporterTests(unittest.TestCase):
              ("Consult the Spirits", 10), ("Ancestor's Vengeance", 14)],
         )
 
+    def test_subclass_level_inference_handles_level_plus_and_later_cue(self):
+        html = """
+        <h1>Mage of Lorehold</h1>
+        <h2>Lorehold Spells</h2>
+        <p>Level 1+ Mage of Lorehold Feature. You learn additional spells.</p>
+        <h2>Spirit Seeker</h2>
+        <p>Yours is a path that seeks attunement with nature. At 3rd level, you gain this feature.</p>
+        """
+        record = extract_page(html, "https://dnd5e.wikidot.com/barbarian:spirit-seeker", "2014", "subclass")
+        self.assertEqual(
+            [(feature["name"], feature["level"]) for feature in record["features"]],
+            [("Lorehold Spells", 1), ("Spirit Seeker", 3)],
+        )
+
     def test_2024_subclass_skips_site_chrome_and_empty_headings(self):
         html = """
         <h1>D&amp;D 5e (2024)</h1>
