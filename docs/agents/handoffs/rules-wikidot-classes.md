@@ -19,8 +19,14 @@
 - CI GitHub Actions #95 (`c327d88434eeea029ed4cc824414305f15c6173f`): concluído com sucesso. Passaram `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:e2e`, os testes Python (`unittest discover`) e `--help` do CLI.
 - A execução anterior encontrou falha no `source_label`; corrigida em `c327d88` e o CI subsequente ficou verde.
 
+## Política de curadoria
+- Desconsiderar Unearthed Arcana explicitamente datada antes de 2020.
+- Manter UA de 2020 em diante quando não houver versão oficial posterior; versão oficial prevalece sobre UA.
+- UA sem ano explícito não é descartada automaticamente; precisa de auditoria manual para evitar falsos positivos.
+- Mystic e Psion não são classes canônicas.
+
 ## Pendências / riscos
-- Adicionado `--live-smoke`: consulta o índice e uma página de classe por edição; o CI passa a executar esse teste live.
+- Adicionado `--live-smoke`: consulta o índice e uma página de classe por edição; o CI executa esse teste live.
 - Ainda falta executar a importação completa contra as duas wikis e comparar contagens/classes/subclasses com os índices.
 - Confirmar páginas com layouts não padronizados; parser pode precisar de seletores adicionais.
 - Revisar licença/termos e proveniência antes de qualquer redistribuição.
