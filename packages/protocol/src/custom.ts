@@ -6,7 +6,7 @@ export const FEAT_CATEGORIES = ["origin","general","fighting-style","epic-boon"]
 export type FeatCategory = typeof FEAT_CATEGORIES[number];
 export type TableFeat = {
   id: string; name: string; requires: string; text: string;
-  category?: FeatCategory; level?: number; edition?: number; source?: string; sourceUrl?: string; lineage?: string;
+  category?: FeatCategory; referenceOnly?: boolean; level?: number; edition?: number; source?: string; sourceUrl?: string; lineage?: string;
 };
 /** A manual subclass option, not executable rules. The lineage identifies its editions. */
 export type TableSubclass = {
@@ -14,7 +14,7 @@ export type TableSubclass = {
   sourceUrl?: string; lineage?: string; requires?: string; summary?: string;
 };
 /** Spells are validated by the rules package on both ends. Older snapshots lack subclasses. */
-export type CustomView = { spells: unknown[]; feats: TableFeat[]; subclasses?: TableSubclass[] };
+export type CustomView = { spells: unknown[]; feats: TableFeat[]; subclasses?: TableSubclass[]; catalogVersion?:number };
 export type CustomOp =
   | { op: "spells:save"; spells: unknown[] }
   | { op: "feat:save"; feat: unknown }

@@ -216,6 +216,11 @@ export const FEATURES: Readonly<Record<string, Text>> = {
 };
 
 export const FEATS: Readonly<Record<string, Text>> = {
+  "tough": ["Durão", "PV máximos: +2 por nível total."],
+  "resilient": ["Resiliente", "Um atributo escolhido recebe +1 e proficiência em seu teste de resistência."],
+  "skill-expert": ["Especialista em Perícias", "Escolha um atributo (+1), uma nova proficiência e uma especialização."],
+  "speedy": ["Veloz", "Fornece +10 pés (3 m) de deslocamento e +1 em Destreza ou Constituição; benefícios de fuga situacionais."],
+  "boon-of-skill": ["Dádiva da Perícia", "Um atributo recebe +1 (limite 30), todas as perícias recebem proficiência e uma pode receber especialização."],
   "alert": ["Alerta", "Some a proficiência na iniciativa e troque de lugar na ordem com um aliado."],
   "magic-initiate": ["Iniciado em Magia", "Dois truques e uma magia de nível 1 de clérigo, druida ou mago."],
   "savage-attacker": ["Atacante Selvagem", "Uma vez por turno, role o dano da arma duas vezes e fique com o melhor."],

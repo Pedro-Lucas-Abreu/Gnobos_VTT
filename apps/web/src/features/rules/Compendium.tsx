@@ -8,11 +8,12 @@ import {buildSupplementalCatalog,parseSupplementalImport,manualFeatId,manualSubc
 import {FEATS,SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
 import {featAutomation} from "../../../../../packages/rules/src/progression/feat-mechanics.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
-import {subclassesFor} from "../../../../../packages/rules/src/progression/catalog.ts";
+import {REVIEWED_FEATS,subclassesFor} from "../../../../../packages/rules/src/progression/catalog.ts";
 import "./rules.css";
 
 const FEAT_TYPES={origin:"Origem",general:"Geral","fighting-style":"Estilo de luta","epic-boon":"Dádiva épica"} as const;
 const MIN_LEVEL:Record<FeatCategory,number>={origin:1,general:4,"fighting-style":1,"epic-boon":19};
+const reviewed=REVIEWED_FEATS.map(f=>({...f,requires:f.id==="speedy"?"Nível 4+, Destreza ou Constituição 13+":f.level>1?`Nível ${f.level}+`:"",description:""} satisfies Feat));
 const names=(item:CharacterClass|Feat)=>"levels" in item?CLASS_NAMES[item.id as ClassId]??item.name:FEATS[item.id]?.[0]??item.name;
 const Text=({value}:{value:string})=><p className="rules-description">{value.split("**").map((part,i)=>i%2?<strong key={i}>{part}</strong>:part)}</p>;
 const Traits=({items}:{items:Trait[]})=><>{items.map((t,i)=><details key={t.name+i}><summary>Nível {t.level} · {t.name}</summary><Text value={t.description}/></details>)}</>;
@@ -36,8 +37,7 @@ function FeatDetail({item}:{item:Feat}){
     <p className="rules-meta">{FEAT_TYPES[item.type]}{item.repeatable?" · Repetível":""}</p><h2>{names(item)} <small>({item.name})</small></h2>
     {FEATS[item.id]?.[1]&&<p>{FEATS[item.id]![1]}</p>}
     <p><strong>{automation.label}:</strong> {automation.detail}</p>
-    <details><summary>Regra integral do SRD (inglês)</summary>{item.requires&&<p>Pré-requisito: {item.requires}</p>}<Text value={item.description}/></details>
-    <small className="rules-attribution">{SRD_52_ATTRIBUTION}</small>
+    {REVIEWED_FEATS.some(f=>f.id===item.id)?<>{item.requires&&<p>Pré-requisito: {item.requires}</p>}<p><a href="https://dnd2024.wikidot.com/feat:all" target="_blank" rel="noreferrer noopener">Referência de regras de 2024</a></p></>:<><details><summary>Regra integral do SRD (inglês)</summary>{item.requires&&<p>Pré-requisito: {item.requires}</p>}<Text value={item.description}/></details><small className="rules-attribution">{SRD_52_ATTRIBUTION}</small></>}
   </article>;
 }
 
@@ -45,19 +45,20 @@ type CatalogImport=ReturnType<typeof parseSupplementalImport>;
 export type TableFeats={feats:readonly TableFeat[];subclasses?:readonly TableSubclass[];gm:boolean;error:string;save:(feat:TableFeat)=>void;remove:(id:string)=>void;saveSubclass:(sub:TableSubclass)=>void;removeSubclass:(id:string)=>void;importCatalog:(pack:CatalogImport)=>void};
 function FeatForm({initial,onSave,onCancel}:{initial?:TableFeat;onSave:(feat:TableFeat)=>void;onCancel:()=>void}){
   const [name,setName]=useState(initial?.name??""),[requires,setRequires]=useState(initial?.requires??""),[text,setText]=useState(initial?.text??"");
-  const [category,setCategory]=useState<FeatCategory>(initial?.category??"general"),[level,setLevel]=useState(initial?.level??MIN_LEVEL[category]),[edition,setEdition]=useState(initial?.edition??2024),[source,setSource]=useState(initial?.source??"Criação da mesa"),[lineage,setLineage]=useState(initial?.lineage??""),[sourceUrl,setSourceUrl]=useState(initial?.sourceUrl??"");
-  return <form className="rules-form" onSubmit={e=>{e.preventDefault();if(name.trim()&&text.trim())onSave({id:initial?.id??crypto.randomUUID(),name,requires,text,category,level,edition,source,...(lineage?{lineage}:{}),...(sourceUrl?{sourceUrl}:{})});}}>
+  const [category,setCategory]=useState<FeatCategory>(initial?.category??"general"),[level,setLevel]=useState(initial?.level??MIN_LEVEL[category]),[edition,setEdition]=useState(initial?.edition??2024),[source,setSource]=useState(initial?.source??"Criação da mesa"),[lineage,setLineage]=useState(initial?.lineage??""),[sourceUrl,setSourceUrl]=useState(initial?.sourceUrl??""),[referenceOnly,setReferenceOnly]=useState(!!initial?.referenceOnly);
+  return <form className="rules-form" onSubmit={e=>{e.preventDefault();if(name.trim()&&text.trim())onSave({id:initial?.id??crypto.randomUUID(),name,requires,text,category,level,edition,source,...(referenceOnly?{referenceOnly:true}:{}),...(lineage?{lineage}:{}),...(sourceUrl?{sourceUrl}:{})});}}>
     <div className="rules-editor-title"><h2>{initial?"Editar talento":"Novo talento"}</h2><button type="button" className="rules-text-button" onClick={onCancel}>Cancelar</button></div>
     <label>Nome<input required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></label>
     <label>Categoria<select value={category} onChange={e=>{const c=e.target.value as FeatCategory;setCategory(c);setLevel(MIN_LEVEL[c]);}}>{FEAT_CATEGORIES.map(c=><option key={c} value={c}>{FEAT_TYPES[c]}</option>)}</select></label>
     <label>Nível mínimo<input required type="number" min={MIN_LEVEL[category]} max={20} value={level} onChange={e=>setLevel(Number(e.target.value))}/></label>
+    <label className="rules-check"><input type="checkbox" checked={referenceOnly} onChange={e=>setReferenceOnly(e.target.checked)}/> Somente referência no compêndio (não oferecer no level up)</label>
     <label>Pré-requisito<input maxLength={200} value={requires} onChange={e=>setRequires(e.target.value)}/></label>
     <label>Descrição<textarea required rows={5} maxLength={6000} value={text} onChange={e=>setText(e.target.value)}/></label>
     <label>Edição<input required type="number" min={2014} max={2100} value={edition} onChange={e=>setEdition(Number(e.target.value))}/></label>
     <label>Fonte<input maxLength={240} value={source} onChange={e=>setSource(e.target.value)}/></label>
     <label>Link HTTPS da fonte (opcional)<input type="url" maxLength={300} value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)}/></label>
     <label>Identidade da versão (opcional)<input pattern="[a-zA-Z0-9-]+" maxLength={60} value={lineage} onChange={e=>setLineage(e.target.value)}/></label>
-    <p className="muted">O talento aparecerá no level up quando elegível. Seus efeitos e requisitos adicionais são conferidos pelo mestre.</p>
+    <p className="muted">Se habilitado, o talento aparecerá no level up quando elegível. Seus efeitos e requisitos adicionais são conferidos pelo mestre.</p>
     <div className="rules-form-actions"><button type="submit" className="rules-primary">Salvar talento</button></div>
   </form>;
 }
@@ -96,8 +97,8 @@ export function Compendium({table}:{table?:TableFeats}){
   const load=()=>{setFailed(false);void loadOptions2024().then(setData,()=>setFailed(true));};
   useEffect(load,[]);
   const wanted=normalizeSearch(query),matches=(...v:string[])=>normalizeSearch(v.join(" ")).includes(wanted);
-  const list:(CharacterClass|Feat)[]=tab==="subclasses"?[]:(data?.[tab]??[]).filter(x=>matches(x.name,names(x)));
-  const mine=tab==="feats"?catalog.feats.filter(x=>matches(x.name,x.source)):tab==="subclasses"?catalog.subclasses.filter(x=>matches(x.name,x.source,CLASS_NAMES[x.classId])):[];
+  const list:(CharacterClass|Feat)[]=tab==="subclasses"?[]:(tab==="feats"?[...data?.feats??[],...reviewed]:data?.classes??[]).filter(x=>matches(x.name,names(x)));
+  const mine=tab==="feats"?catalog.feats.filter(x=>matches(x.name,x.source)).sort((a,b)=>Number(a.recordId.startsWith("ref-"))-Number(b.recordId.startsWith("ref-"))):tab==="subclasses"?catalog.subclasses.filter(x=>matches(x.name,x.source,CLASS_NAMES[x.classId])):[];
   const coreSubs=tab==="subclasses"?CLASS_IDS.flatMap(classId=>subclassesFor(classId).map(sub=>({classId,sub,name:SUBCLASSES[sub.id]?.[0]??sub.id}))).filter(x=>matches(x.name,CLASS_NAMES[x.classId],x.sub.id)):[];
   const own=mine.find(x=>x.id===selected)??(list.some(x=>x.id===selected)||coreSubs.some(x=>x.sub.id===selected)?undefined:mine[0]);
   const current=own?undefined:list.find(x=>x.id===selected)??list[0],currentSub=own?undefined:coreSubs.find(x=>x.sub.id===selected)??coreSubs[0];
@@ -111,7 +112,7 @@ export function Compendium({table}:{table?:TableFeats}){
     {!data&&<div className="rules-status" role="status">{failed?<>Não foi possível carregar. <button className="rules-text-button" onClick={load}>Tentar de novo</button></>:"Carregando…"}</div>}
     <div className="rules-layout">
       <aside className="rules-side"><label>Buscar<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-        <div className="rules-list">{mine.map(x=><button className="rules-list-item" key={x.id} aria-pressed={own?.id===x.id} onClick={()=>select(x.id)}><span><strong>{x.name}</strong><small>Da mesa · {x.edition} · Manual</small></span></button>)}{list.map(x=><button className="rules-list-item" key={x.id} aria-pressed={current?.id===x.id} onClick={()=>select(x.id)}><span><strong>{names(x)}</strong><small>{x.name}</small></span></button>)}{coreSubs.map(x=><button className="rules-list-item" key={x.sub.id} aria-pressed={currentSub?.sub.id===x.sub.id} onClick={()=>select(x.sub.id)}><span><strong>{x.name}</strong><small>{CLASS_NAMES[x.classId]} · SRD</small></span></button>)}</div>
+        <div className="rules-list">{mine.map(x=><button className="rules-list-item" key={x.id} aria-pressed={own?.id===x.id} onClick={()=>select(x.id)}><span><strong>{x.name}</strong><small>Da mesa · {x.edition} · {"referenceOnly" in x&&x.referenceOnly?"Referência":"Manual"}</small></span></button>)}{list.map(x=><button className="rules-list-item" key={x.id} aria-pressed={current?.id===x.id} onClick={()=>select(x.id)}><span><strong>{names(x)}</strong><small>{x.name}</small></span></button>)}{coreSubs.map(x=><button className="rules-list-item" key={x.sub.id} aria-pressed={currentSub?.sub.id===x.sub.id} onClick={()=>select(x.sub.id)}><span><strong>{x.name}</strong><small>{CLASS_NAMES[x.classId]} · SRD</small></span></button>)}</div>
         {data&&list.length===0&&mine.length===0&&coreSubs.length===0&&<p className="rules-empty">Nada encontrado.</p>}
       </aside>
       <main className="rules-main">{importing&&table?<ImportCatalog onCancel={()=>setImporting(false)} onImport={pack=>{table.importCatalog(pack);setImporting(false);switchTab(pack.subclasses.length?"subclasses":"feats");}}/>
@@ -119,7 +120,7 @@ export function Compendium({table}:{table?:TableFeats}){
         :subEditing!==undefined&&table?<SubclassForm key={subEditing?.id??"new"} initial={subEditing??undefined} onCancel={()=>setSubEditing(undefined)} onSave={sub=>{table.saveSubclass(sub);setSelected(manualSubclassId(sub));setSubEditing(undefined);}}/>
         :own?<article className="rules-detail"><p className="rules-meta">Opção da mesa · {own.edition} · Aplicação manual</p><h2>{own.name}</h2><p>{own.source}</p>{own.sourceUrl&&<p><a href={own.sourceUrl} target="_blank" rel="noreferrer noopener">Referência da fonte</a></p>}
           {own.requires&&<p>Pré-requisito: {own.requires}</p>}{rawFeat&&<p className="rules-description">{rawFeat.text}</p>}{rawSub?.summary&&<p className="rules-description">{rawSub.summary}</p>}
-          <p className="muted">Disponível no level up. Os efeitos não são aplicados automaticamente.</p>
+          <p className="muted">{"referenceOnly" in own&&own.referenceOnly?"Somente referência: o mestre pode habilitar a seleção após conferir os requisitos especiais.":"Disponível no level up. Os efeitos não são aplicados automaticamente."}</p>
           {table?.gm&&<p>{rawFeat&&<><button onClick={()=>setEditing(rawFeat)}>Editar</button> <button onClick={()=>{if(confirm(`Apagar "${own.name}" da mesa?`))table.remove(rawFeat.id);}}>Apagar da mesa</button></>}{rawSub&&<><button onClick={()=>setSubEditing(rawSub)}>Editar</button> <button onClick={()=>{if(confirm(`Apagar "${own.name}" da mesa?`))table.removeSubclass(rawSub.id);}}>Apagar da mesa</button></>}</p>}</article>
         :current&&("levels" in current?<ClassDetail key={current.id} item={current}/>:<FeatDetail key={current.id} item={current}/>)||currentSub&&<article className="rules-detail"><p>{CLASS_NAMES[currentSub.classId]} · SRD 5.2.1</p><h2>{currentSub.name}</h2><p>{SUBCLASSES[currentSub.sub.id]?.[1]}</p>{Array.from({length:20},(_,i)=>i+1).flatMap(n=>gainsAt(currentSub.classId,n,currentSub.sub.id).filter(g=>!gainsAt(currentSub.classId,n,"none").some(b=>b.id===g.id)).map(g=><p key={g.id}><strong>Nível {n} · {g.name}</strong> · {g.summary}</p>))}</article>}</main>
     </div>

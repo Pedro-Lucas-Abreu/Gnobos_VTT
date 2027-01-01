@@ -8,6 +8,11 @@ const LABEL: Record<Status, string> = { automatic: "Automático", partial: "Parc
 const automation = (status: Status, detail: string): FeatAutomation => ({ status, label: LABEL[status], detail });
 
 export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
+  "tough": automation("automatic","A ficha e o combate recalculam os PV máximos por nível total."),
+  "resilient": automation("automatic","Aplica o ponto e a proficiência de resistência escolhidos; a rolagem usa o novo modificador."),
+  "skill-expert": automation("automatic","A escolha de atributo, proficiência e especialização altera todas as rolagens aplicáveis."),
+  "speedy": automation("partial","A ficha e o combate recalculam o deslocamento. Terreno difícil durante Disparada e ataques de oportunidade são conferidos pela mesa."),
+  "boon-of-skill": automation("automatic","Aplica o atributo e as proficiências de perícias, preservando especializações existentes."),
   "alert": automation("partial", "A proficiência entra na iniciativa; a troca de posição com um aliado fica a critério da mesa."),
   "magic-initiate": automation("partial", "Escolhas de lista, atributo e magias ficam na ficha. A troca ao subir de nível e o uso gratuito por descanso longo são controlados para origens registradas; fichas antigas precisam de conferência. Efeitos narrativos das magias são manuais."),
   "savage-attacker": automation("partial", "O primeiro acerto com arma de cada turno pode aproveitar a melhor de duas rolagens no combate; usos fora desse fluxo precisam de controle da mesa."),

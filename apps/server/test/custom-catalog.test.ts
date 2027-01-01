@@ -5,7 +5,7 @@ import { buildSupplementalCatalog } from "../../../packages/rules/src/progressio
 const item={id:"prism",name:"Prisma",requires:"",text:"Talento da mesa.",edition:2024};
 const sub={id:"mist",classId:"druid",name:"Névoa",edition:2024,source:"Mesa",lineage:"mist"};
 test("catalog import is atomic, newest-only on repeat imports and survives backups",()=>{
-  const content=new CustomContent({spells:[],feats:[],subclasses:[]});
+  const content=new CustomContent({spells:[],feats:[],subclasses:[],catalogVersion:1});
   content.apply({op:"catalog:save",feats:[item],subclasses:[sub]});
   content.apply({op:"catalog:save",feats:[{...item,edition:2014,name:"Antigo"}],subclasses:[{...sub,edition:2014,name:"Antiga"}]});
   assert.equal(content.view().feats[0]!.name,"Prisma");
@@ -19,5 +19,22 @@ test("catalog import is atomic, newest-only on repeat imports and survives backu
   assert.equal(buildSupplementalCatalog(recovered.view()).subclasses[0]!.name,"Névoa futura");
   assert.equal(new CustomContent({spells:[],feats:[]}).view().subclasses?.length,144);
   assert.equal(new CustomContent().view().subclasses?.length,144);
-  assert.deepEqual(new CustomContent({spells:[],feats:[],subclasses:[]}).view().subclasses,[]);
+  assert.deepEqual(new CustomContent({spells:[],feats:[],subclasses:[],catalogVersion:1}).view().subclasses,[]);
+});
+
+test("new and migrated tables include unique reference feats; deletion stays deleted after backup",()=>{
+  const content=new CustomContent();
+  const view=content.view(), projection=buildSupplementalCatalog(view);
+  assert.equal(projection.feats.length,255);
+  assert.equal(projection.feats.filter(f=>f.referenceOnly).length,81);
+  assert.equal(new Set(projection.feats.map(f=>f.id)).size,255);
+  assert.ok(!projection.feats.some(f=>f.name==="Tough"||f.name.includes("Durão")));
+  const chosen=projection.feats.find(f=>f.referenceOnly)!;
+  assert.ok(chosen);
+  content.apply({op:"feat:remove",id:chosen.recordId});
+  const restored=new CustomContent(JSON.parse(JSON.stringify(content.view())));
+  assert.equal(restored.view().feats.length,254);
+  assert.ok(!restored.view().feats.some(f=>f.id===chosen.recordId));
+  const legacy=new CustomContent({spells:[],feats:[item]});
+  assert.equal(legacy.view().feats.length,256);
 });

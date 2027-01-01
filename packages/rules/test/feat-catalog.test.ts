@@ -30,7 +30,7 @@ test("multiple subclass rows share only explicit lineage ids and newest edition 
 
 test("every bundled talent has an explicit automation status and appears at level-up", () => {
   const run = new Run(character(), {});
-  assert.equal(CATALOG.feats.length, 17);
+  assert.equal(CATALOG.feats.length, 22);
   const options = featOptionsForLevel(run);
   assert.equal(options.length, CATALOG.feats.length);
   for (const feat of CATALOG.feats) {
@@ -111,4 +111,21 @@ test("Magic Initiate records source-specific spells and supports a same-level re
   const preserve = new Run(shared, { "magic-initiate-swap-out": ["magic-initiate-spell:wizard:shield"], "magic-initiate-swap-in": ["magic-missile"] });
   magicInitiateSwap(preserve);
   assert.deepEqual(preserve.sheet.hero!.lists.extraSpells, ["shield", "magic-missile"]);
+});
+
+test("reviewed feats apply HP, abilities, proficiencies and speed without manual math",async()=>{
+  const {maxHp,speedFeet}=await import("../src/progression/derive.ts");
+  const sheet:Sheet={...character(),abilities:{...emptySheet().abilities,dex:14,con:14},saves:["str","con"],skills:{...emptySheet().skills,perception:2}};
+  const tough=new Run(sheet,{});takeFeat(tough,"tough","feat");
+  assert.equal(maxHp(tough.sheet)-maxHp(sheet),8);
+  const resilient=new Run(sheet,{"feat-abilities":["wis"]});takeFeat(resilient,"resilient","feat");
+  assert.equal(resilient.sheet.abilities.wis,sheet.abilities.wis+1);
+  assert.ok(resilient.sheet.saves.includes("wis"));
+  const wrong=new Run(sheet,{"feat-abilities":["con"]});takeFeat(wrong,"resilient","feat");assert.ok(wrong.refused.length);
+  const expert=new Run(sheet,{"feat-abilities":["int"],"feat-skill":["arcana"],"feat-expertise":["arcana"]});takeFeat(expert,"skill-expert","feat");
+  assert.equal(expert.sheet.skills.arcana,2);assert.equal(expert.sheet.skills.perception,2);assert.equal(expert.sheet.abilities.int,sheet.abilities.int+1);
+  const speedy=new Run(sheet,{"feat-abilities":["dex"]});takeFeat(speedy,"speedy","feat");
+  assert.equal(speedy.sheet.abilities.dex,15);assert.equal(speedFeet(speedy.sheet)-speedFeet(sheet),10);
+  const epic=new Run({...sheet,level:19},{"feat-abilities":["dex"],"feat-expertise":["arcana"]});takeFeat(epic,"boon-of-skill","feat");
+  assert.equal(epic.sheet.skills.arcana,2);assert.equal(epic.sheet.skills.perception,2);assert.equal(epic.sheet.skills.animalHandling,1);
 });

@@ -1,4 +1,4 @@
-import { ABILITY_IDS, ABILITY_NAMES, type AbilityId, type ClassId } from "../../../protocol/src/index.ts";
+import { ABILITY_IDS, ABILITY_NAMES, SKILL_IDS, type AbilityId, type ClassId } from "../../../protocol/src/index.ts";
 import { CATALOG, FEAT_REFS, SPELLS, type FeatRef } from "./catalog.ts";
 import type { Option, Run } from "./choices.ts";
 import { FEATS } from "./features-pt.ts";
@@ -14,6 +14,7 @@ const TYPE_NAMES: Record<FeatRef["type"], string> = { origin: "Origem", general:
 type FeatRequirement = Readonly<{ abilities?: readonly AbilityId[]; score?: number; message?: string }>;
 const REQUIREMENTS: Readonly<Record<string, FeatRequirement>> = {
   grappler: { abilities: ["str", "dex"], score: 13, message: "Exige Força ou Destreza 13" },
+  speedy: {abilities:["dex","con"],score:13,message:"Exige Destreza ou Constituição 13"},
 };
 const hasFeature = (run: Run, suffix: string) => {
   const classId = run.sheet.classId as ClassId | "";
@@ -42,7 +43,7 @@ export function featOption(run: Run, feat: FeatRef | ManualFeat): Option {
   return { id: feat.id, name, summary: `${summary} ${auto.label}: ${auto.detail}`.trim(), group: TYPE_NAMES[feat.type], ...(locked ? { locked } : {}) };
 }
 export const featOptions = (run: Run, type?: FeatRef["type"]): Option[] =>
-  [...CATALOG.feats, ...run.supplemental.feats].filter(f => !type || f.type === type).map(f => featOption(run, f));
+  [...CATALOG.feats, ...run.supplemental.feats.filter(f=>!f.referenceOnly)].filter(f => !type || f.type === type).map(f => featOption(run, f));
 /** Previously chosen styles remain readable and may be changed if their manual record was removed. */
 export function existingFeatOption(run: Run, id: string): Option {
   const found = FEAT_REFS.get(id) ?? run.supplemental.feats.find(f => f.id === id);
@@ -57,7 +58,7 @@ export const featOptionsForLevel = (run: Run, epic = false): Option[] =>
 export function takeFeat(run: Run, id: string, prefix: string, only?: string) {
   // A table option is an explicit manual record, never a grant of stock mechanics.
   if (isManualFeat(id)) {
-    if (run.supplemental.feats.some(f => f.id === id)) run.add("feats", [id]);
+    if (run.supplemental.feats.some(f => f.id === id&&!f.referenceOnly)) run.add("feats", [id]);
     return;
   }
   const feat = FEAT_REFS.get(id);
@@ -72,9 +73,23 @@ export function takeFeat(run: Run, id: string, prefix: string, only?: string) {
   };
   if (id === "ability-score-improvement") raise(ABILITY_IDS, 20, 2);
   if (id === "grappler") raise(["str", "dex"], 20, 1);
+  if(id==="speedy")raise(["dex","con"],20,1);
+  if(id==="resilient"){
+    const [ability]=run.ask({id:`${prefix}-abilities`,title:"Resiliente: resistência",max:1,options:ABILITY_IDS.map(a=>({id:a,name:ABILITY_NAMES[a],summary:`Hoje ${run.sheet.abilities[a]}`,...(run.sheet.saves.includes(a)?{locked:"Já é proficiente nesta resistência"}:{})}))});
+    if(ability){run.raise(ability as AbilityId,1,20);run.save([ability as AbilityId]);}
+  }
+  if(id==="skill-expert"){
+    raise(ABILITY_IDS,20,1);
+    run.train(run.ask({id:`${prefix}-skill`,title:"Especialista: proficiência",max:1,options:run.skillOptions()}),1);
+    run.train(run.ask({id:`${prefix}-expertise`,title:"Especialista: especialização",max:1,options:run.expertiseOptions()}),2);
+  }
   if (feat.type === "epic-boon") {
     const [ability] = raise(ABILITY_IDS, 30, 1);
     if (id === "boon-of-irresistible-offense" && ability) run.add("options", [BOON_ABILITY_PREFIX + ability]);
+  }
+  if(id==="boon-of-skill"){
+    run.train(SKILL_IDS.filter(skill=>!run.sheet.skills[skill]),1);
+    run.train(run.ask({id:`${prefix}-expertise`,title:"Dádiva da Perícia: especialização",max:1,options:run.expertiseOptions()}),2);
   }
   if (id === "skilled") {
     const picked = run.ask({ id: `${prefix}-proficiencies`, title: `${name}: proficiências`, hint: "Perícias ou ferramentas.", max: 3, options: [

@@ -21,3 +21,9 @@ Limites: os 166 candidatos de subclasses da investigação #53/#54 são metadado
 - Origens adicionais de conjuração sem espaço: linhagens de elfo/tiefling/gnomo, Arcano Místico, Maestria em Magias e Magia Assinatura, cada uma com os próprios limites e recuperação. Rituais fora de combate registram o tempo adicional sem gastar espaço; magos podem usar rituais do grimório não preparados.
 - Lembrete de talentos e estilos na ficha: efeitos verificados separados dos manuais.
 - Validação: 216 testes unitários/servidor aprovados; sete cenários E2E aprovados (seis na bateria e um na reexecução após correção do seletor); nova bateria com catálogo padrão em andamento.
+
+## Quarta etapa — talentos
+- Catálogo padrão: 277 talentos/ASI no compêndio, sendo 17 do SRD, cinco procedimentos adicionais revisados e 255 referências suplementares deduplicadas. 81 referências de seleção especial/exótica são exclusivamente consultivas por padrão; o mestre pode verificar os requisitos e habilitá-las. 174 referências manuais ficam disponíveis no avanço conforme categoria e mínimo; pré-requisitos específicos não verificados são explicitamente manuais.
+- Durão, Resiliente, Especialista em Perícias, Veloz e Dádiva da Perícia passaram a aplicar automaticamente PV, atributos, proficiências, especialização ou velocidade conforme o caso; Veloz mantém os efeitos situacionais de movimento como manuais.
+- Metadados de nomes, categorias e edição de regras (famílias 2014/2024, não necessariamente ano de publicação específico) consultados nos índices https://dnd2024.wikidot.com/feat:all e https://dnd5e.wikidot.com/; não foram copiadas descrições comerciais. Nomes oficiais em inglês permanecem pesquisáveis, alguns nomes exóticos ainda não traduzidos.
+- Validação: 219 testes de domínio e servidor aprovados; typecheck aprovado. Testes de navegador do catálogo ampliado pendentes.

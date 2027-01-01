@@ -1,5 +1,6 @@
 import { MAX_CUSTOM_FEATS, MAX_CUSTOM_SIZE, MAX_CUSTOM_SPELLS, MAX_CUSTOM_SUBCLASSES, type CustomView, type TableFeat, type TableSubclass } from "@gnobos/protocol";
 import { validateTableFeat as feat, validateTableSubclass as subclass } from "../../../packages/rules/src/progression/supplemental.ts";
+import {DEFAULT_FEATS} from "../../../packages/rules/src/data/supplemental-feats.ts";
 import { DEFAULT_SUBCLASSES } from "../../../packages/rules/src/data/supplemental-subclasses.ts";
 import { validateSpell, type Spell } from "../../../packages/rules/src/spells.ts";
 
@@ -26,8 +27,8 @@ export class CustomContent {
   private subclasses: TableSubclass[] = [];
   /** Throws when the saved content is not acceptable, so a bad backup is refused. */
   constructor(saved?: CustomView) {
-    if (!saved) { this.set([],[],DEFAULT_SUBCLASSES.map(subclass)); return; }
-    this.set(saved.spells.map(homebrew), saved.feats.map(feat), (saved.subclasses??DEFAULT_SUBCLASSES).map(subclass));
+    if (!saved) { this.set([],DEFAULT_FEATS.map(feat),DEFAULT_SUBCLASSES.map(subclass)); return; }
+    this.set(saved.spells.map(homebrew), (saved.catalogVersion===1?saved.feats:mergeNewest(DEFAULT_FEATS.slice(),saved.feats)).map(feat), (saved.subclasses??DEFAULT_SUBCLASSES).map(subclass));
   }
   private set(spells: Spell[], feats: TableFeat[], subclasses: TableSubclass[]) {
     if (spells.length > MAX_CUSTOM_SPELLS) throw new Error(`A mesa aceita até ${MAX_CUSTOM_SPELLS} magias próprias.`);
@@ -36,7 +37,7 @@ export class CustomContent {
     if (JSON.stringify([spells, feats, subclasses]).length > MAX_CUSTOM_SIZE) throw new Error("O conteúdo da mesa ficou grande demais. Encurte as descrições.");
     this.spells = spells; this.feats = feats; this.subclasses = subclasses;
   }
-  view(): CustomView { return { spells: this.spells, feats: this.feats, subclasses:this.subclasses }; }
+  view(): CustomView { return { spells: this.spells, feats: this.feats, subclasses:this.subclasses,catalogVersion:1 }; }
   /** Throws with a message for the master when refused. */
   apply(value: unknown) {
     const d = (value ?? {}) as Record<string, unknown>;

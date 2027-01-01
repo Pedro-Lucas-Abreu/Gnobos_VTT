@@ -118,7 +118,7 @@ export function speedFeet(sheet: Sheet): number {
   const monk = classLevelOf(sheet, "monk"), barbarian = classLevelOf(sheet, "barbarian"), ranger = classLevelOf(sheet, "ranger");
   const bonus = (monk && !armored ? Number(CATALOG.classes.monk.resources.unarmored_movement_bonus![monk - 1]) : 0)
     + (barbarian >= 5 && !heavy ? 10 : 0) + (ranger >= 6 && !heavy ? 10 : 0);
-  return (wood ? 35 : SPECIES.get(sheet.hero?.species ?? "")?.speed ?? 30) + bonus;
+  return (wood ? 35 : SPECIES.get(sheet.hero?.species ?? "")?.speed ?? 30) + bonus + (listOf(sheet,"feats").includes("speedy")?10:0);
 }
 
 export function armorClass(sheet: Sheet): number {

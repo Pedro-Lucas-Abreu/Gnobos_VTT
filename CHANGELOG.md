@@ -28,4 +28,5 @@
 - Conferência de componentes e consumo opcional de materiais com revisão no servidor; status de automações de talentos.
 - Compêndio localizado, importação deduplicada de talentos e subclasses da mesa, seleção de origem e uso gratuito de magia; validação de recursos por turno.
 - Rituais sem espaços, recuperação de magias de linhagem e de classe de alto nível; catálogo padrão de referências de subclasses e lembrete de talentos.
+- 277 talentos/ASI deduplicados, referências especiais consultivas e cinco procedimentos adicionais automatizados; migração de mesas antigas sem perder conteúdo próprio.
 - Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).

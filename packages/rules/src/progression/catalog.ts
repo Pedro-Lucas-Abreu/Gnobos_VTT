@@ -35,7 +35,15 @@ export type SpeciesRef = Readonly<{ id: string; name: string; speed: number; siz
 export type BackgroundRef = Readonly<{ id: string; name: string; abilities: readonly AbilityId[]; feat: string; note: string; skills: readonly SkillId[]; tools: readonly string[]; packages: readonly Package[] }>;
 export type BeastRef = Readonly<{ id: string; name: string; cr: number; fly: boolean }>;
 
-export const CATALOG = data as Readonly<{
+/** Separately reviewed rule procedures, not copied book descriptions. */
+export const REVIEWED_FEATS: readonly FeatRef[] = [
+  {id:"tough",name:"Tough",type:"origin",level:1,feature:"",repeatable:false},
+  {id:"resilient",name:"Resilient",type:"general",level:4,feature:"",repeatable:false},
+  {id:"skill-expert",name:"Skill Expert",type:"general",level:4,feature:"",repeatable:false},
+  {id:"speedy",name:"Speedy",type:"general",level:4,feature:"",repeatable:false},
+  {id:"boon-of-skill",name:"Boon of Skill",type:"epic-boon",level:19,feature:"",repeatable:false},
+];
+export const CATALOG = {...data,feats:[...data.feats,...REVIEWED_FEATS]} as Readonly<{
   classes: Readonly<Record<ClassId, ClassTable>>;
   spells: readonly SpellRef[]; feats: readonly FeatRef[]; weapons: readonly WeaponRef[]; armor: readonly ArmorRef[];
   species: readonly SpeciesRef[]; backgrounds: readonly BackgroundRef[]; beasts: readonly BeastRef[];

@@ -16,3 +16,5 @@
 /* The selected catalogue card stays dark; override the global gold-button ink. */
 .rules-catalog .rules-list-item[aria-pressed=true]{color:#ece9db}
 .rules-catalog .rules-list-item[aria-pressed=true] small{color:var(--r-muted)}
+.rules-form .rules-check { display:flex; align-items:center; gap:.6rem; }
+.rules-form .rules-check input { width:auto; flex:0 0 auto; }

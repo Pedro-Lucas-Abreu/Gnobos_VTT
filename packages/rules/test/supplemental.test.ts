@@ -161,3 +161,14 @@ test("hero spellbook and choice history show Portuguese names without changing c
   assert.deepEqual(lines.get("Truques extras"),["Luz"]);
   assert.deepEqual(sheet.hero.lists.book,["fireball"]);
 });
+
+test("special references remain readable but cannot be selected until the master enables them",()=>{
+  const record=feat({id:"rare",lineage:"rare",referenceOnly:true});
+  let catalog=buildSupplementalCatalog({feats:[record]});
+  const id=manualFeatId(record),sheet=start("fighter",3);
+  assert.equal(catalog.feats.find(f=>f.id===id)?.referenceOnly,true);
+  assert.ok(!planLevelUp(sheet,{},"fighter",catalog).choices.find(c=>c.id==="feat")?.options.some(o=>o.id===id));
+  assert.ok("error" in applyLevelUp(sheet,{feat:[id]},"fighter",catalog));
+  catalog=buildSupplementalCatalog({feats:[{...record,referenceOnly:false}]});
+  assert.ok(planLevelUp(sheet,{},"fighter",catalog).choices.find(c=>c.id==="feat")?.options.some(o=>o.id===id));
+});

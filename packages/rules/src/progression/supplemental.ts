@@ -45,15 +45,16 @@ const onlyFields = (data: Record<string, unknown>, keys: readonly string[]) => {
 
 export function validateTableFeat(value: unknown): TableFeat {
   const d = obj(value);
-  onlyFields(d, ["id","name","requires","text","category","level","edition","source","sourceUrl","lineage"]);
+  onlyFields(d, ["id","name","requires","text","category","level","edition","source","sourceUrl","lineage","referenceOnly"]);
   const id = identifier(d, "id", 64, true)!, name = field(d, "name", 120, true)!, text = field(d, "text", 6000, true)!;
   const requires = field(d, "requires", 200) ?? "";
   const category = d.category === undefined ? undefined : FEAT_CATEGORIES.find(value => value === d.category);
   if (d.category !== undefined && !category) throw new Error("Categoria de talento inválida.");
+  if(d.referenceOnly!==undefined&&typeof d.referenceOnly!=="boolean")throw Error("Modo de referência inválido.");
   const level = numberField(d, "level", MIN_LEVEL[category ?? "general"], 20);
   const edition = numberField(d, "edition", 2014, 2100), source = field(d, "source", 240), sourceUrl = link(d), lineage = identifier(d, "lineage", 60);
   return { id, name, requires, text, ...(category ? { category } : {}), ...(level !== undefined ? { level } : {}),
-    ...(edition !== undefined ? { edition } : {}), ...(source ? { source } : {}), ...(sourceUrl ? { sourceUrl } : {}), ...(lineage ? { lineage } : {}) };
+    ...(d.referenceOnly===true?{referenceOnly:true}:{}), ...(edition !== undefined ? { edition } : {}), ...(source ? { source } : {}), ...(sourceUrl ? { sourceUrl } : {}), ...(lineage ? { lineage } : {}) };
 }
 
 export function validateTableSubclass(value: unknown): TableSubclass {
@@ -82,7 +83,7 @@ export const isManualFeat = (id: string) => /^hb-fx?-/.test(id);
 export const isManualSubclass = (id: string) => /^hb-sx?-/.test(id);
 
 type ManualSource = Readonly<{ manual: true; recordId: string; edition: number; source: string; sourceUrl?: string; requires: string }>;
-export type ManualFeat = FeatRef & ManualSource & Readonly<{ text: string }>;
+export type ManualFeat = FeatRef & ManualSource & Readonly<{ text: string; referenceOnly?:boolean }>;
 export type ManualSubclass = SubclassRef & ManualSource & Readonly<{ classId: ClassId }>;
 export type SupplementalCatalog = Readonly<{ feats: readonly ManualFeat[]; subclasses: readonly ManualSubclass[]; warnings: readonly string[] }>;
 export const EMPTY_SUPPLEMENTAL: SupplementalCatalog = { feats: [], subclasses: [], warnings: [] };
@@ -92,7 +93,7 @@ const description = (s: ManualSource, detail = "") => [
   detail, `Edição ${s.edition} · ${s.source}`, s.sourceUrl, s.requires ? `Requisito: ${s.requires} (mestre confere)` : "",
   "Aplicação manual · o registro não concede efeitos, atributos ou magias automaticamente.",
 ].filter(Boolean).join(" · ");
-export const manualFeatText = (feat: ManualFeat): string => description(feat, feat.text);
+export const manualFeatText = (feat: ManualFeat): string => description(feat, feat.text)+(feat.referenceOnly?" · Apenas referência no compêndio; o mestre deve habilitar a seleção.":"");
 export const manualSubclassText = (subclass: ManualSubclass): string => description(subclass, subclass.summary);
 export function supplementalSubclassName(id: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string | undefined {
   return supplemental.subclasses.find(s => s.id === id)?.name ?? (isManualSubclass(id) ? "Subclasse da mesa (registro removido)" : undefined);
@@ -129,7 +130,7 @@ export function buildSupplementalCatalog(input: SupplementalInput = {}): Supplem
   for (const raw of input.subclasses ?? []) try { validSubclasses.push(validateTableSubclass(raw)); } catch (e) { warnings.push((e as Error).message); }
   const feats: ManualFeat[] = dedup(validFeats.filter(f => !builtinFeat(f)), manualFeatId).map(f => ({
     id: manualFeatId(f), recordId: f.id, name: f.name, type: f.category ?? "general", level: f.level ?? MIN_LEVEL[f.category ?? "general"], feature: "",
-    repeatable: false, manual: true, edition: f.edition ?? 2024, source: f.source ?? "Conteúdo da mesa", sourceUrl: f.sourceUrl, requires: f.requires, text: f.text,
+    repeatable: false, manual: true, referenceOnly:f.referenceOnly, edition: f.edition ?? 2024, source: f.source ?? "Conteúdo da mesa", sourceUrl: f.sourceUrl, requires: f.requires, text: f.text,
   }));
   const subclasses: ManualSubclass[] = dedup(validSubclasses.filter(s => !builtinSubclass(s)), manualSubclassId).map(s => ({
     id: manualSubclassId(s), recordId: s.id, classId: s.classId, name: s.name, edition: s.edition, source: s.source, sourceUrl: s.sourceUrl,
