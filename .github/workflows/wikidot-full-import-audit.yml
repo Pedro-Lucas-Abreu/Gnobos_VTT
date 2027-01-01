@@ -2,6 +2,9 @@ name: Wikidot full import audit
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - work/rules/51-wikidot-classes
 
 concurrency:
   group: wikidot-full-import-audit
@@ -12,6 +15,7 @@ permissions:
 
 jobs:
   import-and-audit:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'RULES: run one-time full Wikidot audit'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
