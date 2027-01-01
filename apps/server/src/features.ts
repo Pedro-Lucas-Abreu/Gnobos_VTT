@@ -17,7 +17,7 @@ import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/
 import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
 import { buildSupplementalCatalog } from "../../../packages/rules/src/progression/supplemental.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
-import { resolveCastingSource } from "../../../packages/rules/src/progression/casting-sources.ts";
+import { resolveCastingSource, ritualCastingSources } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { inventoryComponentPlan, consumeSpellMaterials } from "../../../packages/rules/src/cast-inventory.ts";
 import { validateSpell, type Spell } from "../../../packages/rules/src/spells.ts";
 import srdSpellData from "../../../packages/rules/src/data/srd-5.2-spells.ts";
@@ -305,11 +305,15 @@ export class TableFeatures {
       let nextBag: Inventory | undefined;
       const bag = this.bags.get(member) ?? emptyInventory(), messages: string[] = [];
       const sheet=this.sheets.get(member),spellKey=official?.source.kind==="srd"?official.source.recordKey:official?.id;
-      const source=sheet&&spellKey?resolveCastingSource(sheet,spellKey,spell.sourceId,spell.freeUse):undefined;
+      const source=sheet&&spellKey?(spell.ritual&&official?.ritual?ritualCastingSources(sheet,spellKey).find(s=>s.id===spell.sourceId):resolveCastingSource(sheet,spellKey,spell.sourceId,spell.freeUse)):undefined;
+      if(spell.ritual){
+        if(!official?.ritual||!sheet?.hero||!source||this.host.combat.fighting())return this.notice(client,false,"Ritual indisponível: confira o grimório, a preparação e o tempo fora de combate.");
+        messages.push("Ritual: 10 minutos adicionais; nenhum espaço de magia gasto.");
+      }
       if((spell.sourceId||spell.freeUse)&&!source)return this.notice(client,false,"Origem de conjuração inválida para essa magia.");
       if (spell.componentMode === "inventory") {
         if (!official) return this.notice(client, false, "Magia sem componentes oficiais verificados; resolva manualmente.");
-        const plan = inventoryComponentPlan(official, sheet, bag,this.host.combat.conditions(member),source?.id);
+        const plan = inventoryComponentPlan(official, sheet, bag,this.host.combat.conditions(member),source?.id,spell.ritual);
         nextBag = consumeSpellMaterials(bag, spell.inventoryRevision!, plan.proposedCharges);
         if (!nextBag) { this.sendBag(client); return this.notice(client, false, "Inventário mudou. Confira os componentes e conjure novamente."); }
         messages.push(...plan.proposedCharges.map(c => `Consumido: ${c.quantity} × ${materialInventoryLabel(c.itemId)}.`), ...plan.warnings.map(w => w.message));
@@ -322,12 +326,13 @@ export class TableFeatures {
         if (!official || !sheet?.hero || official.level === 0 || !source || !spellKey)
           return this.notice(client, false, "A magia não está disponível na ficha para registrar o uso automaticamente.");
         if(spell.freeUse){
-          if(official.level!==1||!this.host.combat.useFreeSpell(member,spell.freeUse,spellKey))return this.notice(client,false,"Uso gratuito indisponível.");
-          messages.push("Uso gratuito de Iniciado em Magia registrado.");
+          if(!this.host.combat.useFreeSpell(member,spell.freeUse,spellKey))return this.notice(client,false,"Uso gratuito indisponível.");
+          messages.push("Conjuração sem espaço registrada.");
         }else if(spell.slot){
+          if(source.slotAllowed===false)return this.notice(client,false,"Arcano Místico tem uso próprio, não usa espaços de magia.");
           const result=this.host.combat.useSlot(member, spell.slot, official.level);
           if(!result)return this.notice(client, false, "Espaço de magia indisponível ou abaixo do círculo da magia.");
-          messages.push(result==="retained"?"A Dádiva da Memória de Magia preservou o espaço.":`Espaço de ${spell.slot.level}º círculo (${spell.slot.pool === "pact" ? "Pacto" : "normal"}) utilizado.`);
+          messages.push(result==="retained"?"A Dádiva da Recordação de Magia preservou o espaço.":`Espaço de ${spell.slot.level}º círculo (${spell.slot.pool === "pact" ? "Pacto" : "normal"}) utilizado.`);
         }
       }
       if (nextBag && nextBag !== bag) {
@@ -335,7 +340,7 @@ export class TableFeatures {
       }
       if (messages.length) this.notice(client, true, messages.join(" "));
       // Cosmetic effect only; damage/healing remain separate from resource accounting.
-      const { spellId: _id, componentMode: _mode, inventoryRevision: _revision, slot: _slot, sourceId:_source, freeUse:_free, ...visual } = spell;
+      const { spellId: _id, componentMode: _mode, inventoryRevision: _revision, slot: _slot, sourceId:_source, freeUse:_free, ritual:_ritual, ...visual } = spell;
       const effect: SpellEffect = { ...visual, caster: actor.name, from: { x: actor.x, y: actor.y } };
       this.room.broadcast(SPELL_EFFECT, effect);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });

@@ -1,8 +1,8 @@
 import { reach } from "../../../packages/world/src/hex.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
-import { castingSourcesFor, resolveCastingSource } from "../../../packages/rules/src/progression/casting-sources.ts";
-import { featIsOwned, magicInitiateGrants } from "../../../packages/rules/src/progression/feat-mechanics.ts";
+import { castingSourcesFor, freeSpellGrants, resolveCastingSource } from "../../../packages/rules/src/progression/casting-sources.ts";
+import { featIsOwned } from "../../../packages/rules/src/progression/feat-mechanics.ts";
 import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
 import type { Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
@@ -242,12 +242,17 @@ export class Combat {
   conditionsOf(id:string):readonly CombatCondition[] { return this.conditions.get(id)??[]; }
   private freeSpells(id:string) {
     const sheet=this.npcs.has(id)?undefined:this.host.sheetOf?.(id);
-    return sheet?magicInitiateGrants(sheet).flatMap(g=>g.freeUseKey?[{key:g.freeUseKey,spellId:g.spellId,available:!(this.spent.get(this.usesKey(id,g.freeUseKey))??0)}]:[]):[];
+    return sheet?freeSpellGrants(sheet).map(g=>{
+      const remaining=Math.max(0,g.uses-(this.spent.get(this.usesKey(id,g.key))??0));
+      return {key:g.key,spellId:g.spellId,label:g.label,recovery:g.recovery,available:g.recovery==="at-will"||remaining>0,...(g.recovery==="at-will"?{}:{remaining,maxUses:g.uses})};
+    }):[];
   }
   private canUseFreeSpell(id:string,key:string,spellId:string) { return this.freeSpells(id).some(g=>g.key===key&&g.spellId===spellId&&g.available); }
   useFreeSpell(id:string,key:string,spellId:string):boolean {
-    if(!this.canUseFreeSpell(id,key,spellId))return false;
-    this.spent.set(this.usesKey(id,key),1);return true;
+    const grant=this.freeSpells(id).find(g=>g.key===key&&g.spellId===spellId&&g.available);
+    if(!grant)return false;
+    if(grant.recovery!=="at-will"){const spentKey=this.usesKey(id,key);this.spent.set(spentKey,(this.spent.get(spentKey)??0)+1);}
+    return true;
   }
 
   private odds(actorId: string, targetId: string) {
@@ -428,8 +433,8 @@ export class Combat {
         impact = { kind: "damage", amount, critical };
       }
     }
-    if(free)outcome += " · uso gratuito de Iniciado em Magia";
-    if(usedSlot==="retained")outcome += " · espaço preservado pela Dádiva da Memória de Magia";
+    if(free)outcome += " · conjuração sem espaço";
+    if(usedSlot==="retained")outcome += " · espaço preservado pela Dádiva da Recordação de Magia";
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
     this.record(`${a} conjurou ${spell.name} em ${t}: ${outcome}.`,
@@ -472,7 +477,7 @@ export class Combat {
     const pools = this.availableSlots(id), sheet=this.host.sheetOf?.(id);
     if(sheet&&featIsOwned(sheet,"boon-of-spell-recall")&&choice.level<=4){
       const rolled=rollExpression("1d4").total;
-      this.record(`${this.nameOf(id)}: Dádiva da Memória de Magia (d4: ${rolled}, círculo ${choice.level}).`,this.hidden(id)?null:undefined);
+      this.record(`${this.nameOf(id)}: Dádiva da Recordação de Magia (d4: ${rolled}, círculo ${choice.level}).`,this.hidden(id)?null:undefined);
       if(rolled===choice.level)return "retained";
     }
     if (!pools) this.used.set(id,(this.used.get(id)??0)+1);
@@ -525,7 +530,7 @@ export class Combat {
       return "Sem reação disponível.";
     }
     if (chosenSlot&&this.useSlot(id,chosenSlot,1)==="retained")done+=" · espaço preservado";
-    if(free){this.useFreeSpell(id,free,"shield");done+=" · uso gratuito de Iniciado em Magia";}
+    if(free){this.useFreeSpell(id,free,"shield");done+=" · conjuração sem espaço";}
     if (command.kind === "shield") this.state.shielded = [...this.state.shielded, id];
     if (back) this.state.blows = this.state.blows.filter(([who]) => who !== id);
     const name = this.nameOf(id);
@@ -621,7 +626,8 @@ export class Combat {
           // Legacy pooled spending was assigned normal first.
           this.used.set(id, Math.min(this.used.get(id) ?? 0, max.normal.reduce((sum, n) => sum + n, 0)));
         }
-        this.record("Descanso curto: espaços de Pacto recuperados. Outros recursos e Dados de Vida são resolvidos pelo mestre.");
+        for(const hero of this.host.heroes())for(const grant of this.freeSpells(hero.id))if(grant.recovery==="short")this.spent.delete(this.usesKey(hero.id,grant.key));
+        this.record("Descanso curto: espaços de Pacto e Magias Assinatura recuperados. Outros recursos e Dados de Vida são resolvidos pelo mestre.");
         return;
       case "rest":
         if (this.encounter) return "Encerre o combate antes de descansar.";

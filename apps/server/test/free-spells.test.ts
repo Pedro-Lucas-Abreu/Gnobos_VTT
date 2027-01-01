@@ -51,3 +51,18 @@ test("a guided caster can expend only one slot per turn, with a new allowance ne
   assert.equal(combat.apply(actor,{op:"next"}),undefined);
   assert.equal(combat.apply(actor,{op:"cast",spell:"healing-word",target:"p",sourceId:"class:cleric",slot:{pool:"normal",level:1}}),undefined);
 });
+
+test("lineage charges use proficiency, mastery is unlimited and signature recharge on short rest",()=>{
+  const gnome:Sheet={...emptySheet(),classId:"fighter",level:9,hero:{...NO_HERO,species:"gnome",lineage:"gnomish-lineage-forest-gnome",lists:{options:["species-casting:wis"]}}};
+  let current=gnome;
+  const combat=new Combat({...host,sheetOf:()=>current});
+  for(let i=0;i<4;i++)assert.equal(combat.useFreeSpell("p","species:speak-with-animals","speak-with-animals"),true);
+  assert.equal(combat.useFreeSpell("p","species:speak-with-animals","speak-with-animals"),false);
+  combat.apply(gm,{op:"short-rest"});assert.equal(combat.useFreeSpell("p","species:speak-with-animals","speak-with-animals"),false);
+  combat.apply(gm,{op:"rest"});assert.equal(combat.useFreeSpell("p","species:speak-with-animals","speak-with-animals"),true);
+  current={...emptySheet(),classId:"wizard",level:20,hero:{...NO_HERO,lists:{options:["mastered:magic-missile","signature:fireball"]}}};
+  for(let i=0;i<3;i++)assert.equal(combat.useFreeSpell("p","mastered:magic-missile","magic-missile"),true);
+  assert.equal(combat.useFreeSpell("p","signature:fireball","fireball"),true);
+  assert.equal(combat.useFreeSpell("p","signature:fireball","fireball"),false);
+  combat.apply(gm,{op:"short-rest"});assert.equal(combat.useFreeSpell("p","signature:fireball","fireball"),true);
+});

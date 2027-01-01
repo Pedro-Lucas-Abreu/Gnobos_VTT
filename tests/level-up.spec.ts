@@ -137,7 +137,7 @@ test("multiclass level-up unlocks a new class, keeps the original, and registers
     const list=p.locator(".rules-list");
     await expect(list.getByRole("button")).toHaveCount(9);
     await p.getByLabel("Classe de origem").selectOption("wizard");
-    await list.getByRole("button",{name:/^Mísseis Mágicos/}).click();
+    await list.getByRole("button",{name:/Mísseis Mágicos/}).click();
     await expect(p.getByRole("heading",{name:"Mísseis Mágicos",exact:true})).toBeVisible();
     await expect(p.locator(".rules-known-detail")).toContainText("Mago: Preparada");
     await list.getByRole("button",{name:/Detectar Magia/}).click();
@@ -179,7 +179,6 @@ test("the master imports one latest version and the player chooses the shared ma
     await choice(p,"Estilo de luta").getByRole("button",{name:/Defesa/}).click();
     await choice(p,"Maestria com armas").getByRole("button",{name:/Espada longa/}).click();
     const feats=choice(p,"Aumento de atributo ou talento");
-    await feats.getByRole("searchbox").fill("Sentinela da Ponte");
     await expect(feats.getByRole("button",{name:/Sentinela da Ponte 2014/})).toHaveCount(0);
     await feats.getByRole("button",{name:/Sentinela da Ponte 2024.*Aplicação manual/}).click();
     await p.getByRole("button",{name:"Confirmar nível 4"}).click();
@@ -187,6 +186,8 @@ test("the master imports one latest version and the player chooses the shared ma
     await p.getByText(/Classes, traços e magias/).click();
     await expect(p.locator(".hero-summary").getByText("Guarda do Vale 2024",{exact:true}).first()).toBeVisible();
     await expect(p.locator(".hero-summary").getByText(/Talentos:.*Sentinela da Ponte 2024/)).toBeVisible();
+    await p.getByText("Lembrete de talentos e estilos",{exact:true}).click();
+    await expect(p.locator(".feat-reminders").getByText(/Benefício narrativo.*Aplicação manual/)).toBeVisible();
     await expect(p.getByRole("button",{name:/^Força\s*\+3/})).toBeVisible();
   }finally{await gm.close();await p.close();}
 });

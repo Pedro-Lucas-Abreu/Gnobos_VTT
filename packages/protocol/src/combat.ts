@@ -14,7 +14,7 @@ export type SlotPools = Readonly<{ normal: readonly number[]; pact: readonly num
 export type SlotChoice = Readonly<{ pool: "normal" | "pact"; level: number }>;
 export type SpellCastChoice = Readonly<{ sourceId?: string; slot?: SlotChoice; freeUse?: string }>;
 export type CastingSourceView = Readonly<{ id: string; label: string; modifier: number; freeUseKey?: string }>;
-export type FreeSpellView = Readonly<{ key: string; spellId: string; available: boolean }>;
+export type FreeSpellView = Readonly<{ key: string; spellId: string; available: boolean; label?: string; remaining?: number; maxUses?: number; recovery?: "long" | "short" | "at-will" }>;
 export type Build = Readonly<{ classId: ClassId; level: number; casting: number; spellcasting?: Partial<Record<string, number>>; slotCount?: number; slotPools?: SlotPools; classLevels?: Partial<Record<ClassId, number>> }>;
 /**
  * Reviewed single-target spells (SRD 5.1, CC BY 4.0). The server owns every number:

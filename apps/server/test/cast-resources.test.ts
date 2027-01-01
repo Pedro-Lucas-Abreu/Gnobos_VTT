@@ -46,6 +46,13 @@ test("server persists multiclasse, spends selected slots and materials, and sepa
     assert.equal(me()!.slots!.normal[0],2);assert.equal(me()!.slots!.pact[0],1);
     await until(()=>!!outsider?.fighters.find(f=>f.name==="P")?.build);
     assert.equal(outsider!.fighters.find(f=>f.name==="P")!.build!.spellcasting,undefined);
+    const ritual={name:"Detectar Magia",level:1,visual:"projectile",color:"#ccbbee",x:0,y:0,spellId:"srd-2024:detect-magic",componentMode:"manual",sourceId:"class:wizard",ritual:true};
+    assert.equal((await reply(SPELL_CAST,ritual)).ok,true);
+    assert.equal(me()!.slots!.normal[0],2);assert.equal(me()!.slots!.pact[0],1);
+    await delay(1050);
+    assert.equal((await reply(SPELL_CAST,{...ritual,spellId:"srd-2024:magic-missile"})).ok,false);
+    await delay(1050);
+
     const cast={name:"Mísseis mágicos",level:1,visual:"projectile",color:"#ccbbee",x:0,y:0,spellId:"srd-2024:magic-missile",componentMode:"manual"};
     assert.equal((await reply(SPELL_CAST,{...cast,slot:{pool:"normal",level:1}})).ok,true);
     await until(()=>me()?.slots?.normal[0]===1);

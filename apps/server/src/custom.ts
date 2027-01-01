@@ -1,5 +1,6 @@
 import { MAX_CUSTOM_FEATS, MAX_CUSTOM_SIZE, MAX_CUSTOM_SPELLS, MAX_CUSTOM_SUBCLASSES, type CustomView, type TableFeat, type TableSubclass } from "@gnobos/protocol";
 import { validateTableFeat as feat, validateTableSubclass as subclass } from "../../../packages/rules/src/progression/supplemental.ts";
+import { DEFAULT_SUBCLASSES } from "../../../packages/rules/src/data/supplemental-subclasses.ts";
 import { validateSpell, type Spell } from "../../../packages/rules/src/spells.ts";
 
 function homebrew(value: unknown): Spell {
@@ -25,8 +26,8 @@ export class CustomContent {
   private subclasses: TableSubclass[] = [];
   /** Throws when the saved content is not acceptable, so a bad backup is refused. */
   constructor(saved?: CustomView) {
-    if (!saved) return;
-    this.set(saved.spells.map(homebrew), saved.feats.map(feat), (saved.subclasses??[]).map(subclass));
+    if (!saved) { this.set([],[],DEFAULT_SUBCLASSES.map(subclass)); return; }
+    this.set(saved.spells.map(homebrew), saved.feats.map(feat), (saved.subclasses??DEFAULT_SUBCLASSES).map(subclass));
   }
   private set(spells: Spell[], feats: TableFeat[], subclasses: TableSubclass[]) {
     if (spells.length > MAX_CUSTOM_SPELLS) throw new Error(`A mesa aceita até ${MAX_CUSTOM_SPELLS} magias próprias.`);

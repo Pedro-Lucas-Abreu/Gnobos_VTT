@@ -15,3 +15,9 @@ Limites: os 166 candidatos de subclasses da investigação #53/#54 são metadado
 - Escolha explícita de fontes de conjuração; Iniciado em Magia possui um uso gratuito por lista, persistente e recuperado no descanso longo. A regra de gasto máximo de um espaço por turno vale nas fichas guiadas; truques e usos gratuitos não gastam esse espaço. Surto de Ação não concede uma Ação Mágica.
 - Importação de catálogo atômica com validação, limites e referências HTTPS; opções adicionais são manuais, sem efeitos executáveis.
 - Catálogo de magias SRD com 339 entradas, nomes e resumos em português. Compêndio e listas de evolução localizados; fontes em inglês ficam acessíveis quando necessário.
+
+## Terceira etapa
+- As 144 referências deduplicadas de subclasses são carregadas em mesas novas e em backups antigos que não tinham o campo de subclasses; uma lista explicitamente vazia é respeitada. Traduções de referência PT-BR conservam o nome original para busca; a origem e a aplicação manual ficam visíveis.
+- Origens adicionais de conjuração sem espaço: linhagens de elfo/tiefling/gnomo, Arcano Místico, Maestria em Magias e Magia Assinatura, cada uma com os próprios limites e recuperação. Rituais fora de combate registram o tempo adicional sem gastar espaço; magos podem usar rituais do grimório não preparados.
+- Lembrete de talentos e estilos na ficha: efeitos verificados separados dos manuais.
+- Validação: 216 testes unitários/servidor aprovados; sete cenários E2E aprovados (seis na bateria e um na reexecução após correção do seletor); nova bateria com catálogo padrão em andamento.

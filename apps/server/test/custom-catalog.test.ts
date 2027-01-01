@@ -5,7 +5,7 @@ import { buildSupplementalCatalog } from "../../../packages/rules/src/progressio
 const item={id:"prism",name:"Prisma",requires:"",text:"Talento da mesa.",edition:2024};
 const sub={id:"mist",classId:"druid",name:"Névoa",edition:2024,source:"Mesa",lineage:"mist"};
 test("catalog import is atomic, newest-only on repeat imports and survives backups",()=>{
-  const content=new CustomContent();
+  const content=new CustomContent({spells:[],feats:[],subclasses:[]});
   content.apply({op:"catalog:save",feats:[item],subclasses:[sub]});
   content.apply({op:"catalog:save",feats:[{...item,edition:2014,name:"Antigo"}],subclasses:[{...sub,edition:2014,name:"Antiga"}]});
   assert.equal(content.view().feats[0]!.name,"Prisma");
@@ -17,5 +17,7 @@ test("catalog import is atomic, newest-only on repeat imports and survives backu
   const recovered=new CustomContent(JSON.parse(JSON.stringify(content.view())));
   assert.deepEqual(recovered.view(),content.view());
   assert.equal(buildSupplementalCatalog(recovered.view()).subclasses[0]!.name,"Névoa futura");
-  assert.deepEqual(new CustomContent({spells:[],feats:[]}).view().subclasses,[]);
+  assert.equal(new CustomContent({spells:[],feats:[]}).view().subclasses?.length,144);
+  assert.equal(new CustomContent().view().subclasses?.length,144);
+  assert.deepEqual(new CustomContent({spells:[],feats:[],subclasses:[]}).view().subclasses,[]);
 });

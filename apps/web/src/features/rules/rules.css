@@ -13,3 +13,6 @@
 .rules-scope{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}.rules-scope button{flex:1;white-space:normal}.rules-scope button[aria-pressed=true]{background:var(--r-gold);border-color:var(--r-gold);color:var(--r-bg);font-weight:bold}
 .rules-known{color:var(--r-gold)!important}.rules-known-detail,.rules-materials{border:1px solid var(--r-line);border-radius:8px;padding:12px;margin:16px 0;display:grid;gap:5px}.rules-materials h3{margin:0}.rules-materials p{margin:0}.rules-known-detail small{display:block}
 .rules-reference{border-top:1px solid var(--r-line);margin-top:16px;padding-top:12px}.rules-reference summary{cursor:pointer;color:var(--r-gold);margin-bottom:10px}
+/* The selected catalogue card stays dark; override the global gold-button ink. */
+.rules-catalog .rules-list-item[aria-pressed=true]{color:#ece9db}
+.rules-catalog .rules-list-item[aria-pressed=true] small{color:var(--r-muted)}

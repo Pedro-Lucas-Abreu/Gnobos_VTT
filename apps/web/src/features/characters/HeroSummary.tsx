@@ -1,10 +1,11 @@
 import {useMemo} from "react";
 import {CASTING_ABILITY,CLASS_NAMES,abilityMod,proficiencyBonus,signed,type ClassId,type Sheet,type CustomView} from "@gnobos/protocol";
-import {maxHp,resourcesOf,slotsOf,pactSlotsOf} from "../../../../../packages/rules/src/progression/derive.ts";
+import {listOf,maxHp,resourcesOf,slotsOf,pactSlotsOf} from "../../../../../packages/rules/src/progression/derive.ts";
 import {classLevelsOf,subclassOf} from "../../../../../packages/rules/src/progression/class-levels.ts";
-import {heroLines,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
-import {buildSupplementalCatalog,supplementalSubclassName} from "../../../../../packages/rules/src/progression/supplemental.ts";
-import {SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
+import {entryName,heroLines,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
+import {buildSupplementalCatalog,manualFeatText,supplementalSubclassName} from "../../../../../packages/rules/src/progression/supplemental.ts";
+import {FEATS,SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
+import {featAutomation} from "../../../../../packages/rules/src/progression/feat-mechanics.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
 import "./guided.css";
 
@@ -15,6 +16,7 @@ export default function HeroSummary({sheet,custom}:{sheet:Sheet;custom?:CustomVi
   if(!classId)return null;
   const levels=Object.entries(classLevelsOf(sheet)) as [ClassId,number][];
   const slots=slotsOf(sheet),pact=pactSlotsOf(sheet);
+  const talents=[...new Set([...listOf(sheet,"feats"),...listOf(sheet,"styles")])];
   const features=levels.flatMap(([id,n])=>Array.from({length:n},(_,i)=>gainsAt(id,i+1,subclassOf(sheet,id),supplemental).filter(g=>!g.choice).map(g=>({...g,level:i+1,classId:id}))).flat()
     .filter(g=>subclassOf(sheet,g.classId)||gainsAt(g.classId,g.level,"none").some(own=>own.id===g.id)));
   return <details className="hero-summary"><summary>Classes, traços e magias<small>{levels.map(([id,n])=>`${CLASS_NAMES[id]} ${n}`).join(" / ")}</small></summary>
@@ -26,6 +28,11 @@ export default function HeroSummary({sheet,custom}:{sheet:Sheet;custom?:CustomVi
       {resourcesOf(sheet).map(([label,value])=><span key={label}>{label}: <b>{value}</b></span>)}</p>
     {hero?.species&&<p><strong>Origem:</strong> {originLine(sheet)}</p>}
     {heroLines(sheet,supplemental).map(([label,entries])=><p key={label}><strong>{label}:</strong> {entries.join(", ")}</p>)}
+    {talents.length>0&&<details className="feat-reminders"><summary>Lembrete de talentos e estilos</summary>{talents.map(id=>{
+      const manual=supplemental.feats.find(f=>f.id===id),auto=featAutomation(id),summary=FEATS[id]?.[1];
+      return <article key={id}><h4>{entryName("feats",id,supplemental)}</h4>{manual?<p>{manualFeatText(manual)}</p>:<>
+        {summary&&<p>{summary}</p>}<p><strong>{auto.label}:</strong> {auto.detail}</p></>}</article>;
+    })}</details>}
     <h3>Traços</h3>{speciesTraits(sheet).map(([id,name,summary])=><p key={id}><strong>{name}</strong> <small>espécie</small><br/>{summary}</p>)}{features.map(f=><p key={`${f.classId}-${f.id}-${f.level}`}><strong>{f.name}</strong> <small>{CLASS_NAMES[f.classId]} · nível {f.level}</small><br/>{f.summary}</p>)}
   </details>;
 }

@@ -157,7 +157,7 @@ export const POI_VIEW = "poi:view", POI_GM = "poi:gm", NOTICE = "table:notice";
 export const SPRITE_ID = /^sprite:[0-9a-f]{32}$/;
 export const SPELL_VISUALS = ["none", "projectile", "beam", "circle", "burst"] as const;
 /** Cosmetic announcement only: no damage, resources or turns are resolved. */
-export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; spellId?: string; componentMode?: "inventory" | "manual"; inventoryRevision?: number } & SpellCastChoice;
+export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; spellId?: string; componentMode?: "inventory" | "manual"; inventoryRevision?: number; ritual?:true } & SpellCastChoice;
 export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number } };
 export type Notice = { ok: boolean; text: string };
 
@@ -303,19 +303,19 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (d && typeof d.id === "string" && SPRITE_ID.test(d.id)) return { type, id: d.id };
   }
   if (type === "spell:cast") {
-    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["spellId", "componentMode", "inventoryRevision", "slot", "sourceId", "freeUse"]);
+    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["spellId", "componentMode", "inventoryRevision", "slot", "sourceId", "freeUse", "ritual"]);
     if (!d || typeof d.name !== "string" || d.name.length > 120 || !uint(d.level, 9) || !uint(d.x, 65535) || !uint(d.y, 65535)) return;
     const name = d.name.replace(/[\u0000-\u001F\u007F]/g, "").trim();
     const visual = SPELL_VISUALS.find(v => v === d.visual);
     if (!name || !visual || typeof d.color !== "string" || !/^#[0-9a-f]{6}$/i.test(d.color)) return;
-    const { spellId, componentMode, inventoryRevision } = d;
+    const { spellId, componentMode, inventoryRevision, ritual } = d;
     const cast = parseCastChoice(d);
-    if (!cast || ((cast.slot || cast.sourceId || cast.freeUse) && !spellId)) return;
+    if (!cast || ((cast.slot || cast.sourceId || cast.freeUse || ritual) && !spellId) || (ritual!==undefined&&(ritual!==true||cast.slot||cast.freeUse||!cast.sourceId))) return;
     if (spellId !== undefined && (typeof spellId !== "string" || spellId.length > 160 || !spellId)) return;
     if (componentMode !== undefined && componentMode !== "inventory" && componentMode !== "manual") return;
     if (inventoryRevision !== undefined && !uint(inventoryRevision)) return;
     if ((componentMode !== undefined && !spellId) || (componentMode === "inventory" && inventoryRevision === undefined)) return;
-    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(spellId ? { spellId } : {}), ...(componentMode ? { componentMode } : {}), ...(inventoryRevision !== undefined ? { inventoryRevision } : {}), ...cast } };
+    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(spellId ? { spellId } : {}), ...(componentMode ? { componentMode } : {}), ...(inventoryRevision !== undefined ? { inventoryRevision } : {}), ...(ritual===true?{ritual:true as const}:{}), ...cast } };
   }
   if (type === "poi:interact") {
     const d = exact(payload, ["poiId", "expectedRevision"], ["answer"]);

@@ -61,6 +61,11 @@ test("a beginner makes a wizard step by step on a phone, goes back, and levels u
     await p.setViewportSize({width:390,height:844});await step("Equipamento");
     await create.click();
     await expect(p.getByText("Personagem criado!")).toBeVisible();await expect(p.getByText(/Mago 1 · Proficiência/)).toBeVisible();
+    // The sheet reminds the player what the selected feat already applies.
+    await p.getByText(/Classes, traços e magias/).click();
+    await p.getByText("Lembrete de talentos e estilos",{exact:true}).click();
+    await expect(p.getByText(/A proficiência entra na iniciativa/)).toBeVisible();
+    await p.getByText(/Classes, traços e magias/).click();
     // Alert adds the proficiency bonus to initiative, and one tap still rolls.
     await expect(p.getByRole("button",{name:/^Iniciativa\s*\+3/})).toBeVisible();
     await p.waitForTimeout(600);await p.getByRole("button",{name:/Percepção\s*\+4/}).click();
