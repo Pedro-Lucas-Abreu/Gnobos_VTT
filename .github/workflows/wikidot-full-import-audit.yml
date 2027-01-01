@@ -2,6 +2,12 @@ name: Wikidot full import audit
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - work/rules/51-wikidot-classes
+    paths:
+      - 'tools/wikidot_importer/**'
+      - '.github/workflows/wikidot-full-import-audit.yml'
 
 permissions:
   contents: read
