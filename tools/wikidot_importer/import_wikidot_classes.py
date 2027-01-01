@@ -431,8 +431,14 @@ def live_smoke(edition: str, output: Path, delay: float) -> dict:
     site = SITES[edition]
     fetcher = Fetcher(output / edition / ".cache", delay=delay)
     host = urlparse(site["base"]).netloc
-    index_html = fetcher.get(site["index"])
-    class_links = discover_classes(parse_html(index_html), site["index"], host)
+    # The 2014 wiki does not expose the 2024-style class:all route;
+    # it returns HTTP 404. Treat an unavailable index as a signal to inspect
+    # the homepage, just as the full importer does.
+    try:
+        index_html = fetcher.get(site["index"])
+        class_links = discover_classes(parse_html(index_html), site["index"], host)
+    except RuntimeError:
+        class_links = []
     if not class_links:
         home_html = fetcher.get(site["home"])
         class_links = discover_classes(parse_html(home_html), site["home"], host)
