@@ -47,6 +47,9 @@ test("imported sprite, saved look, spell and point of interest work between two 
     await p.getByRole("button",{name:"Conjurar na mesa"}).click();
     const board=p.getByTestId("board");const box=(await board.boundingBox())!;
     await board.click({position:{x:box.width/2,y:box.height/2}});
+    // An area spell is previewed first; the second tap on the same square casts it.
+    await expect(p.getByText(/Toque de novo na mesma casa/)).toBeVisible();
+    await board.click({position:{x:box.width/2,y:box.height/2}});
     await expect(gm.getByText("Jogador conjurou Bola de Fogo.")).toBeVisible();
     await gm.screenshot({path:"/tmp/features.png"});
 
