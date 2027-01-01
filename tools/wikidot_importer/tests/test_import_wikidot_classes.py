@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from import_wikidot_classes import (
-    classify, discover_classes, discover_subclasses, extract_page, parse_html,
+    classify, discover_classes, discover_subclasses, extract_page, is_archived_ua, parse_html,
 )
 
 class ImporterTests(unittest.TestCase):
@@ -98,6 +98,26 @@ class ImporterTests(unittest.TestCase):
     def test_classifies_ua_and_homebrew(self):
         self.assertEqual(classify("Psion (UA5)"), "unearthed_arcana")
         self.assertEqual(classify("Blood Hunter (Homebrew)"), "homebrew")
+
+    def test_archives_only_ua_explicitly_dated_before_2020(self):
+        self.assertTrue(is_archived_ua("Unearthed Arcana 2017: Starter Spells"))
+        self.assertTrue(is_archived_ua("UA 2019"))
+        self.assertFalse(is_archived_ua("Unearthed Arcana 2020"))
+        self.assertFalse(is_archived_ua("Unearthed Arcana: no date"))
+        self.assertEqual(classify("Subclass", "Unearthed Arcana 2018"), "unearthed_arcana_archived")
+        self.assertEqual(classify("Subclass", "Unearthed Arcana 2021"), "unearthed_arcana")
+
+    def test_skips_archived_ua_subclass_sections(self):
+        html = """
+        <h2>Unearthed Arcana 2018</h2>
+        <a href="/barbarian:old-path">Old Path</a>
+        <h2>Unearthed Arcana 2021</h2>
+        <a href="/barbarian:new-path">New Path</a>
+        """
+        items = discover_subclasses(
+            parse_html(html), "https://dnd5e.wikidot.com/barbarian", "dnd5e.wikidot.com"
+        )
+        self.assertEqual([item["name"] for item in items], ["New Path"])
 
 if __name__ == "__main__":
     unittest.main()
