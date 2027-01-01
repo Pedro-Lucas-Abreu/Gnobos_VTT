@@ -18,6 +18,26 @@ class ImporterTests(unittest.TestCase):
         links = discover_classes(parse_html(html), "https://dnd2024.wikidot.com/class:all", "dnd2024.wikidot.com")
         self.assertEqual([x.label for x in links], ["Barbarian", "Bard"])
 
+    def test_does_not_mistake_subclass_routes_for_classes(self):
+        html = """
+        <a href="/barbarian:main">Barbarian</a>
+        <a href="/barbarian:berserker">Path of the Berserker</a>
+        <a href="/barbarian:wild-heart">Path of the Wild Heart</a>
+        <a href="/bard:main">Bard</a>
+        """
+        links = discover_classes(
+            parse_html(html),
+            "https://dnd2024.wikidot.com/class:all",
+            "dnd2024.wikidot.com",
+        )
+        self.assertEqual(
+            [(x.label, x.url) for x in links],
+            [
+                ("Barbarian", "https://dnd2024.wikidot.com/barbarian:main"),
+                ("Bard", "https://dnd2024.wikidot.com/bard:main"),
+            ],
+        )
+
     def test_subclass_links_only_from_subclass_sections(self):
         html = """
         <h2>Class Features</h2><a href="/barbarian:rage">Rage</a>
