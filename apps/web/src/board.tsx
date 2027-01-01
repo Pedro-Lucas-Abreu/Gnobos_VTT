@@ -253,7 +253,8 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         if(!texture.has(name))texture.add(name,0,f.x,f.y,f.width,f.height);
         let node=this.images.get(id);
         if(!node){node=this.add.image(x,y,key,name).setOrigin(.5,1).setDepth(.5);this.images.set(id,node);}
-        const scale=48/Math.max(f.width,f.height);
+        // LPC cells leave a wide margin around the figure, so they are drawn larger.
+        const scale=(f.width===64&&f.height===64?60:48)/Math.max(f.width,f.height);
         node.setTexture(key,name).setScale(scale).setPosition(x,y+15).setAlpha(a.connected?1:.4);
       }
       // The chosen picture, cut to a circle.

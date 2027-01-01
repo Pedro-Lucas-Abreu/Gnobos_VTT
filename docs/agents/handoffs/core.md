@@ -200,3 +200,6 @@ Next concrete step unchanged: first run on the master's Windows PC, and try one 
 
 ## Turno e dano (2027-01-01)
 Ver `docs/agents/changes/19-turn-and-damage.md`. Próximo passo concreto: testar uma luta numa mesa real; depois, decidir sobre avisos automáticos de reação.
+
+## Sprites LPC (2027-01-01)
+A folha completa do gerador LPC é recortada no envio (linhas de caminhada, 576x768) e o quadro de 64 px é desenhado maior no mapa. Testado com folha sintética em `tests/appearance.spec.ts`, não com arte real. Próximo passo: sprites de monstros para o bestiário, conferindo a licença de cada arquivo.

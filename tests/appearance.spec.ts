@@ -26,3 +26,25 @@ test("player's modular appearance reaches the master and a late joiner",async({b
     expect(errors).toEqual([]);
   }finally{await gm.close();await player.close();await late.close();}
 });
+
+test("a full LPC generator sheet is cut to size and used at the table",async({browser})=>{
+  const gm=await browser.newPage(),player=await browser.newPage();
+  try{
+    await gm.goto("/");await gm.getByPlaceholder("Nome de aventureiro").fill("Mestre");
+    await gm.getByRole("button",{name:"Criar mesa como mestre"}).click();
+    await player.goto("/");await player.getByPlaceholder("Nome de aventureiro").fill("Jogador");
+    await player.getByPlaceholder("Código do convite").fill(await gm.getByTestId("room-code").innerText());
+    await player.getByRole("button",{name:"Entrar como jogador"}).click();
+    await player.getByRole("button",{name:"Meu personagem"}).click();
+    const url=await player.evaluate(()=>{
+      const c=document.createElement("canvas");c.width=832;c.height=3456;const g=c.getContext("2d")!;
+      g.fillStyle="#a33";for(let y=0;y<54;y++)for(let x=0;x<13;x++)g.fillRect(x*64+20,y*64+14,24,48);
+      return c.toDataURL("image/png");
+    });
+    await player.getByLabel("Carregar PNG").setInputFiles({name:"lpc.png",mimeType:"image/png",buffer:Buffer.from(url.split(",")[1]!,"base64")});
+    await expect(player.getByLabel("Formato")).toHaveValue("lpc");
+    await player.getByRole("button",{name:"Usar sprite"}).click();
+    await player.getByRole("button",{name:"Usar na mesa"}).click();
+    await expect(gm.getByTestId("avatar-Jogador")).toHaveAttribute("data-appearance",/^sprite:/);
+  }finally{await gm.close();await player.close();}
+});

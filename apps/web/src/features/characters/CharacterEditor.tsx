@@ -21,6 +21,20 @@ async function loadBitmap(url:string){
   if(img.naturalWidth!==dims.width||img.naturalHeight!==dims.height)throw new Error("Dimensões PNG inconsistentes.");
   return img;
 }
+/** A whole sheet from the LPC generator is bigger than the table accepts; only its walk rows are used. */
+const LPC_FILE_BYTES=8*1024*1024;
+async function cutLpc(file:File):Promise<string|null>{
+  if(file.size>LPC_FILE_BYTES)return null;
+  // The size is read from the header, so an enormous picture is never decoded.
+  const head=new DataView(await file.slice(0,24).arrayBuffer());
+  if(head.byteLength<24||head.getUint32(0)!==0x89504e47)return null;
+  const width=head.getUint32(16),height=head.getUint32(20);
+  if(width<832||height<1344||width>4096||height>8192||width%64||height%64)return null;
+  const image=await createImageBitmap(file);
+  const canvas=document.createElement("canvas");canvas.width=9*64;canvas.height=12*64;
+  canvas.getContext("2d")!.drawImage(image,0,0);image.close();
+  return canvas.toDataURL("image/png");
+}
 function readPng(file:File):Promise<string>{
   if(file.size>MAX_PNG_BYTES) return Promise.reject(new Error("PNG deve ter até 1 MiB."));
   return new Promise((resolve,reject)=>{
@@ -71,9 +85,9 @@ export function CharacterEditor({onChange,statusText="Configuração local; nenh
         if(request!==operation.current)return;
         change(restored,img);if(restored.kind==="sprite")setCredits(restored.credits);
       }else{
-        const url=await readPng(file);const img=await loadBitmap(url);
+        const sheet=await cutLpc(file),url=sheet??await readPng(file);const img=await loadBitmap(url);
         if(request!==operation.current)return;
-        setPending({url,image:img});setPreset("static");setCredits("");
+        setPending({url,image:img});setPreset(sheet?"lpc":"static");setCredits("");
       }
     }catch(e){if(request===operation.current)setError(errorMessage(e));}
     finally{if(request===operation.current)setBusy(false);}
@@ -136,7 +150,7 @@ export function CharacterEditor({onChange,statusText="Configuração local; nenh
         </div>
         <div className="char-colors">{colorFields.map(([key,label])=><label key={key}>{label}<input type="color" value={modular[key]} onChange={e=>update(key,e.target.value)} aria-label={"Cor: "+label}/></label>)}</div>
         <hr/>
-        <h2>Importar sprites</h2><p className="char-muted">PNG estático, grade de animação ou sprite exportado do gerador LPC. Tamanho máximo de 1 MiB e 2048 px por lado.</p>
+        <h2>Importar sprites</h2><p className="char-muted">PNG estático, grade de animação ou sprite exportado do gerador LPC. A folha completa do gerador LPC é reconhecida e recortada sozinha; outras imagens vão até 1 MiB e 2048 px por lado.</p>
         <p><a href="https://liberatedpixelcup.github.io/Universal-LPC-Spritesheet-Character-Generator/" target="_blank" rel="noreferrer">Abrir gerador LPC externo</a></p>
         {pending&&<div className="char-import"><p>Imagem selecionada: {pending.image.naturalWidth} × {pending.image.naturalHeight} px.</p><label>Formato<select aria-label="Formato" value={preset} onChange={e=>setPreset(e.target.value as SpritePreset)}><option value="static">Estático</option><option value="rows">Grade (1 ou 4 linhas)</option><option value="lpc">LPC clássico (64 px)</option></select></label>
           {preset==="rows"&&<div className="char-controls"><label>Quadro, largura<input type="number" min="1" max="2048" value={fw} onChange={e=>setFw(e.target.valueAsNumber)}/></label><label>Quadro, altura<input type="number" min="1" max="2048" value={fh} onChange={e=>setFh(e.target.valueAsNumber)}/></label></div>}
