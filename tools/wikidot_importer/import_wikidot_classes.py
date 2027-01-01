@@ -425,16 +425,63 @@ def import_edition(edition: str, output: Path, delay: float, refresh: bool) -> d
     }
 
 
+
+def live_smoke(edition: str, output: Path, delay: float) -> dict:
+    """Fetch one class page per edition to catch live layout and connectivity drift."""
+    site = SITES[edition]
+    fetcher = Fetcher(output / edition / ".cache", delay=delay)
+    host = urlparse(site["base"]).netloc
+    index_html = fetcher.get(site["index"])
+    class_links = discover_classes(parse_html(index_html), site["index"], host)
+    if not class_links:
+        home_html = fetcher.get(site["home"])
+        class_links = discover_classes(parse_html(home_html), site["home"], host)
+    if not class_links and edition == "2014":
+        class_links = [Link("Barbarian", urljoin(site["base"], "barbarian"))]
+    if not class_links:
+        raise RuntimeError(f"Nenhuma classe encontrada no índice live {site['index']}")
+    sample = next(
+        (item for item in class_links if "barbarian" in item.label.casefold()
+         or "barbarian" in urlparse(item.url).path.casefold()),
+        class_links[0],
+    )
+    html = fetcher.get(sample.url)
+    record = extract_page(html, sample.url, edition, "class")
+    subclasses = discover_subclasses(parse_html(html), sample.url, host)
+    if not record["headings"]:
+        raise RuntimeError(f"Página live sem headings reconhecíveis: {sample.url}")
+    return {
+        "edition": edition,
+        "classes_discovered": len(class_links),
+        "sample_class": sample.label,
+        "sample_headings": len(record["headings"]),
+        "sample_progression_rows": len(record["progression"]),
+        "sample_features": len(record["features"]),
+        "sample_subclasses_discovered": len(subclasses),
+        "sample_url": sample.url,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Import D&D 5e classes/subclasses from Wikidot into local JSON.")
     parser.add_argument("--edition", choices=["2014", "2024", "both"], default="both")
     parser.add_argument("--output", type=Path, default=Path(".cache/wikidot-classes"))
     parser.add_argument("--delay", type=float, default=1.25, help="seconds between network requests (default: 1.25)")
     parser.add_argument("--refresh", action="store_true", help="clear local HTML cache before importing")
+    parser.add_argument("--live-smoke", action="store_true", help="fetch one class page per edition and validate live parsing")
     args = parser.parse_args()
     editions = ["2014", "2024"] if args.edition == "both" else [args.edition]
     args.output.mkdir(parents=True, exist_ok=True)
     summaries = []
+    if args.live_smoke:
+        for edition in editions:
+            try:
+                summaries.append(live_smoke(edition, args.output, args.delay))
+            except Exception as exc:
+                print(f"[{edition}] LIVE SMOKE ERRO: {exc}", file=sys.stderr)
+                summaries.append({"edition": edition, "error": str(exc)})
+        print(json.dumps(summaries, ensure_ascii=False, indent=2))
+        return 1 if any("error" in item for item in summaries) else 0
     for edition in editions:
         try:
             data = import_edition(edition, args.output / edition, args.delay, args.refresh)
