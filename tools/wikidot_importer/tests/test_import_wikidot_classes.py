@@ -124,6 +124,36 @@ class ImporterTests(unittest.TestCase):
             "Sword Coast Adventurer's Guide, Xanathar's Guide to Everything",
         )
 
+    def test_subclass_level_inference_handles_common_opening_phrases(self):
+        html = """
+        <h1>Path of the Ancestral Guardian</h1>
+        <h2>Ancestral Protectors</h2>
+        <p>Starting when you choose this path at 3rd level, spirits appear.</p>
+        <h2>Spirit Shield</h2><p>At 6th level, you can protect an ally.</p>
+        <h2>Consult the Spirits</h2><p>By 10th level, you can cast a spell.</p>
+        <h2>Ancestor's Vengeance</h2><p>14th-Level Path Feature. You retaliate.</p>
+        """
+        record = extract_page(html, "https://dnd5e.wikidot.com/barbarian:ancestral-guardian", "2014", "subclass")
+        self.assertEqual(
+            [(feature["name"], feature["level"]) for feature in record["features"]],
+            [("Ancestral Protectors", 3), ("Spirit Shield", 6),
+             ("Consult the Spirits", 10), ("Ancestor's Vengeance", 14)],
+        )
+
+    def test_2024_subclass_skips_site_chrome_and_empty_headings(self):
+        html = """
+        <h1>D&amp;D 5e (2024)</h1>
+        <h2>5th Edition 2024 Content</h2><p>or Toggle navigation Menu</p>
+        <h2>Alchemist Spells</h2>
+        <h2>Experimental Elixir</h2>
+        <p>At 3rd level, you can magically create an elixir.</p>
+        """
+        record = extract_page(html, "https://dnd2024.wikidot.com/artificer:alchemist", "2024", "subclass")
+        self.assertEqual(
+            [(feature["name"], feature["level"]) for feature in record["features"]],
+            [("Experimental Elixir", 3)],
+        )
+
     def test_audit_detects_archived_ua_by_issue_number(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "classes-2014.json"
