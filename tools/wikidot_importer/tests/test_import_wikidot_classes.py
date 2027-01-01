@@ -119,5 +119,15 @@ class ImporterTests(unittest.TestCase):
         )
         self.assertEqual([item["name"] for item in items], ["New Path"])
 
+    def test_archived_ua_only_section_does_not_trigger_fallback(self):
+        html = """
+        <h2>Unearthed Arcana 2018</h2>
+        <a href="/barbarian:old-path">Old Path</a>
+        """
+        items = discover_subclasses(
+            parse_html(html), "https://dnd5e.wikidot.com/barbarian", "dnd5e.wikidot.com"
+        )
+        self.assertEqual(items, [])
+
 if __name__ == "__main__":
     unittest.main()
