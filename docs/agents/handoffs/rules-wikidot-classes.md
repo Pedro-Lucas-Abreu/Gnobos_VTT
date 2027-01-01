@@ -25,11 +25,15 @@
 - Ao encontrar versões duplicadas, escolher publicação oficial; entre versões UA, preferir o artigo mais recente quando a cronologia estiver disponível.
 - UA sem ano/número identificável não é descartada automaticamente; precisa de auditoria manual para evitar falsos positivos.
 - Progressão reconhece `Features` e `Class Features`, pois o formato 2024 usa este último.
+- Subclasses 2014 usam frequentemente cabeçalhos simples: preservar cada característica e descrição, mantendo `level: null` quando não há nível explícito; nunca inferir por suposição.
+- Extrator de proveniência reconhece `Source:` e `Sources:`.
+- Auditoria corrigida para reconhecer corretamente `UA`/anos e números de artigo; testes cobrem UA #66 e páginas de subclasses sem nível.
 - Mystic e Psion não são classes canônicas.
 
 ## Pendências / riscos
 - Adicionado `--live-smoke`: consulta o índice e uma página de classe por edição; o CI executa esse teste live.
-- Ainda falta executar a importação completa contra as duas wikis e comparar contagens/classes/subclasses com os índices.
+- A importação completa anterior encontrou 2014 = 14 classes/149 subclasses e 2024 = 13 classes/87 subclasses, sem falhas de download; a revisão identificou que subclasses 2014 não tinham características estruturadas e que a auditoria usava regex de UA escapadas incorretamente.
+- Parser e auditoria foram corrigidos; falta repetir a importação completa após essas correções para confirmar cobertura real de características e a redução de fontes ausentes.
 - Confirmar páginas com layouts não padronizados; parser pode precisar de seletores adicionais.
 - Revisar licença/termos e proveniência antes de qualquer redistribuição.
 - A integração com ficha/personagem depende do contrato RULES/CHAR/CORE e não faz parte desta primeira entrega.
