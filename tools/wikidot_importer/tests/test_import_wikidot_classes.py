@@ -1,7 +1,10 @@
 import unittest
 import sys
+import json
+import tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from audit_import import audit_file
 from import_wikidot_classes import (
     classify, discover_classes, discover_subclasses, extract_page, is_archived_ua, parse_html,
 )
@@ -120,6 +123,24 @@ class ImporterTests(unittest.TestCase):
             record["source_label"],
             "Sword Coast Adventurer's Guide, Xanathar's Guide to Everything",
         )
+
+    def test_audit_detects_archived_ua_by_issue_number(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "classes-2014.json"
+            path.write_text(json.dumps({
+                "edition": "2014",
+                "classes": [],
+                "subclasses": [{
+                    "name": "Old subclass",
+                    "source_label": "Unearthed Arcana 66 - Fighter, Rogue, Wizard",
+                    "source_url": "https://dnd5e.wikidot.com/barbarian:old",
+                    "features": [],
+                }],
+                "failures": [],
+            }), encoding="utf-8")
+            report = audit_file(path)
+        self.assertEqual(len(report["old_ua_retained"]), 1)
+        self.assertEqual(report["old_ua_retained"][0]["ua_issue"], 66)
 
     def test_classifies_ua_and_homebrew(self):
         self.assertEqual(classify("Psion (UA5)"), "unearthed_arcana_archived")
