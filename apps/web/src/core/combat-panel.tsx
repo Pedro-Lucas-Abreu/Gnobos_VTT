@@ -17,13 +17,14 @@ const DEFENCES=[["resist","Resistente"],["immune","Imune"],["vulnerable","Vulner
 function StatForm({initial,label,disabled,onSave}:{initial:StatBlock;label:string;disabled?:boolean;onSave:(stats:StatBlock)=>void}){
   const [draft,setDraft]=useState<Record<string,string>>({});
   const value=(k:Field)=>draft[k]??String(initial[k]);
-  const [extra,setExtra]=useState(()=>({damageType:initial.damageType,attacks:initial.attacks,legendary:initial.legendary,resist:initial.resist??[],immune:initial.immune??[],vulnerable:initial.vulnerable??[]}));
+  const [extra,setExtra]=useState(()=>({size:initial.size,damageType:initial.damageType,attacks:initial.attacks,legendary:initial.legendary,resist:initial.resist??[],immune:initial.immune??[],vulnerable:initial.vulnerable??[]}));
   const defence=(kind:DamageKind)=>DEFENCES.find(([k])=>extra[k].includes(kind))?.[0]??"";
   const defend=(kind:DamageKind,as:string)=>setExtra({...extra,...Object.fromEntries(DEFENCES.map(([k])=>[k,[...extra[k].filter(t=>t!==kind),...(k===as?[kind]:[])]]))});
   const parsed=parseStats({...Object.fromEntries(FIELDS.map(([k])=>[k,k==="damage"?value(k).replace(/\s/g,""):value(k).trim()===""?NaN:Number(value(k))])),
     ...Object.fromEntries(Object.entries(extra).filter(([,v])=>v!==undefined&&!(Array.isArray(v)&&!v.length)))});
   return <form className="stat-form" onSubmit={e=>{e.preventDefault();if(parsed){onSave(parsed);setDraft({});}}}>
     {FIELDS.map(([k,text])=><label key={k}>{text}<input value={value(k)} inputMode={k==="damage"?"text":"numeric"} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}
+    <label>Tamanho<select value={extra.size??1} onChange={e=>setExtra({...extra,size:Number(e.target.value)===1?undefined:Number(e.target.value)})}><option value={1}>Até Médio (1 casa)</option><option value={2}>Grande</option><option value={3}>Enorme</option><option value={4}>Imenso</option></select></label>
     <details><summary>Tipos de dano e resistências</summary>
       <label>Tipo do ataque<select value={extra.damageType??""} onChange={e=>setExtra({...extra,damageType:(e.target.value||undefined) as DamageKind|undefined})}><option value="">Da arma</option>{DAMAGE_KINDS.map(k=><option key={k} value={k}>{DAMAGE_TYPE_NAMES[k]}</option>)}</select></label>
       <label>Ataques por ação<input value={extra.attacks??""} inputMode="numeric" placeholder="da classe" onChange={e=>setExtra({...extra,attacks:e.target.value?Number(e.target.value):undefined})}/></label>

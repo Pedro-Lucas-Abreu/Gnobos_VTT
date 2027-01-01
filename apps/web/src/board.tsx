@@ -9,7 +9,7 @@ import { decodeAppearanceId } from "@gnobos/world/characters/ref";
 import { createCompositionCache } from "@gnobos/world/characters/cache";
 import type { ModularAppearance, Direction as Facing } from "@gnobos/world/characters/appearance";
 import { TILE } from "@gnobos/world/demo";
-import { cellAt, center, corners, gridSize } from "../../../packages/world/src/hex.ts";
+import { cellAt, center, corners, gridSize, middle } from "../../../packages/world/src/hex.ts";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
 import type { Avatar, SceneViewV1, TableView, PublishedSceneV1 } from "@gnobos/protocol";
 
@@ -125,15 +125,15 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?
   else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
 }
 
-export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, sizes, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;sizes?:ReadonlyMap<string,number>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const hex=scene.grid.hex,size=gridSize(hex,scene.grid.width,scene.grid.height);
   const W=raster?raster.width*scale:size.width*TILE,H=raster?raster.height*scale:size.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, fog });
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, fog };
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
@@ -209,7 +209,9 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           g.fillStyle(0xe0bd78,0.22).fillRect(at.x-12,at.y-12,24,24);
         }
         for(const [id,a] of Object.entries(view.players)){
-          const {x:X,y:Y}=mid(hex,a);
+          // Big creatures are drawn over the middle of all the cells they cover.
+          const n=current.current.sizes?.get(id)??1,anchor=center(hex,a),over=middle(hex,a,n),corner=mid(hex,a);
+          const X=corner.x+(over.x-anchor.x)*TILE,Y=corner.y+(over.y-anchor.y)*TILE;
           let pos=this.positions.get(id);
           if(!pos){pos={x:X,y:Y};this.positions.set(id,pos);}
           const moving=Math.abs(pos.x-X)+Math.abs(pos.y-Y)>1;
@@ -219,7 +221,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const since=this.shaking.map(i=>i.x===a.x&&i.y===a.y?performance.now()-i.at-IMPACT_DELAY:-1).find(t=>t>=0&&t<SHAKE_MS);
           const x=Math.round(pos.x+(since===undefined?0:Math.sin(since/18)*5*(1-since/SHAKE_MS))),y=Math.round(pos.y);
           const bob=moving?Math.floor(time/90)%2:0;
-          g.fillStyle(0x181a22,0.65).fillEllipse(x,y+10,22,9);
+          g.fillStyle(0x181a22,0.65).fillEllipse(x,y+10*n,22*n,9*n);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
           // Held briefly so the walk cycle doesn't flicker between grid steps.
           if(moving)this.walkingUntil.set(id,time+200);
@@ -228,17 +230,17 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const portrait=current.current.portraits?.get(id);
           // A picture chosen by hand wins over the bestiary's.
           const tile=portrait?undefined:this.monster(current.current.art?.get(id));
-          if(portrait)this.drawPortrait(id,portrait,a,x,y);
-          else if(tile)this.drawMonster(id,tile,a,x,y);
+          if(portrait)this.drawPortrait(id,portrait,a,x,y,n);
+          else if(tile)this.drawMonster(id,tile,a,x,y,n);
           else if(custom)this.drawSprite(id,custom,a,x,y,time<(this.walkingUntil.get(id)??0),time);
           else{this.images.get(id)?.destroy();this.images.delete(id);}
-          if(portrait){g.lineStyle(2,Number.parseInt(a.color.slice(1),16),1).strokeCircle(x,y,15);}
+          if(portrait){g.lineStyle(2,Number.parseInt(a.color.slice(1),16),1).strokeCircle(x,y,15*n);}
           else if(custom||tile){/* drawn as an image */}
           else if(look)drawCharacter(g,look,a,x,y,time<(this.walkingUntil.get(id)??0),time);
           else (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
           let label=this.labels.get(id);
           if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#21232c",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
-          label.setPosition(x,portrait||tile?y-18:custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
+          label.setPosition(x,portrait||tile?y-2-16*n:custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
         }
         this.spreadLabels();
         this.showImpacts();
@@ -273,13 +275,13 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           image.src=`/monsters/${id}.png`;
         }
       }
-      drawMonster(id:string,key:string,a:Avatar,x:number,y:number){
+      drawMonster(id:string,key:string,a:Avatar,x:number,y:number,n=1){
         let node=this.images.get(id);
         if(!node){node=this.add.image(x,y,key).setDepth(.5);this.images.set(id,node);}
-        node.setTexture(key).setOrigin(.5,.5).setDisplaySize(32,32).setPosition(x,y-1).setAlpha(a.connected?1:.4);
+        node.setTexture(key).setOrigin(.5,.5).setDisplaySize(32*n,32*n).setPosition(x,y-1).setAlpha(a.connected?1:.4);
       }
       // The chosen picture, cut to a circle.
-      drawPortrait(id:string,{hash,image}:{hash:string;image:HTMLImageElement},a:Avatar,x:number,y:number){
+      drawPortrait(id:string,{hash,image}:{hash:string;image:HTMLImageElement},a:Avatar,x:number,y:number,n=1){
         const key=`token-${hash}`;
         if(!this.textures.exists(key)){
           const canvas=document.createElement("canvas");canvas.width=canvas.height=96;
@@ -290,7 +292,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         }
         let node=this.images.get(id);
         if(!node){node=this.add.image(x,y,key).setDepth(.5);this.images.set(id,node);}
-        node.setTexture(key).setOrigin(.5,.5).setDisplaySize(30,30).setPosition(x,y).setAlpha(a.connected?1:.4);
+        node.setTexture(key).setOrigin(.5,.5).setDisplaySize(30*n,30*n).setPosition(x,y).setAlpha(a.connected?1:.4);
       }
       showMarks(now:number){
         const live=current.current.marks.filter(m=>now-m.at<(m.kind==="ping"?PING_MS:MARK_MS));

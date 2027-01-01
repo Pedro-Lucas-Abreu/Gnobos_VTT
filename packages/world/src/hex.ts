@@ -47,6 +47,22 @@ export function* disk(hex: Hex, at: Cell, radius: number): Iterable<Cell> {
     if (reach(hex, at, { x, y }) <= radius) yield { x, y };
   }
 }
+/**
+ * The cells a creature stands on. On squares `size` is the side of the block and `at` its
+ * top left corner; on hexes it is a triangle of three around `at` and its east side, or a
+ * hexagon of radius 1 or 2 centred on `at`.
+ */
+export function footprint(hex: Hex, at: Cell, size = 1): Cell[] {
+  if (size <= 1) return [{ x: at.x, y: at.y }];
+  if (!hex) return Array.from({ length: size * size }, (_, i) => ({ x: at.x + i % size, y: at.y + Math.floor(i / size) }));
+  if (size === 2) return [{ x: at.x, y: at.y }, { x: at.x + 1, y: at.y }, { x: at.x + (at.y & 1), y: at.y + 1 }];
+  return [...disk(true, at, size - 2)];
+}
+/** Where a creature's picture goes: the middle of its cells. */
+export function middle(hex: Hex, at: Cell, size = 1) {
+  const all = footprint(hex, at, size).map(cell => center(hex, cell));
+  return { x: all.reduce((sum, p) => sum + p.x, 0) / all.length, y: all.reduce((sum, p) => sum + p.y, 0) / all.length };
+}
 /** Straight run of hexes. `side` picks which cell wins when the line follows an edge. */
 export function hexLine(a: Cell, b: Cell, side = 1): Cell[] {
   const n = hexDistance(a, b), from = axial(a), to = axial(b), cells: Cell[] = [];

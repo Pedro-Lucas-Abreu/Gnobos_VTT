@@ -1,4 +1,4 @@
-import { reach } from "../../../packages/world/src/hex.ts";
+import { footprint, reach } from "../../../packages/world/src/hex.ts";
 import { attacksPerAction } from "../../../packages/rules/src/progression/derive.ts";
 import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
 import type { Sheet } from "@gnobos/protocol";
@@ -157,7 +157,17 @@ export class Combat {
   }
   get fighting() { return !!this.encounter; }
   /** Fallen foes can be walked over. */
-  private standing(cell: Cell) { return [...this.npcs.values()].find(n => n.x === cell.x && n.y === cell.y && this.hpOf(n.id) > 0); }
+  private cellsOf(id: string, at: Cell = this.position(id)!) { return footprint(this.host.grid().hex, at, this.npcs.has(id) ? this.statsOf(id).size : 1); }
+  private standing(cell: Cell, except?: string) {
+    return [...this.npcs.values()].find(n => n.id !== except && this.hpOf(n.id) > 0 && this.cellsOf(n.id).some(c => c.x === cell.x && c.y === cell.y));
+  }
+  private seenNpc(id: string) { return this.cellsOf(id).some(c => this.host.seen(c)); }
+  /** The shortest distance between two creatures, and whether any cell of one sees any of the other within it. */
+  private between(a: string, b: string, range: number) {
+    const grid = this.host.grid(), pairs = this.cellsOf(a).flatMap(from => this.cellsOf(b).map(to => [from, to] as const));
+    const distance = Math.min(...pairs.map(([from, to]) => reach(grid.hex, from, to)));
+    return { distance, clear: pairs.some(([from, to]) => reach(grid.hex, from, to) <= range && lineOfSight(grid, from, to)) };
+  }
   blocks(cell: Cell) { return !!this.standing(cell); }
   /** A foe the party cannot see, which a player has just walked into. */
   ambush(cell: Cell) { const foe = this.standing(cell); return !!foe && this.hidden(foe.id); }
@@ -176,7 +186,7 @@ export class Combat {
   private hpOf(id: string) { return this.encounter?.combatants.find(c => c.id === id)?.hp ?? this.hp.get(id) ?? this.statsOf(id).hpMax; }
   private nameOf(id: string) { return this.npcs.get(id)?.name ?? this.host.heroes().find(h => h.id === id)?.name ?? this.names.get(id) ?? "Aventureiro"; }
   private position(id: string): Cell | undefined { return this.npcs.get(id) ?? this.host.heroes().find(h => h.id === id); }
-  private hidden(id: string) { const npc = this.npcs.get(id); return !!npc && !this.host.seen(npc); }
+  private hidden(id: string) { const npc = this.npcs.get(id); return !!npc && !this.seenNpc(id); }
   private record(gm: string, player: string | null = gm) { this.log = [{ gm, player }, ...this.log].slice(0, LOG); }
 
   private effects(id: string) {
@@ -232,8 +242,7 @@ export class Combat {
   private usesKey(id: string, effect: string) { return `${id}:${effect}`; }
 
   private odds(actorId: string, targetId: string) {
-    const from = this.position(actorId)!, to = this.position(targetId)!;
-    const adjacent = reach(this.host.grid().hex, from, to) <= 1;
+    const adjacent = this.between(actorId, targetId, 1).distance <= 1;
     const held = this.conditions.get(targetId) ?? [];
     return { mode: attackMode(this.conditions.get(actorId) ?? [], held, adjacent), adjacent, held };
   }
@@ -306,7 +315,7 @@ export class Combat {
     const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
     // One message for unknown and unseen targets, so ids cannot be probed.
     if (actorId === targetId || !from || !to || (this.npcs.has(targetId) && this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
-    if (reach(this.host.grid().hex, from, to) > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
+    if (!this.between(actorId, targetId, stats.range).clear) return "Alvo fora de alcance.";
     const turn = this.now();
     if (!reaction && turn.swings > 0 && this.canAct(actorId)) turn.swings--;
     else {
@@ -347,7 +356,7 @@ export class Combat {
     // With a class chosen, spells use its numbers instead of the weapon attack bonus.
     const magic = build ? proficiencyBonus(build.level) + build.casting : stats.attack, dice = spellDice(spell, build);
     if (!from || !to || (!healing && actorId === targetId) || (this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
-    if (reach(this.host.grid().hex, from, to) > spell.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
+    if (!this.between(actorId, targetId, spell.range).clear) return "Alvo fora de alcance.";
     const used = this.used.get(actorId) ?? 0;
     if (spell.slot && used >= spellSlots(build)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
     const turn = this.now(), acting = !reaction && !spell.bonus;
@@ -538,7 +547,8 @@ export class Combat {
         return;
       case "npc:add": {
         if (this.npcs.size >= MAX_NPCS) return "Limite de inimigos.";
-        if (!this.free(command)) return "Casa ocupada ou bloqueada.";
+        if (!this.free(command, command.stats.size))
+          return (command.stats.size ?? 1) > 1 ? "Sem espaço: esta criatura ocupa várias casas. Escolha o canto superior esquerdo de uma área livre." : "Casa ocupada ou bloqueada.";
         // Random, so players cannot count the foes they have not seen.
         const id = `npc-${randomBytes(4).toString("hex")}`;
         this.npcs.set(id, { id, name: command.name, x: command.x, y: command.y, ...(command.art ? { art: command.art } : {}) });
@@ -548,7 +558,7 @@ export class Combat {
       }
       case "npc:move": {
         const npc = this.npcs.get(command.id);
-        if (!npc || !this.free(command)) return "Casa ocupada ou bloqueada.";
+        if (!npc || !this.free(command, this.statsOf(npc.id).size, npc.id)) return "Casa ocupada ou bloqueada.";
         npc.x = command.x; npc.y = command.y;
         return;
       }
@@ -584,8 +594,11 @@ export class Combat {
       }
     }
   }
-  private free(cell: Cell) {
-    return canWalk(this.host.grid(), cell) && !this.blocks(cell) && !this.host.heroes().some(h => h.x === cell.x && h.y === cell.y);
+  /** Whether every cell a creature of this size would cover is open ground. */
+  private free(anchor: Cell, size = 1, except?: string) {
+    const grid = this.host.grid();
+    return footprint(grid.hex, anchor, size).every(cell =>
+      canWalk(grid, cell) && !this.standing(cell, except) && !this.host.heroes().some(h => h.x === cell.x && h.y === cell.y));
   }
 
   private togglesFor(id: string) {
@@ -607,7 +620,7 @@ export class Combat {
       // A fallen foe shows on the map either way.
       const health = hp === 0 ? "down" : !gm && hides.includes("health") ? "unknown" : hp * 2 <= stats.hpMax ? "bloodied" : hp < stats.hpMax ? "hurt" : "ok";
       return {
-        id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y, ...(npc?.art ? { art: npc.art } : {}),
+        id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y, ...(npc?.art ? { art: npc.art } : {}), ...(npc && (stats.size ?? 1) > 1 ? { size: stats.size } : {}),
         health, conditions: !gm && hides.includes("conditions") ? [] : this.conditions.get(id) ?? [],
         exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),

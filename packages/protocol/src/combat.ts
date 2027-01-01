@@ -64,6 +64,8 @@ export type StatBlock = Readonly<{
   attacks?: number;
   /** Failed saving throws that can be turned into successes between rests. */
   legendary?: number;
+  /** Cells across: 2 for Large, 3 for Huge, 4 for Gargantuan. */
+  size?: number;
 }>;
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
@@ -98,6 +100,8 @@ export type FighterViewV1 = Readonly<{
   id: string; name: string; kind: "player" | "npc"; x: number; y: number;
   /** A foe's picture from the bestiary, by monster id. */
   art?: string;
+  /** Cells across, when more than one; `x` and `y` are the footprint's anchor. */
+  size?: number;
   /** "bloodied" is half the hit points or less; "unknown" when the master hides it. */
   health: "ok" | "hurt" | "bloodied" | "down" | "unknown"; conditions: readonly CombatCondition[];
   /** Levels of exhaustion, hidden along with the conditions. */
@@ -130,13 +134,14 @@ const exact = (o: Record<string, unknown>, keys: readonly string[]) => Object.ke
 export function parseStats(value: unknown): StatBlock | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const s = value as Record<string, unknown>;
-  const optional = ["damageType", "resist", "immune", "vulnerable", "attacks", "legendary"].filter(k => s[k] !== undefined);
+  const optional = ["damageType", "resist", "immune", "vulnerable", "attacks", "legendary", "size"].filter(k => s[k] !== undefined);
   if (!exact(s, ["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional])) return;
   if (!int(s.hpMax, 1, 999) || !int(s.ac, 0, 40) || !int(s.attack, -20, 30) || !int(s.initiative, -20, 20) || !int(s.speed, 0, 24) || !int(s.range, 1, 30)) return;
   // One dice group and an optional bonus, such as 1d8+3.
   if (typeof s.damage !== "string" || !/^([1-9]|1\d|20)d(4|6|8|10|12|20)([+-]\d{1,2})?$/.test(s.damage)) return;
   const list = (v: unknown) => v === undefined || Array.isArray(v) && v.every(isKind) && new Set(v).size === v.length;
   if (s.damageType !== undefined && !isKind(s.damageType) || !list(s.resist) || !list(s.immune) || !list(s.vulnerable)) return;
+  if (s.size !== undefined && !int(s.size, 1, 4)) return;
   if (s.attacks !== undefined && !int(s.attacks, 1, 9) || s.legendary !== undefined && !int(s.legendary, 0, 9)) return;
   return Object.fromEntries(["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional].map(k => [k, s[k]])) as unknown as StatBlock;
 }

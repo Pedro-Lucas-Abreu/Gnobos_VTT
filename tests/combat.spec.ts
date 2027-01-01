@@ -48,13 +48,13 @@ test("a bestiary foe arrives with its own picture",async({browser})=>{
     await gm.getByRole("button",{name:"Criar mesa como mestre"}).click();
     await gm.getByRole("tab",{name:"Combate"}).click();
     await gm.getByRole("button",{name:"Novo inimigo"}).click();
-    await gm.getByLabel("Procurar criatura").fill("skeleton");
+    await gm.getByLabel("Procurar criatura").fill("Ancient Red");
     await gm.locator(".poi-card button.poi-entry").first().click();
     await expect(gm.locator("img.monster-art")).toBeVisible();
     await gm.getByRole("button",{name:"Escolher casa no mapa"}).click();
     const board=gm.getByTestId("board");await expect(board.locator("canvas")).toBeVisible();
     const box=(await board.boundingBox())!,zoom=Math.min(box.width/(832+36),box.height/(544+36));
-    await board.click({position:{x:box.width/2+(5.5*32-416)*zoom,y:box.height/2+(14.5*32-272)*zoom}});
+    await board.click({position:{x:box.width/2+(3.5*32-416)*zoom,y:box.height/2+(1.5*32-272)*zoom}});
     await gm.waitForTimeout(900);
     await gm.screenshot({path:"/tmp/night/foe.png"});
   }finally{await gm.close();}

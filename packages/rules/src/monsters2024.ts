@@ -25,10 +25,12 @@ export function withDefences(monster:Monster):Monster{
   const entries=monster.sections.flatMap(([,list])=>list);
   const hit=entries.map(([,text])=>/Attack Roll:.*?Hit: \d+ (?:\([^)]*\) )?(\w+) damage/.exec(text)?.[1]?.toLowerCase()).find(Boolean) as DamageKind|undefined;
   const multi=entries.find(([name])=>name==="Multiattack")?.[1].match(/makes (\w+)/)?.[1];
+  const size={Large:2,Huge:3,Gargantuan:4}[monster.lines[0]?.split(" ")[0] as "Large"];
   const resist=listed("Resistances"),immune=listed("Immunities"),vulnerable=listed("Vulnerabilities");
   return {...monster,stats:{...monster.stats,
     ...(hit&&DAMAGE_KINDS.includes(hit)?{damageType:hit}:{}),
     ...(resist.length?{resist}:{}),...(immune.length?{immune}:{}),...(vulnerable.length?{vulnerable}:{}),
+    ...(size?{size}:{}),
     ...(multi&&NUMBERS[multi]?{attacks:NUMBERS[multi]}:{}),
     // The SRD entries here do not carry the daily count; three is the usual one.
     ...(entries.some(([name])=>name.startsWith("Legendary Resistance"))?{legendary:3}:{}),
