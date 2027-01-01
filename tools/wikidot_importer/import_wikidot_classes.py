@@ -52,6 +52,7 @@ LEVEL_FEATURE = re.compile(
 )
 UA_MARKERS = re.compile(r"\bUA\d*\b|unearthed arcana|playtest", re.I)
 UA_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+UA_ISSUE = re.compile(r"(?:unearthed\s+arcana|\bUA)\s*#?\s*(\d+)\b", re.I)
 UA_CUTOFF_YEAR = 2020
 HOME_MARKERS = re.compile(r"homebrew|unofficial", re.I)
 
@@ -167,11 +168,16 @@ def absolute_links(events: Iterable[dict], page_url: str, host: str) -> list[Lin
 
 
 def is_archived_ua(value: str) -> bool:
-    """Return true only when UA material is explicitly dated before 2020."""
+    """Identify UA published before 2020 using its year or official issue number."""
     if not UA_MARKERS.search(value):
         return False
     year_match = UA_YEAR.search(value)
-    return bool(year_match and int(year_match.group()) < UA_CUTOFF_YEAR)
+    if year_match:
+        return int(year_match.group()) < UA_CUTOFF_YEAR
+    issue_match = UA_ISSUE.search(value)
+    # The official D&D 5e UA archive numbers issues 1–66 from 2015–2019;
+    # issue 67 begins the 2020 series. Keep unknown/unlabelled material for review.
+    return bool(issue_match and int(issue_match.group(1)) <= 66)
 
 
 def classify(label: str, context: str = "") -> str:
@@ -222,6 +228,8 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
             path = unquote(urlparse(url).path).lower()
             if any(x in path for x in ("spell:", "feat:", "item:", "weapon:", "armor:")):
                 continue
+            if UA_MARKERS.search(event["label"]) and re.search(r"unearthed\s+arcana\s+\d+|\bUA\s*#?\d+", event["label"], re.I):
+                continue
             if SUBCLASS_HEADING.search(section):
                 saw_subclass_section = True
                 category = classify(event["label"], section)
@@ -247,11 +255,22 @@ def discover_subclasses(events: list[dict], page_url: str, host: str) -> list[di
                     "url": link.url,
                     "category": category,
                 })
-    deduped: dict[str, dict] = {}
+    # Prefer a published page over a playtest page when both describe the same subclass.
+    by_name: dict[str, list[dict]] = {}
     for item in selected:
-        if item["url"] != page_url:
-            deduped[item["url"]] = item
-    return list(deduped.values())
+        if item["url"] == page_url:
+            continue
+        key = re.sub(r"\s*\((?:UA|20\d{2})\)\s*$", "", clean(item["name"]), flags=re.I).casefold()
+        by_name.setdefault(key, []).append(item)
+    deduped: list[dict] = []
+    for candidates in by_name.values():
+        candidates.sort(key=lambda item: (
+            item["category"] == "unearthed_arcana",
+            urlparse(item["url"]).path.lower().endswith("-ua"),
+            item["url"],
+        ))
+        deduped.append(candidates[0])
+    return deduped
 
 
 def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
@@ -268,7 +287,8 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
         header_row_index = next(
             (
                 index for index, row in enumerate(table)
-                if {"level", "features"}.issubset({clean(cell).lower() for cell in row})
+                if "level" in {clean(cell).lower() for cell in row}
+                and ({"features", "class features"} & {clean(cell).lower() for cell in row})
             ),
             None,
         )
@@ -276,7 +296,7 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
             continue
         headers = [clean(cell).lower() for cell in table[header_row_index]]
         level_index = headers.index("level")
-        feature_index = headers.index("features")
+        feature_index = next(i for i, header in enumerate(headers) if header in {"features", "class features"})
         for row in table[header_row_index + 1:]:
             if len(row) <= max(level_index, feature_index):
                 continue
