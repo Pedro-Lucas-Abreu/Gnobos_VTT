@@ -20,9 +20,11 @@
 - A execução anterior encontrou falha no `source_label`; corrigida em `c327d88` e o CI subsequente ficou verde.
 
 ## Política de curadoria
-- Desconsiderar Unearthed Arcana explicitamente datada antes de 2020.
-- Manter UA de 2020 em diante quando não houver versão oficial posterior; versão oficial prevalece sobre UA.
-- UA sem ano explícito não é descartada automaticamente; precisa de auditoria manual para evitar falsos positivos.
+- Desconsiderar Unearthed Arcana anterior a 2020; o arquivo oficial numera UA #1–66 em 2015–2019 e #67+ a partir de 2020.
+- Manter UA #67+ quando não houver versão oficial posterior; versão oficial prevalece sobre UA.
+- Ao encontrar versões duplicadas, escolher publicação oficial; entre versões UA, preferir o artigo mais recente quando a cronologia estiver disponível.
+- UA sem ano/número identificável não é descartada automaticamente; precisa de auditoria manual para evitar falsos positivos.
+- Progressão reconhece `Features` e `Class Features`, pois o formato 2024 usa este último.
 - Mystic e Psion não são classes canônicas.
 
 ## Pendências / riscos
