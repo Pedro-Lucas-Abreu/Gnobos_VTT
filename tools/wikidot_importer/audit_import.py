@@ -34,9 +34,9 @@ def audit_file(path: Path) -> dict:
     old_ua = []
     for item in [*classes, *subclasses]:
         source = " ".join(str(item.get(key) or "") for key in ("name", "source_label", "text"))
-        if re.search(r"unearthed arcana|\\bUA\\d*\\b|playtest", source, re.I):
-            years = [int(year) for year in re.findall(r"\\b(?:19|20)\\d{2}\\b", source)]
-            issue_match = re.search(r"(?:unearthed\\s+arcana|\\bUA)\\s*#?\\s*(\\d+)\\b", source, re.I)
+        if re.search(r"unearthed arcana|\bUA\d*\b|playtest", source, re.I):
+            years = [int(year) for year in re.findall(r"\b(?:19|20)\d{2}\b", source)]
+            issue_match = re.search(r"(?:unearthed\s+arcana|\bUA)\s*#?\s*(\d+)\b", source, re.I)
             old_by_year = bool(years and min(years) < 2020)
             old_by_issue = bool(issue_match and int(issue_match.group(1)) <= 66)
             if old_by_year or old_by_issue:
@@ -50,6 +50,12 @@ def audit_file(path: Path) -> dict:
             "classes_without_progression": sum(not item.get("progression") for item in classes),
             "classes_without_features": sum(not item.get("features") for item in classes),
             "subclasses_without_source_label": sum(not item.get("source_label") for item in subclasses),
+            "subclasses_without_features": sum(not item.get("features") for item in subclasses),
+            "subclass_features_without_level": sum(
+                feature.get("level") is None
+                for item in subclasses
+                for feature in item.get("features", [])
+            ),
         },
         "class_categories": dict(Counter(item.get("category", "unknown") for item in classes)),
         "subclass_categories": dict(Counter(item.get("category", "unknown") for item in subclasses)),
