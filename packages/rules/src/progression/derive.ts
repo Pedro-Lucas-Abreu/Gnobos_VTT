@@ -3,7 +3,7 @@ import {
   ABILITY_IDS, ABILITY_NAMES, CASTING_ABILITY, CLASS_NAMES, COMBAT_SPELLS, SKILLS, SKILL_IDS, abilityMod, attackMod, initiativeMod, proficiencyBonus, saveMod, signed, skillMod,
   type AbilityId, type Build, type ClassId, type HeroList, type Sheet, type StatBlock,
 } from "../../../protocol/src/index.ts";
-import { ARMOR, CATALOG, SPECIES, subclassFor, type ClassTable, type TraitRef, type WeaponRef } from "./catalog.ts";
+import { ARMOR, CATALOG, SPECIES, reviewedCastingSubclass, subclassFor, type ClassTable, type TraitRef, type WeaponRef } from "./catalog.ts";
 
 import { magicInitiateGrants } from "./feat-mechanics.ts";
 import { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
@@ -31,14 +31,42 @@ export function trainingOf(sheet: Sheet, entering?: ClassId): readonly string[] 
 }
 export const usesWeapon = (training: readonly string[], w: WeaponRef) => training.includes(w.martial ? "martial-weapons" : "simple-weapons") || training.includes(`${w.id}s`);
 
-export const classSlotsOf = (sheet: Sheet, id: ClassId): readonly number[] => CATALOG.classes[id].slots[classLevelOf(sheet, id) - 1] ?? [];
-const FULL_CASTERS = ["bard", "cleric", "druid", "sorcerer", "wizard"] as const;
 const HALF_CASTERS = ["paladin", "ranger"] as const;
-/** Combined Spellcasting slots. Pact Magic is its own pool, even when a hero has both. */
+export type ClassCastingProgression = Readonly<{
+  ability: AbilityId; factor: "full"|"half"|"third"|"pact";
+  prepared: readonly number[]; cantrips: readonly number[]; slots: readonly (readonly number[])[];
+  spellList: ClassId; fixedCantrip?: string;
+}>;
+const THIRD_PREPARED = [0,0,3,4,4,4,5,6,6,7,8,8,9,10,10,11,11,11,12,13];
+/** The single-class third-caster table advances on class levels 3, 4, 7, 10, 13, 16 and 19. */
+const THIRD_SLOTS = Array.from({length:20},(_,i)=>i<2?[]:CATALOG.classes.wizard.slots[Math.ceil((i+1)/3)-1]!);
+export function castingProgressionForClass(sheet: Sheet, id: ClassId): ClassCastingProgression | undefined {
+  const level=classLevelOf(sheet,id);
+  if(!level)return;
+  if(level>=3&&reviewedCastingSubclass(id,subclassOf(sheet,id)))return {
+    ability:"int",factor:"third",prepared:THIRD_PREPARED,slots:THIRD_SLOTS,spellList:"wizard",
+    cantrips:Array.from({length:20},(_,i)=>i<2?0:(i<9?2:3)+Number(id==="rogue")),
+    ...(id==="rogue"?{fixedCantrip:"mage-hand"}:{}),
+  };
+  const ability=CASTING_ABILITY[id],table=CATALOG.classes[id];
+  return ability?{ability,factor:id==="warlock"?"pact":(HALF_CASTERS as readonly string[]).includes(id)?"half":"full",prepared:table.prepared,cantrips:table.cantrips,slots:table.slots,spellList:id}:undefined;
+}
+export const castingAbilityForClass = (sheet: Sheet, id: ClassId): AbilityId | undefined => castingProgressionForClass(sheet,id)?.ability;
+export const classSlotsOf = (sheet: Sheet, id: ClassId): readonly number[] => castingProgressionForClass(sheet,id)?.slots[classLevelOf(sheet,id)-1]??[];
+/** Single Spellcasting class uses its own table (also if other class has Pact Magic).
+ * Multiclass Spellcasting: add full levels, ceil each half, floor each third; Pact Magic is separate. */
 export function slotsOf(sheet: Sheet): readonly number[] {
-  const casterLevel = FULL_CASTERS.reduce((sum, id) => sum + classLevelOf(sheet, id), 0)
-    + HALF_CASTERS.reduce((sum, id) => sum + Math.ceil(classLevelOf(sheet, id) / 2), 0);
-  return CATALOG.classes.wizard.slots[casterLevel - 1] ?? [];
+  const levels=classLevelsOf(sheet);
+  const normal=(Object.keys(levels) as ClassId[]).flatMap(id=>{
+    const progression=castingProgressionForClass(sheet,id);
+    return progression&&progression.factor!=="pact"?[{id,progression}]:[];
+  });
+  if(normal.length===1)return classSlotsOf(sheet,normal[0]!.id);
+  const casterLevel=normal.reduce((sum,{id,progression})=>{
+    const level=levels[id]!;
+    return sum+(progression.factor==="half"?Math.ceil(level/2):progression.factor==="third"?Math.floor(level/3):level);
+  },0);
+  return CATALOG.classes.wizard.slots[casterLevel-1]??[];
 }
 export const pactSlotsOf = (sheet: Sheet): readonly number[] => classSlotsOf(sheet, "warlock");
 /** Highest slot usable; not a permission to learn a spell above the individual class limit. */
@@ -85,13 +113,13 @@ export function alwaysPrepared(sheet: Sheet): string[] {
 }
 /** Classes that grant the ability to cast this spell; a spell can legitimately have more than one source. */
 export function spellCastingClasses(sheet: Sheet, spellId: string): ClassId[] {
-  return (Object.keys(classLevelsOf(sheet)) as ClassId[]).filter(id => !!CASTING_ABILITY[id]
+  return (Object.keys(classLevelsOf(sheet)) as ClassId[]).filter(id => !!castingAbilityForClass(sheet,id)
     && (["spells", "cantrips", "arcanum"].some(list => classListOf(sheet, id, list as HeroList).includes(spellId)) || alwaysPreparedForClass(sheet, id).includes(spellId)));
 }
 export function spellcastingAbilityFor(sheet: Sheet, spellId: string, id?: ClassId): AbilityId | undefined {
   const classes = spellCastingClasses(sheet, spellId);
-  if (id) return classes.includes(id) ? CASTING_ABILITY[id] : undefined;
-  if (classes.length) return CASTING_ABILITY[classes[0]!];
+  if (id) return classes.includes(id) ? castingAbilityForClass(sheet,id) : undefined;
+  if (classes.length) return castingAbilityForClass(sheet,classes[0]!);
   const options = listOf(sheet, "options");
   const featGrant = magicInitiateGrants(sheet).find(g => g.spellId === spellId);
   if (featGrant) return featGrant.ability;
@@ -175,8 +203,9 @@ export function figures(sheet: Sheet): Map<string, string> {
   for (const attack of sheet.attacks) put(`Ataque: ${attack.name}`, signed(attackMod(sheet, attack)));
   const levels = classLevelsOf(sheet), multi = Object.keys(levels).length > 1;
   for (const [id, level] of Object.entries(levels) as [ClassId, number][]) {
-    const casting = CASTING_ABILITY[id], table = CATALOG.classes[id];
-    if (!casting) continue;
+    const table = castingProgressionForClass(sheet,id);
+    if (!table) continue;
+    const casting = table.ability;
     const mod = abilityMod(sheet.abilities[casting]) + bonus, suffix = multi ? ` (${CLASS_NAMES[id]})` : "";
     put(`CD das magias${suffix}`, 8 + mod); put(`Ataque mágico${suffix}`, signed(mod));
     if (table.cantrips[level - 1]) put(`Truques${suffix}`, table.cantrips[level - 1]!);
@@ -207,7 +236,7 @@ const damageOf = (sheet: Sheet) => {
 };
 export function buildOf(sheet: Sheet): Build | undefined {
   if (!sheet.classId) return;
-  const casting = CASTING_ABILITY[sheet.classId];
+  const casting = castingAbilityForClass(sheet,sheet.classId);
   const build: Build = { classId: sheet.classId, level: sheet.level, casting: casting ? clamp(abilityMod(sheet.abilities[casting]), -5, 10) : 0 };
   if (!sheet.hero) return build;
   const spellcasting: Record<string, number> = {};

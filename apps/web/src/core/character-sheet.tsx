@@ -1,6 +1,8 @@
 import {useState} from "react";
 import {CLASS_IDS,CLASS_NAMES,proficiencyBonus,type Build,type ClassId,type StatBlock,
-  abilityMod,CASTING_ABILITY,type Sheet} from "@gnobos/protocol";
+  abilityMod,type Sheet} from "@gnobos/protocol";
+
+import {castingAbilityForClass} from "../../../../packages/rules/src/progression/derive.ts";
 
 export {CLASS_NAMES};
 const HIT_DIE:Record<ClassId,number>={barbarian:12,bard:8,cleric:8,druid:8,fighter:10,monk:8,paladin:10,ranger:10,rogue:8,sorcerer:6,warlock:8,wizard:6};
@@ -29,7 +31,7 @@ export function ClassPicker({saved,sheet,disabled,onSuggest,onBuild}:{saved?:Bui
   // Numbers already typed into the D&D sheet are not asked for again.
   const [classId,setClass]=useState<ClassId|"">(saved?.classId??sheet?.classId??""),[level,setLevel]=useState(saved?.level??sheet?.level??1);
   const from=(score:number|undefined)=>Math.max(-5,Math.min(5,abilityMod(score??10)));
-  const cast=sheet?.classId?CASTING_ABILITY[sheet.classId]:undefined;
+  const cast=sheet?.classId?castingAbilityForClass(sheet,sheet.classId):undefined;
   const [mods,setMods]=useState({str:from(sheet?.abilities.str),dex:from(sheet?.abilities.dex),con:from(sheet?.abilities.con),
     casting:saved?.casting??(cast?from(sheet?.abilities[cast]):0)}),[weapon,setWeapon]=useState(1);
   const build=(c:ClassId,l:number,casting:number):Build=>({classId:c,level:l,casting});

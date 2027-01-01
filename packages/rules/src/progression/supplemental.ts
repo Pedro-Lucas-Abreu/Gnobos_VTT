@@ -96,7 +96,7 @@ const description = (s: ManualSource, detail = "") => [
 export const manualFeatText = (feat: ManualFeat): string => description(feat, feat.text)+(feat.referenceOnly?" · Apenas referência no compêndio; o mestre deve habilitar a seleção.":"");
 export const manualSubclassText = (subclass: ManualSubclass): string => description(subclass, subclass.summary);
 export function supplementalSubclassName(id: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string | undefined {
-  return supplemental.subclasses.find(s => s.id === id)?.name ?? (isManualSubclass(id) ? "Subclasse da mesa (registro removido)" : undefined);
+  return supplemental.subclasses.find(s => s.id === id)?.name ?? SUBCLASSES[id]?.[0] ?? (isManualSubclass(id) ? "Subclasse da mesa (registro removido)" : undefined);
 }
 export function supplementalFeatName(id: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string | undefined {
   return supplemental.feats.find(f => f.id === id)?.name ?? (isManualFeat(id) ? "Talento da mesa (registro removido)" : undefined);
@@ -110,7 +110,7 @@ export function builtinFeat(record: TableFeat): boolean {
 }
 export function builtinSubclass(record: TableSubclass): boolean {
   const lineage = normal(lineageOf(record)), name = normal(record.name);
-  return subclassesFor(record.classId).some(s => s.id === lineage || normal(s.name) === name || normal(SUBCLASSES[s.id]?.[0] ?? "") === name);
+  return subclassesFor(record.classId).some(s => s.id === lineage || s.id===manualSubclassId(record) || normal(s.name) === name || normal(SUBCLASSES[s.id]?.[0] ?? "") === name);
 }
 function dedup<T extends {id: string; edition?: number}>(items: readonly T[], stable: (item: T) => string): T[] {
   const unique = new Map<string, T>();

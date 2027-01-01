@@ -32,9 +32,12 @@ test("a fighter levels up on a phone: gains, locked options, before and after",a
     await choice(p,"Estilo de luta").getByRole("button",{name:/Defesa/}).click();
     await choice(p,"Maestria com armas").getByRole("button",{name:/Espada longa/}).click();
     const feats=choice(p,"Aumento de atributo ou talento");
-    // A locked option stays in sight and says why.
+    // A locked option can be inspected even in the large, folded catalog.
+    await feats.getByRole("searchbox").fill("Dádiva do Destino");
+    await feats.getByText(/Bloqueadas agora/).click();
     await expect(feats.getByRole("button",{name:/Dádiva do Destino.*Exige nível 19/})).toBeDisabled();
-    await feats.getByRole("button",{name:/Aumento de Atributo/}).click();
+    await feats.getByRole("searchbox").fill("Aumento de Atributo");
+    await feats.getByRole("button",{name:/^Aumento de Atributo/}).click();
     const strength=choice(p,"Aumento de Atributo: atributos").getByRole("button",{name:/^Força/});
     await strength.click();await expect(confirm).toBeDisabled();await strength.click();
     await expect(p.getByRole("row",{name:"Força 16 (+3) 18 (+4)"})).toBeVisible();
@@ -179,6 +182,7 @@ test("the master imports one latest version and the player chooses the shared ma
     await choice(p,"Estilo de luta").getByRole("button",{name:/Defesa/}).click();
     await choice(p,"Maestria com armas").getByRole("button",{name:/Espada longa/}).click();
     const feats=choice(p,"Aumento de atributo ou talento");
+    await feats.getByRole("searchbox").fill("Sentinela da Ponte");
     await expect(feats.getByRole("button",{name:/Sentinela da Ponte 2014/})).toHaveCount(0);
     await feats.getByRole("button",{name:/Sentinela da Ponte 2024.*Aplicação manual/}).click();
     await p.getByRole("button",{name:"Confirmar nível 4"}).click();

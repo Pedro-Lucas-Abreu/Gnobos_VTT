@@ -7,9 +7,10 @@ import {classLevelsOf} from "../../../../packages/rules/src/progression/class-le
 import {CLASS_NAMES} from "./character-sheet.tsx";
 import type {TableSession} from "./session.ts";
 import type {TableRoll} from "./use-features.ts";
+import "../features/characters/rest-prep.css";
 
 // The rules tables are only fetched by people who open a sheet with a class.
-const LevelUp=lazy(()=>import("../features/characters/LevelUp.tsx")),CharacterWizard=lazy(()=>import("../features/characters/CharacterWizard.tsx")),HeroSummary=lazy(()=>import("../features/characters/HeroSummary.tsx"));
+const LevelUp=lazy(()=>import("../features/characters/LevelUp.tsx")),CharacterWizard=lazy(()=>import("../features/characters/CharacterWizard.tsx")),HeroSummary=lazy(()=>import("../features/characters/HeroSummary.tsx")),RestPreparation=lazy(()=>import("../features/characters/RestPreparation.tsx"));
 function classLabel(sheet:Sheet) {
   const levels=Object.entries(classLevelsOf(sheet));
   return levels.length?levels.map(([id,n])=>`${CLASS_NAMES[id as ClassId]} ${n}`).join(" / "):`Nível ${sheet.level}`;
@@ -17,17 +18,20 @@ function classLabel(sheet:Sheet) {
 const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",disadvantage:"Desvantagem"};
 
 export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
-  const {sheet,notice,rolls,party,custom}=session.features;
+  const {sheet,notice,rolls,party,custom,preparation}=session.features;
   const tired=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.exhaustion??0;
   const [draft,setDraft]=useState<Sheet|null>(null);
   // Holds the level being left, so the screen closes by itself once the server raises it.
   const [leaving,setLeaving]=useState<number|null>(null);
   const [creating,setCreating]=useState(false);
+  const [preparing,setPreparing]=useState<string|null>(null);
   const [advantage,setAdvantage]=useState<Advantage>("normal"),[secret,setSecret]=useState(false);
   const [last,setLast]=useState<TableRoll|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const [preparationClosed,setPreparationClosed]=useState(false);
   // The GM opens this screen to look at the group, so no empty form is pushed on them.
   const editing=draft??(sheet===null&&!session.gm?emptySheet():null);
   useEffect(()=>{if(session.gm)session.features.send(SHEET_GET,null);},[session.gm]);
+  useEffect(()=>{if(preparing&&preparation?.ticket!==preparing){setPreparing(null);setError("");if(!notice)setPreparationClosed(true);}},[preparing,preparation,notice]);
 
   async function roll(check:Check){
     if(busy)return;
@@ -49,6 +53,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
   const button=(check:Check,name:string,value:number,mark="")=><button key={check.kind+check.key} className="check-button" disabled={busy||!session.online}
     onClick={()=>void roll(check)}><span>{mark&&<i aria-hidden="true">{mark} </i>}{name}</span><b>{signed(value)}</b></button>;
 
+  if(sheet&&preparing&&preparation?.ticket===preparing)return <Suspense fallback={<main className="customization"><p className="sheet">Carregando magias…</p></main>}><RestPreparation key={preparing} session={session} sheet={sheet} ticket={preparing} onClose={()=>setPreparing(null)}/></Suspense>;
   if(creating)return <Suspense fallback={<main className="customization"><p className="sheet">Carregando regras…</p></main>}><CharacterWizard session={session} replacing={!!sheet} onClose={()=>setCreating(false)}/></Suspense>;
   if(sheet&&leaving===sheet.level)return <Suspense fallback={<main className="customization"><p className="sheet">Carregando regras…</p></main>}><LevelUp session={session} sheet={sheet} onClose={()=>setLeaving(null)}/></Suspense>;
   return <main className="customization">
@@ -63,6 +68,8 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
       {!error&&notice&&!notice.ok&&<span role="alert">{notice.text}</span>}
       {!error&&notice?.ok&&<span role="status">{notice.text}</span>}
     </div>
+    {sheet&&preparation&&!editing&&<section className="sheet rest-available"><div><h2>Preparação de magias disponível</h2><p>Você concluiu um descanso longo. Revise as magias de suas classes antes de usar magia ou iniciar o próximo combate.</p></div><button className="primary" disabled={!session.online} onClick={()=>{setPreparationClosed(false);setPreparing(preparation.ticket);setError("");}}>Preparar magias</button></section>}
+    {preparationClosed&&!preparation&&!notice&&!editing&&<p className="muted" role="status">A janela de preparação foi encerrada.</p>}
     {tired>0&&!editing&&<p className="muted" role="status"><strong>Exaustão {tired}:</strong> {exhaustionText(tired)}</p>}
     {session.gm&&!editing&&<Party party={party} custom={custom}/>}
     {sheet===undefined?<p className="sheet">Carregando ficha…</p>:editing?<SheetForm value={editing} guided={sheet?.hero?sheet.classId:undefined} onChange={setDraft}/>:sheet&&<div className="sheet">

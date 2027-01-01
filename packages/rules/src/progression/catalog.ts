@@ -11,7 +11,7 @@ type Entry = readonly [id: string, level: number];
 export type Package = readonly (readonly [id: string, count: number])[];
 /** Stable id is a lineage, not a publication: use the same id on revised versions. */
 export type SubclassRef = Readonly<{
-  id: string; name: string; summary?: string; edition?: number; source?: string;
+  id: string; name: string; summary?: string; edition?: number; source?: string; partialCasting?: boolean;
   always: Readonly<Record<string, readonly string[]>>; features: readonly Entry[];
 }>;
 export type ClassTable = Readonly<{
@@ -43,11 +43,25 @@ export const REVIEWED_FEATS: readonly FeatRef[] = [
   {id:"speedy",name:"Speedy",type:"general",level:4,feature:"",repeatable:false},
   {id:"boon-of-skill",name:"Boon of Skill",type:"epic-boon",level:19,feature:"",repeatable:false},
 ];
-export const CATALOG = {...data,feats:[...data.feats,...REVIEWED_FEATS]} as Readonly<{
+const SRD_CATALOG = data as Readonly<{
   classes: Readonly<Record<ClassId, ClassTable>>;
   spells: readonly SpellRef[]; feats: readonly FeatRef[]; weapons: readonly WeaponRef[]; armor: readonly ArmorRef[];
   species: readonly SpeciesRef[]; backgrounds: readonly BackgroundRef[]; beasts: readonly BeastRef[];
 }>;
+/** These two reviewed lineages retain their existing supplemental IDs. Only their
+ * class spellcasting procedure is implemented; other features remain manual. */
+export const REVIEWED_CASTING_SUBCLASSES = {
+  fighter: {id:"hb-s-fighter-eldritch-knight",name:"Cavaleiro Arcano (Eldritch Knight)",edition:2024,source:"PHB 2024 · regras de conjuração revisadas",partialCasting:true,
+    summary:"Conjuração parcial com Inteligência, magias da lista de mago e espaços próprios por nível. As demais características da subclasse dependem da mesa.",always:{},features:[]},
+  rogue: {id:"hb-s-rogue-arcane-trickster",name:"Trapaceiro Arcano (Arcane Trickster)",edition:2024,source:"PHB 2024 · regras de conjuração revisadas",partialCasting:true,
+    summary:"Conjuração parcial com Inteligência, magias da lista de mago e Mãos Mágicas como truque fixo. As demais características da subclasse dependem da mesa.",always:{},features:[]},
+} as const satisfies Partial<Record<ClassId,SubclassRef>>;
+export const reviewedCastingSubclass = (classId: ClassId, subclass: string): SubclassRef | undefined => {
+  if(classId!=="fighter"&&classId!=="rogue")return;
+  const row=REVIEWED_CASTING_SUBCLASSES[classId];
+  return row.id===subclass?row:undefined;
+};
+export const CATALOG = {...SRD_CATALOG,feats:[...SRD_CATALOG.feats,...REVIEWED_FEATS]};
 const index = <T extends { id: string }>(items: readonly T[]): ReadonlyMap<string, T> => new Map(items.map(item => [item.id, item]));
 export const SPELLS = index(CATALOG.spells), FEAT_REFS = index(CATALOG.feats), WEAPONS = index(CATALOG.weapons), ARMOR = index(CATALOG.armor);
 /** Progression stores stable SRD spell IDs, not the localized display names. */
@@ -71,7 +85,7 @@ export function newestSubclasses(entries: readonly SubclassRef[]): SubclassRef[]
   return [...byId.values()];
 }
 export function subclassesFor(classId: ClassId, table: ClassTable = CATALOG.classes[classId]): readonly SubclassRef[] {
-  return newestSubclasses([table.subclass, ...(table.subclasses ?? [])]);
+  return newestSubclasses([table.subclass, ...(table.subclasses ?? []), ...(classId==="fighter"||classId==="rogue"?[REVIEWED_CASTING_SUBCLASSES[classId]]:[])]);
 }
 export function subclassFor(classId: ClassId, id?: string): SubclassRef | undefined {
   return subclassesFor(classId).find(s => s.id === id);

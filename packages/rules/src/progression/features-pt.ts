@@ -241,6 +241,8 @@ export const FEATS: Readonly<Record<string, Text>> = {
 };
 
 export const SUBCLASSES: Readonly<Record<string, Text>> = {
+  "hb-s-fighter-eldritch-knight":["Cavaleiro Arcano (Eldritch Knight)","Conjuração parcial implementada; outras características da subclasse dependem da mesa."],
+  "hb-s-rogue-arcane-trickster":["Trapaceiro Arcano (Arcane Trickster)","Conjuração parcial implementada, com Mãos Mágicas fixo; outras características dependem da mesa."],
   "path-of-the-berserker": ["Caminho do Berserker", "Fúria levada ao extremo: mais dano, sem medo e com contra-ataque."],
   "college-of-lore": ["Colégio do Conhecimento", "Mais perícias, magias de outras classes e palavras que atrapalham o inimigo."],
   "life-domain": ["Domínio da Vida", "O melhor curandeiro: suas curas rendem mais."],

@@ -7,6 +7,13 @@ export const SHEET_GET = "sheet:get", SHEET_SAVE = "sheet:save", SHEET_ROLL = "s
 export const SHEET_PARTY = "sheet:party";
 /** Choices for the next level, and for a whole new character. The server builds the sheet from them. */
 export const SHEET_LEVELUP = "sheet:levelup", SHEET_CREATE = "sheet:create";
+export const SHEET_PREPARE = "sheet:prepare", PREPARATION_VIEW = "sheet:preparation";
+/** Private, single-consumption permission opened by a successful long rest. */
+export type PreparationView = Readonly<{ ticket: string }> | null;
+export type RestPreparationPicks = Readonly<{
+  prepared?: Readonly<Partial<Record<ClassId, readonly string[]>>>;
+  wizardCantrips?: readonly string[];
+}>;
 export type PartySheet = Readonly<{ id: string; name: string; sheet: Sheet }>;
 export const ABILITY_IDS = ["str", "dex", "con", "int", "wis", "cha"] as const;
 export type AbilityId = (typeof ABILITY_IDS)[number];
@@ -134,6 +141,23 @@ export function parsePicks(value: unknown): Picks | undefined {
   }
   return data as Picks;
 }
+
+/** Limit lists and reject malformed class keys before the domain validates eligibility. */
+export function parseRestPreparationPicks(value: unknown): RestPreparationPicks | undefined {
+  const d=record(value);
+  if(!d||Object.keys(d).some(k=>k!=="prepared"&&k!=="wizardCantrips"))return;
+  const list=(v:unknown):v is string[]=>Array.isArray(v)&&v.length<=60&&v.every(s=>typeof s==="string"&&/^[a-z0-9-]{1,60}$/.test(s))&&new Set(v).size===v.length;
+  let prepared:RestPreparationPicks["prepared"];
+  if(d.prepared!==undefined){
+    const lists=record(d.prepared);if(!lists)return;
+    const allowed=Object.entries(lists);
+    if(allowed.some(([id,values])=>!CLASS_IDS.includes(id as ClassId)||!list(values)))return;
+    prepared=Object.fromEntries(allowed) as RestPreparationPicks["prepared"];
+  }
+  if(d.wizardCantrips!==undefined&&!list(d.wizardCantrips))return;
+  return {...(prepared?{prepared}:{}),...(d.wizardCantrips!==undefined?{wizardCantrips:d.wizardCantrips as string[]}: {})};
+}
+export const isPreparationTicket=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 
 export const SCORE_METHODS = ["array", "points", "manual"] as const;
 /** A new character: how the scores were made, the scores before the background's bonus, and the picks. */

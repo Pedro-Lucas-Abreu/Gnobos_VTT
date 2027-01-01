@@ -5,7 +5,7 @@ import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
-  CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock, type SlotChoice, type CustomView,
+  CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PREPARE, PREPARATION_VIEW, isPreparationTicket, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock, type SlotChoice, type CustomView,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
 import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
@@ -17,6 +17,7 @@ import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/
 import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
 import { buildSupplementalCatalog } from "../../../packages/rules/src/progression/supplemental.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
+import { applyRestPreparation, planRestPreparation } from "../../../packages/rules/src/progression/rest-preparation.ts";
 import { resolveCastingSource, ritualCastingSources } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { inventoryComponentPlan, consumeSpellMaterials } from "../../../packages/rules/src/cast-inventory.ts";
 import { validateSpell, type Spell } from "../../../packages/rules/src/spells.ts";
@@ -67,6 +68,8 @@ export type FeatureSnapshot = {
   scene: PoiScene; poi: PoiState; rolls: NamedRoll[];
   /** Absent in tables saved before character sheets existed. */
   sheets?: [string, Sheet][];
+  /** Private, unspent post-rest permissions; never included in PartySheet. */
+  preparation?: [string,string][];
   chat?: StoredChat[];
   notes?: StoredNote[];
   inventories?: [string, Inventory][];
@@ -97,6 +100,7 @@ export class TableFeatures {
   private poi: PoiState = initialPoiState(emptyScene());
   private last = new Map<string, number>();
   private sheets = new Map<string, Sheet>();
+  private preparation = new Map<string,string>();
   private chat: StoredChat[] = [];
   private notes: StoredNote[] = [];
   private bags = new Map<string, Inventory>();
@@ -234,6 +238,7 @@ export class TableFeatures {
       const result = applyCreation(command.creation,buildSupplementalCatalog(this.host.custom()));
       if ("error" in result) return this.notice(client, false, result.error);
       const { sheet } = result;
+      this.preparation.delete(this.host.memberOf(client.sessionId));
       this.storeSheet(client, sheet);
       // A new character starts whole, whatever the previous one had been through.
       if (client.sessionId !== this.host.hostId()) this.host.combat.follow(this.host.memberOf(client.sessionId), buildOf(sheet), () => combatStats(sheet, attackRange(sheet)), true);
@@ -248,11 +253,24 @@ export class TableFeatures {
       const result = applyLevelUp(before, command.picks, command.classId,buildSupplementalCatalog(this.host.custom()));
       if ("error" in result) return this.notice(client, false, result.error);
       const after = result.sheet;
+      this.preparation.delete(memberId);
       this.storeSheet(client, after);
       if (client.sessionId !== this.host.hostId()) this.host.combat.follow(memberId, buildOf(after), stats =>
         this.host.combat.known(memberId) ? advanceStats(stats, before, after) : combatStats(after, attackRange(after)));
       this.notice(client, true, `Nível ${after.level} alcançado!`);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
+    this.on(SHEET_PREPARE,700,(client,_actor,command)=>{
+      const memberId=this.host.memberOf(client.sessionId),before=this.sheets.get(memberId);
+      if(!before?.hero||this.host.combat.fighting()||this.preparation.get(memberId)!==command.ticket){
+        this.sendPreparation(client);return this.notice(client,false,"A preparação deste descanso não está mais disponível.");
+      }
+      const result=applyRestPreparation(before,command.picks);
+      if("error" in result)return this.notice(client,false,result.error);
+      this.preparation.delete(memberId);
+      this.storeSheet(client,result.sheet);
+      if(client.sessionId!==this.host.hostId())this.host.combat.follow(memberId,buildOf(result.sheet),stats=>stats);
+      this.notice(client,true,"Magias preparadas para este descanso longo.");
+    },{throttled:client=>this.notice(client,false,"Aguarde um instante e tente novamente.")});
     // Rolls answer on the dice channel, so they share the history and its visibility rules.
     this.on(SHEET_ROLL, 500, (client, actor, command) => {
       try {
@@ -338,6 +356,7 @@ export class TableFeatures {
       if (nextBag && nextBag !== bag) {
         this.bags.set(member, nextBag); this.sendBag(client); this.sendBags(); this.host.changed();
       }
+      this.closeRestPreparation(member);
       if (messages.length) this.notice(client, true, messages.join(" "));
       // Cosmetic effect only; damage/healing remain separate from resource accounting.
       const { spellId: _id, componentMode: _mode, inventoryRevision: _revision, slot: _slot, sourceId:_source, freeUse:_free, ritual:_ritual, ...visual } = spell;
@@ -712,6 +731,30 @@ export class TableFeatures {
   }
   sheetOf(memberId: string): Sheet | undefined { return this.sheets.get(memberId); }
 
+  /** Called only after the master completes a long rest outside combat. */
+  openRestPreparation(){
+    this.preparation.clear();
+    for(const [id,sheet] of this.sheets)if(sheet.hero&&planRestPreparation(sheet).classes.length) this.preparation.set(id,randomUUID());
+    for(const client of this.room.clients)this.sendPreparation(client);
+    this.host.changed();
+  }
+  /** Close the window before further adventuring; never reveal another member's token. */
+  closeRestPreparation(memberId?:string){
+    if(memberId!==undefined){
+      if(!this.preparation.delete(memberId))return;
+      for(const client of this.room.clients)if(this.host.memberOf(client.sessionId)===memberId)this.sendPreparation(client);
+    }else{
+      if(!this.preparation.size)return;
+      this.preparation.clear();
+      for(const client of this.room.clients)this.sendPreparation(client);
+    }
+    this.host.changed();
+  }
+  private sendPreparation(client:Client){
+    const ticket=this.preparation.get(this.host.memberOf(client.sessionId));
+    client.send(PREPARATION_VIEW,ticket?{ticket}:null);
+  }
+
   private storeSheet(client: Client, sheet: Sheet) {
     this.sheets.set(this.host.memberOf(client.sessionId), sheet);
     this.host.changed();
@@ -720,6 +763,7 @@ export class TableFeatures {
   }
   private sendSheet(client: Client) {
     client.send(SHEET_VIEW, this.sheets.get(this.host.memberOf(client.sessionId)) ?? null);
+    this.sendPreparation(client);
     if (client.sessionId === this.host.hostId()) this.sendParty();
   }
   /** Other people's sheets leave the server only towards the host. */
@@ -738,6 +782,7 @@ export class TableFeatures {
     if (!remembered) {
       this.forgetSprite(sessionId);
       this.sheets.delete(this.host.memberOf(sessionId));
+      this.preparation.delete(this.host.memberOf(sessionId));
       this.bags.delete(this.host.memberOf(sessionId));
       this.seen.delete(this.host.memberOf(sessionId));
       this.returnItems(this.host.memberOf(sessionId));
@@ -747,6 +792,7 @@ export class TableFeatures {
   forget(memberId: string) {
     this.sprites.delete(memberId);
     this.sheets.delete(memberId);
+    this.preparation.delete(memberId);
     this.bags.delete(memberId);
     this.seen.delete(memberId);
     this.returnItems(memberId);
@@ -756,6 +802,7 @@ export class TableFeatures {
     return {
       sprites: [...this.sprites].filter(([id]) => members.has(id)),
       sheets: [...this.sheets].filter(([id]) => members.has(id)),
+      preparation:[...this.preparation].filter(([id])=>members.has(id)),
       chat: this.chat,
       notes: this.notes,
       inventories: [...this.bags].filter(([id]) => members.has(id)),
@@ -777,6 +824,7 @@ export class TableFeatures {
     this.notes = saved.notes ?? [];
     this.bags = new Map(saved.inventories ?? []);
     this.sheets = new Map(saved.sheets ?? []);
+    this.preparation = new Map(Array.isArray(saved.preparation)?saved.preparation.slice(0,32).filter((pair):pair is [string,string]=>Array.isArray(pair)&&pair.length===2&&typeof pair[0]==="string"&&this.sheets.has(pair[0])&&isPreparationTicket(pair[1])):[]);
     this.extras = new Map(saved.poiExtras ?? []);
     this.itemPhotos = new Map(saved.itemPhotos ?? []);
     this.art = saved.art ?? [];

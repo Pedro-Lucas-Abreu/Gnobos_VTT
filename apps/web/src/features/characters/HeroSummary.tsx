@@ -1,6 +1,6 @@
 import {useMemo} from "react";
-import {CASTING_ABILITY,CLASS_NAMES,abilityMod,proficiencyBonus,signed,type ClassId,type Sheet,type CustomView} from "@gnobos/protocol";
-import {listOf,maxHp,resourcesOf,slotsOf,pactSlotsOf} from "../../../../../packages/rules/src/progression/derive.ts";
+import {CLASS_NAMES,abilityMod,proficiencyBonus,signed,type ClassId,type Sheet,type CustomView} from "@gnobos/protocol";
+import {listOf,maxHp,resourcesOf,slotsOf,pactSlotsOf,castingAbilityForClass} from "../../../../../packages/rules/src/progression/derive.ts";
 import {classLevelsOf,subclassOf} from "../../../../../packages/rules/src/progression/class-levels.ts";
 import {entryName,heroLines,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
 import {buildSupplementalCatalog,manualFeatText,supplementalSubclassName} from "../../../../../packages/rules/src/progression/supplemental.ts";
@@ -22,7 +22,7 @@ export default function HeroSummary({sheet,custom}:{sheet:Sheet;custom?:CustomVi
   return <details className="hero-summary"><summary>Classes, traços e magias<small>{levels.map(([id,n])=>`${CLASS_NAMES[id]} ${n}`).join(" / ")}</small></summary>
     <ul className="gains">{levels.map(([id,n])=><li key={id}><strong>{CLASS_NAMES[id]} · nível {n}</strong><span>{SUBCLASSES[subclassOf(sheet,id)]?.[0]??supplementalSubclassName(subclassOf(sheet,id),supplemental)??"Sem subclasse escolhida"}</span></li>)}</ul>
     <p className="pills"><span>PV pela média: <b>{maxHp(sheet)}</b></span>
-      {levels.map(([id])=>{const ability=CASTING_ABILITY[id];if(!ability)return null;const magic=abilityMod(sheet.abilities[ability])+proficiencyBonus(level);return <span key={id}>{CLASS_NAMES[id]} · CD <b>{8+magic}</b> · ataque mágico <b>{signed(magic)}</b></span>;})}
+      {levels.map(([id])=>{const ability=castingAbilityForClass(sheet,id);if(!ability)return null;const magic=abilityMod(sheet.abilities[ability])+proficiencyBonus(level);return <span key={id}>{CLASS_NAMES[id]} · CD <b>{8+magic}</b> · ataque mágico <b>{signed(magic)}</b></span>;})}
       {slots.map((n,i)=>n?<span key={i}>Espaços nv. {i+1}: <b>{n}</b></span>:null)}
       {pact.map((n,i)=>n?<span key={`pact-${i}`}>Pacto nv. {i+1}: <b>{n}</b></span>:null)}
       {resourcesOf(sheet).map(([label,value])=><span key={label}>{label}: <b>{value}</b></span>)}</p>

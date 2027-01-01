@@ -1,5 +1,6 @@
 import type { ClassId, Inventory, Sheet } from "../../protocol/src/index.ts";
 import { castingSourcesFor, ritualCastingSources } from "./progression/casting-sources.ts";
+import { castingProgressionForClass } from "./progression/derive.ts";
 import { classLevelsOf } from "./progression/class-levels.ts";
 import type { Spell } from "./spells.ts";
 import { componentInventoryKey, planSpellComponents, resolveSpellComponents, type MaterialCharge } from "./spell-components.ts";
@@ -15,10 +16,14 @@ const FOCI: readonly [readonly string[], readonly ClassId[]][] = [
 export function inventoryComponentPlan(spell: Spell, sheet: Sheet | null | undefined, bag: Inventory, conditions: readonly string[] = [], sourceId?:string, ritual=false) {
   const classes = Object.keys(sheet ? classLevelsOf(sheet) : {}) as ClassId[];
   const spellId=spell.source.kind==="srd"?spell.source.recordKey:spell.id;
-  const resolved=sheet?.hero&&sourceId?(ritual&&spell.ritual?ritualCastingSources(sheet,spellId):castingSourcesFor(sheet,spellId)).find(s=>s.id===sourceId):undefined;
-  const relevant = sourceId ? resolved?.classId?[resolved.classId]:[]:classes.filter(c => (spell.classes as readonly string[]).includes(c));
+  const sources=sheet?.hero?(ritual&&spell.ritual?ritualCastingSources(sheet,spellId):castingSourcesFor(sheet,spellId)):[];
+  const resolved=sources.find(s=>s.id===sourceId);
+  const relevant: ClassId[] = sourceId ? resolved?.classId?[resolved.classId]:[]:classes.filter(c => (spell.classes as readonly string[]).includes(c)||sources.some(s=>s.classId===c));
+  // Reviewed third casters use an arcane focus for their own class spells; a base
+  // fighter/rogue or an unrelated feat grant does not gain that permission.
+  const focusClasses=relevant.map(id=>sheet&&castingProgressionForClass(sheet,id)?.factor==="third"?"wizard":id);
   const items = bag.items.filter(i => i.qty > 0);
-  const focusEligible = items.some(i => !!i.slot && FOCI.some(([names, allowed]) => names.includes(normal(i.name)) && relevant.some(c => allowed.includes(c))));
+  const focusEligible = items.some(i => !!i.slot && FOCI.some(([names, allowed]) => names.includes(normal(i.name)) && focusClasses.some(c => allowed.includes(c))));
   const pouchAccessible = items.some(i => ["bolsa de componentes", "component pouch"].includes(normal(i.name)));
   const inventory: Record<string, number> = {};
   for (const item of items) {

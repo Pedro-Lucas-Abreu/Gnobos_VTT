@@ -1,5 +1,5 @@
-import { ABILITY_NAMES, CASTING_ABILITY, CLASS_NAMES, abilityMod, proficiencyBonus, type AbilityId, type ClassId, type Sheet } from "../../../protocol/src/index.ts";
-import { spellCastingClasses, spellcastingAbilityFor, traitSpells } from "./derive.ts";
+import { ABILITY_NAMES, CLASS_NAMES, abilityMod, proficiencyBonus, type AbilityId, type ClassId, type Sheet } from "../../../protocol/src/index.ts";
+import { castingAbilityForClass, spellCastingClasses, spellcastingAbilityFor, traitSpells } from "./derive.ts";
 import { classLevelOf, classListOf } from "./class-levels.ts";
 import { magicInitiateGrants } from "./feat-mechanics.ts";
 import { SPELLS } from "./catalog.ts";
@@ -15,7 +15,7 @@ export function castingSourcesFor(sheet: Sheet, spellId: string): readonly Casti
     ({id,label:`${label} · ${ABILITY_NAMES[ability]}`,ability,modifier:abilityMod(sheet.abilities[ability]),...more});
   const found: CastingSource[] = [], spell=SPELLS.get(spellId), opts=sheet.hero?.lists.options??[];
   for(const id of spellCastingClasses(sheet,spellId)){
-    const ability=CASTING_ABILITY[id];
+    const ability=castingAbilityForClass(sheet,id);
     if(!ability)continue;
     const level=classLevelOf(sheet,id);
     const grant=id==="warlock"&&spell&&spell.level>=6&&level>=spell.level*2-1&&classListOf(sheet,id,"arcanum").includes(spellId)?

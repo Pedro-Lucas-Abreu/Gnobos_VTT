@@ -53,10 +53,11 @@ export class Run {
   private readonly otherStyles: readonly string[];
   private readonly otherMasteries: readonly string[];
   private readonly entryTraining?: readonly string[];
+  readonly otherSpellcasting: boolean;
   readonly supplemental: SupplementalCatalog;
   get training() { return this.entryTraining ?? trainingOf(this.sheet); }
   constructor(sheet: Sheet, picks: Picks, context?: {
-    totalLevel: number; classLevels: Readonly<Partial<Record<ClassId, number>>>; otherStyles: readonly string[]; otherMasteries?: readonly string[]; training?: readonly string[]; supplemental?: SupplementalCatalog;
+    totalLevel: number; classLevels: Readonly<Partial<Record<ClassId, number>>>; otherStyles: readonly string[]; otherMasteries?: readonly string[]; otherSpellcasting?: boolean; training?: readonly string[]; supplemental?: SupplementalCatalog;
   }, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL) {
     this.supplemental = context?.supplemental ?? supplemental;
     this.sheet = { ...sheet, hero: sheet.hero ?? NO_HERO }; this.picks = picks;
@@ -64,6 +65,7 @@ export class Run {
     this.otherStyles = context?.otherStyles ?? [];
     this.otherMasteries = context?.otherMasteries ?? [];
     this.entryTraining = context?.training;
+    this.otherSpellcasting = context?.otherSpellcasting ?? false;
   }
 
   /** Picks for choices that were never offered. */

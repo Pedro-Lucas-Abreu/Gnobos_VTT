@@ -141,6 +141,8 @@ export class TableRoom extends Room {
       this.lastCombat.set(client.sessionId, now);
       const refused = this.combat.apply({ id: seat.memberId, gm: client.sessionId === this.hostId, paused: this.state.paused }, command);
       if (refused) return client.send("table:notice", { ok: false, text: refused });
+      if(command.op==="rest")this.features.openRestPreparation();
+      if(command.op==="start")this.features.closeRestPreparation();
       // Visibility is worked out again first, so a moved foe is judged by where it is now.
       this.look();
       this.touch();

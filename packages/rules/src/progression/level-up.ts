@@ -1,9 +1,9 @@
 /** Level-up for a stored sheet: what comes with the level, what must be chosen, and the resulting sheet. */
 import { CLASS_IDS, CLASS_NAMES, type ClassId, type Picks, type Sheet } from "../../../protocol/src/index.ts";
-import { CATALOG, WEAPONS, subclassFor, subclassesFor, subclassText, type ClassTable } from "./catalog.ts";
+import { CATALOG, WEAPONS, reviewedCastingSubclass, subclassFor, subclassesFor, subclassText, type ClassTable } from "./catalog.ts";
 import { Run, shortage, type Choice, type Option } from "./choices.ts";
 import { classChoices } from "./class-choices.ts";
-import { compare, listOf, trainingOf, usesWeapon, type Change } from "./derive.ts";
+import { castingProgressionForClass, compare, listOf, trainingOf, usesWeapon, type Change } from "./derive.ts";
 import { speciesTraits } from "./display.ts";
 import { featOptionsForLevel, magicInitiateSwap, takeFeat } from "./feats.ts";
 import { FEATURES } from "./features-pt.ts";
@@ -60,12 +60,14 @@ export function advance(run: Run, from: number) {
 export function gainsAt(classId: ClassId, level: number, subclass: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): Gain[] {
   const table = CATALOG.classes[classId];
   const own = table.features.filter(([id, at]) => at === level && !/-(subclass|ability-score-improvement|epic-boon)$/.test(id));
+  const reviewed=reviewedCastingSubclass(classId,subclass);
   const extra = subclassFor(classId, subclass || table.subclass.id)?.features.filter(([, at]) => at === level) ?? [];
   const gains: Gain[] = [...own, ...extra].map(([id]) => ({ id, name: FEATURES[id]?.[0] ?? id, summary: FEATURES[id]?.[1] ?? "", choice: false }));
   if (isManualSubclass(subclass) && (level === 3 || table.subclass.features.some(([, at]) => at === level))) gains.push({
     id: "manual-subclass", name: supplementalSubclassName(subclass, supplemental) ?? "Subclasse da mesa",
-    summary: "Confira com o mestre os benefícios da subclasse neste nível. Nenhuma característica suplementar é aplicada automaticamente.", choice: false,
+    summary: reviewed?"A conjuração da subclasse é implementada. Confira com o mestre os demais benefícios deste nível.":"Confira com o mestre os benefícios da subclasse neste nível. Nenhuma característica suplementar é aplicada automaticamente.", choice: false,
   });
+  if (reviewed&&level===3) gains.push({id:"subclass-spellcasting",name:"Conjuração da subclasse",summary:"Inteligência · lista de mago, sem grimório · espaços por nível da classe.",choice:true});
   if (level === 3) gains.unshift({ id: "subclass", name: "Subclasse", summary: "O caminho que define seu estilo daqui em diante.", choice: true });
   if (table.featLevels.includes(level)) gains.push({ id: "feat", name: "Aumento de atributo ou talento", summary: "+2 em atributos, ou um talento cujos requisitos você cumpra.", choice: true });
   if (level === 19) gains.push({ id: "boon", name: "Dádiva épica", summary: "Um talento épico, ou outro cujos requisitos você cumpra.", choice: true });
@@ -112,6 +114,7 @@ export function planLevelUp(sheet: Sheet, picks: Picks, targetClass?: ClassId, s
     totalLevel: level, classLevels: levels,
     otherStyles: Object.keys(levels).filter(id => id !== classId).flatMap(id => classListOf(sheet, id as ClassId, "styles")),
     otherMasteries: Object.keys(levels).filter(id => id !== classId).flatMap(id => classListOf(sheet, id as ClassId, "masteries")),
+    otherSpellcasting: Object.keys(levels).some(id=>id!==classId&&castingProgressionForClass(sheet,id as ClassId)?.factor==="third"),
     training: trainingOf(sheet, classId), supplemental,
   });
   run.step = "feat"; magicInitiateSwap(run);

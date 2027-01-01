@@ -4,7 +4,7 @@ import type { Option, Run } from "./choices.ts";
 import { FEATS } from "./features-pt.ts";
 import { TOOL_NAMES } from "./gear-pt.ts";
 import { spellOption } from "./spells.ts";
-import { listOf } from "./derive.ts";
+import { castingProgressionForClass, listOf } from "./derive.ts";
 import { BOON_ABILITY_PREFIX, featAutomation } from "./feat-mechanics.ts";
 export { featAutomation } from "./feat-mechanics.ts";
 import { isManualFeat, manualFeatText, supplementalFeatName, type ManualFeat } from "./supplemental.ts";
@@ -19,6 +19,7 @@ const REQUIREMENTS: Readonly<Record<string, FeatRequirement>> = {
 const hasFeature = (run: Run, suffix: string) => {
   const classId = run.sheet.classId as ClassId | "";
   const levels = run.classLevels ?? (classId ? { [classId]: run.sheet.level } : {});
+  if(suffix==="spellcasting"&&(run.otherSpellcasting||(classId&&castingProgressionForClass(run.sheet,classId)?.factor==="third")))return true;
   return Object.entries(levels).some(([id, level]) =>
     typeof level === "number" && CATALOG.classes[id as ClassId]?.features.some(([feature, from]) => feature.endsWith(`-${suffix}`) && from <= level));
 };

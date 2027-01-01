@@ -5,10 +5,10 @@ import {SRD_52_ATTRIBUTION,normalizeSearch} from "../../../../../packages/rules/
 import {CLASS_IDS,CLASS_NAMES,type ClassId} from "@gnobos/protocol";
 import {FEAT_CATEGORIES,type FeatCategory,type TableFeat,type TableSubclass} from "../../../../../packages/protocol/src/custom.ts";
 import {buildSupplementalCatalog,parseSupplementalImport,manualFeatId,manualSubclassId} from "../../../../../packages/rules/src/progression/supplemental.ts";
-import {FEATS,SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
+import {FEATS} from "../../../../../packages/rules/src/progression/features-pt.ts";
 import {featAutomation} from "../../../../../packages/rules/src/progression/feat-mechanics.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
-import {REVIEWED_FEATS,subclassesFor} from "../../../../../packages/rules/src/progression/catalog.ts";
+import {REVIEWED_FEATS,subclassesFor,subclassText} from "../../../../../packages/rules/src/progression/catalog.ts";
 import "./rules.css";
 
 const FEAT_TYPES={origin:"Origem",general:"Geral","fighting-style":"Estilo de luta","epic-boon":"Dádiva épica"} as const;
@@ -99,7 +99,7 @@ export function Compendium({table}:{table?:TableFeats}){
   const wanted=normalizeSearch(query),matches=(...v:string[])=>normalizeSearch(v.join(" ")).includes(wanted);
   const list:(CharacterClass|Feat)[]=tab==="subclasses"?[]:(tab==="feats"?[...data?.feats??[],...reviewed]:data?.classes??[]).filter(x=>matches(x.name,names(x)));
   const mine=tab==="feats"?catalog.feats.filter(x=>matches(x.name,x.source)).sort((a,b)=>Number(a.recordId.startsWith("ref-"))-Number(b.recordId.startsWith("ref-"))):tab==="subclasses"?catalog.subclasses.filter(x=>matches(x.name,x.source,CLASS_NAMES[x.classId])):[];
-  const coreSubs=tab==="subclasses"?CLASS_IDS.flatMap(classId=>subclassesFor(classId).map(sub=>({classId,sub,name:SUBCLASSES[sub.id]?.[0]??sub.id}))).filter(x=>matches(x.name,CLASS_NAMES[x.classId],x.sub.id)):[];
+  const coreSubs=tab==="subclasses"?CLASS_IDS.flatMap(classId=>subclassesFor(classId).map(sub=>({classId,sub,name:subclassText(sub)[0]}))).filter(x=>matches(x.name,CLASS_NAMES[x.classId],x.sub.id)):[];
   const own=mine.find(x=>x.id===selected)??(list.some(x=>x.id===selected)||coreSubs.some(x=>x.sub.id===selected)?undefined:mine[0]);
   const current=own?undefined:list.find(x=>x.id===selected)??list[0],currentSub=own?undefined:coreSubs.find(x=>x.sub.id===selected)??coreSubs[0];
   const rawFeat=own?table?.feats.find(f=>f.id===own.recordId):undefined,rawSub=own?table?.subclasses?.find(f=>f.id===own.recordId):undefined;
@@ -112,7 +112,7 @@ export function Compendium({table}:{table?:TableFeats}){
     {!data&&<div className="rules-status" role="status">{failed?<>Não foi possível carregar. <button className="rules-text-button" onClick={load}>Tentar de novo</button></>:"Carregando…"}</div>}
     <div className="rules-layout">
       <aside className="rules-side"><label>Buscar<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-        <div className="rules-list">{mine.map(x=><button className="rules-list-item" key={x.id} aria-pressed={own?.id===x.id} onClick={()=>select(x.id)}><span><strong>{x.name}</strong><small>Da mesa · {x.edition} · {"referenceOnly" in x&&x.referenceOnly?"Referência":"Manual"}</small></span></button>)}{list.map(x=><button className="rules-list-item" key={x.id} aria-pressed={current?.id===x.id} onClick={()=>select(x.id)}><span><strong>{names(x)}</strong><small>{x.name}</small></span></button>)}{coreSubs.map(x=><button className="rules-list-item" key={x.sub.id} aria-pressed={currentSub?.sub.id===x.sub.id} onClick={()=>select(x.sub.id)}><span><strong>{x.name}</strong><small>{CLASS_NAMES[x.classId]} · SRD</small></span></button>)}</div>
+        <div className="rules-list">{mine.map(x=><button className="rules-list-item" key={x.id} aria-pressed={own?.id===x.id} onClick={()=>select(x.id)}><span><strong>{x.name}</strong><small>Da mesa · {x.edition} · {"referenceOnly" in x&&x.referenceOnly?"Referência":"Manual"}</small></span></button>)}{list.map(x=><button className="rules-list-item" key={x.id} aria-pressed={current?.id===x.id} onClick={()=>select(x.id)}><span><strong>{names(x)}</strong><small>{x.name}</small></span></button>)}{coreSubs.map(x=><button className="rules-list-item" key={x.sub.id} aria-pressed={currentSub?.sub.id===x.sub.id} onClick={()=>select(x.sub.id)}><span><strong>{x.name}</strong><small>{CLASS_NAMES[x.classId]} · {x.sub.source??"SRD 5.2.1"}</small></span></button>)}</div>
         {data&&list.length===0&&mine.length===0&&coreSubs.length===0&&<p className="rules-empty">Nada encontrado.</p>}
       </aside>
       <main className="rules-main">{importing&&table?<ImportCatalog onCancel={()=>setImporting(false)} onImport={pack=>{table.importCatalog(pack);setImporting(false);switchTab(pack.subclasses.length?"subclasses":"feats");}}/>
@@ -122,7 +122,7 @@ export function Compendium({table}:{table?:TableFeats}){
           {own.requires&&<p>Pré-requisito: {own.requires}</p>}{rawFeat&&<p className="rules-description">{rawFeat.text}</p>}{rawSub?.summary&&<p className="rules-description">{rawSub.summary}</p>}
           <p className="muted">{"referenceOnly" in own&&own.referenceOnly?"Somente referência: o mestre pode habilitar a seleção após conferir os requisitos especiais.":"Disponível no level up. Os efeitos não são aplicados automaticamente."}</p>
           {table?.gm&&<p>{rawFeat&&<><button onClick={()=>setEditing(rawFeat)}>Editar</button> <button onClick={()=>{if(confirm(`Apagar "${own.name}" da mesa?`))table.remove(rawFeat.id);}}>Apagar da mesa</button></>}{rawSub&&<><button onClick={()=>setSubEditing(rawSub)}>Editar</button> <button onClick={()=>{if(confirm(`Apagar "${own.name}" da mesa?`))table.removeSubclass(rawSub.id);}}>Apagar da mesa</button></>}</p>}</article>
-        :current&&("levels" in current?<ClassDetail key={current.id} item={current}/>:<FeatDetail key={current.id} item={current}/>)||currentSub&&<article className="rules-detail"><p>{CLASS_NAMES[currentSub.classId]} · SRD 5.2.1</p><h2>{currentSub.name}</h2><p>{SUBCLASSES[currentSub.sub.id]?.[1]}</p>{Array.from({length:20},(_,i)=>i+1).flatMap(n=>gainsAt(currentSub.classId,n,currentSub.sub.id).filter(g=>!gainsAt(currentSub.classId,n,"none").some(b=>b.id===g.id)).map(g=><p key={g.id}><strong>Nível {n} · {g.name}</strong> · {g.summary}</p>))}</article>}</main>
+        :current&&("levels" in current?<ClassDetail key={current.id} item={current}/>:<FeatDetail key={current.id} item={current}/>)||currentSub&&<article className="rules-detail"><p>{CLASS_NAMES[currentSub.classId]} · {currentSub.sub.source??"SRD 5.2.1"}</p><h2>{currentSub.name}</h2><p>{subclassText(currentSub.sub)[1]}</p>{Array.from({length:20},(_,i)=>i+1).flatMap(n=>gainsAt(currentSub.classId,n,currentSub.sub.id).filter(g=>!gainsAt(currentSub.classId,n,"none").some(b=>b.id===g.id)).map(g=><p key={g.id}><strong>Nível {n} · {g.name}</strong> · {g.summary}</p>))}</article>}</main>
     </div>
   </section>;
 }

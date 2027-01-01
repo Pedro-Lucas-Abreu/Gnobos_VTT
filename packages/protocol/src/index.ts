@@ -33,7 +33,7 @@ export function playerName(value: unknown): string {
 }
 
 import { CLASS_IDS, parseCastChoice, type ClassId, type SpellCastChoice } from "./combat.ts";
-import { parseCreation, parsePicks, type Creation, type Picks } from "./sheet.ts";
+import { parseCreation, parsePicks, parseRestPreparationPicks, isPreparationTicket, type RestPreparationPicks, type Creation, type Picks } from "./sheet.ts";
 export * from "./integration.ts";
 export * from "./map.ts";
 export * from "./conditions.ts";
@@ -106,6 +106,7 @@ export type TableCommand =
   | { type: "sheet:save"; sheet: unknown }
   | { type: "sheet:levelup"; from: number; picks: Picks; classId?: ClassId }
   | { type: "sheet:create"; creation: Creation }
+  | { type: "sheet:prepare"; ticket: string; picks: RestPreparationPicks }
   | { type: "sheet:roll"; id: string; kind: string; key: string; advantage: string; visibility: string }
   | { type: "sprite:set"; sprite: unknown }
   | { type: "sprite:get"; id: string }
@@ -192,6 +193,10 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     // `from` is the level the player was looking at, so a repeated tap cannot raise two levels.
     const classId = CLASS_IDS.find(c => c === data?.classId);
     return data && picks && uint(data.from, 20) && (data.classId === undefined || classId) ? { type, from: data.from, picks, ...(classId ? { classId } : {}) } : undefined;
+  }
+  if(type==="sheet:prepare"){
+    const d=exact(payload,["ticket","picks"]),picks=parseRestPreparationPicks(d?.picks);
+    return d&&picks&&isPreparationTicket(d.ticket)?{type,ticket:d.ticket,picks}:undefined;
   }
   if (type === "sheet:roll") {
     const d = exact(payload, ["id", "kind", "key", "advantage", "visibility"]);

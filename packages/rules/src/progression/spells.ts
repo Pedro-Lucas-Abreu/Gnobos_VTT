@@ -1,7 +1,7 @@
-import { CASTING_ABILITY, type ClassId } from "../../../protocol/src/index.ts";
+import { type ClassId } from "../../../protocol/src/index.ts";
 import { CATALOG, SPELLS, spellNamePt, type SpellRef } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
-import { alwaysPrepared, alwaysPreparedForClass, listOf, slotsOf, topSlot } from "./derive.ts";
+import { alwaysPrepared, alwaysPreparedForClass, castingProgressionForClass, classSlotsOf, listOf, slotsOf, topSlot, type ClassCastingProgression } from "./derive.ts";
 import { SCHOOL_NAMES } from "./gear-pt.ts";
 
 const KNOWN = ["cantrips", "spells", "extraCantrips", "extraSpells", "arcanum"] as const;
@@ -66,11 +66,34 @@ function bookChoices(run: Run) {
     run.add("options", run.ask({ id: "signature", title: "Magias Assinatura", hint: "Duas magias de nível 3 do grimório.", max: 2, options: book(3, false) }));
 }
 
+/** The two reviewed third-caster procedures choose from the wizard list, not a book.
+ * Their class spellcasting ability is Intelligence. The rest of each subclass stays manual. */
+function thirdCasterChoices(run: Run, before: number, progression: ClassCastingProgression) {
+  const classId=run.sheet.classId as ClassId, level=run.sheet.level;
+  const top=classSlotsOf(run.sheet,classId).reduce((n,count,i)=>count?i+1:n,0);
+  const pool=(list:"cantrips"|"spells")=>CATALOG.spells.filter(s=>s.classes.includes(progression.spellList)&&(list==="cantrips"?s.level===0:s.level>0&&s.level<=top))
+    .map(s=>spellOption(run,s,top,new Set(listOf(run.sheet,list))));
+  const fixed=progression.fixedCantrip;
+  // A rogue's required cantrip is separate from the freely chosen ones and cannot be exchanged.
+  if(fixed&&!run.has("cantrips",fixed))run.add("cantrips",[fixed]);
+  if(before>=3)run.swap("cantrips",`cantrip-${classId}`,"Trocar um truque", "Opcional, a cada nível.", id=>({
+    ...name(run)(id),...(id===fixed?{locked:"Truque obrigatório da subclasse"}:{})
+  }),()=>pool("cantrips"));
+  const cantripShort=shortage(progression.cantrips,level,before,listOf(run.sheet,"cantrips").length);
+  run.add("cantrips",run.ask({id:`cantrips-${classId}`,title:"Truques da lista de mago",hint:fixed?"Mãos Mágicas já está incluída automaticamente.":"Truques da subclasse.",...cantripShort,options:cantripShort.max?pool("cantrips"):[]}));
+  if(before>=3)run.swap("spells",`spell-${classId}`,"Trocar uma magia preparada","Opcional, a cada nível.",name(run),()=>pool("spells"));
+  const spellShort=shortage(progression.prepared,level,before,listOf(run.sheet,"spells").length);
+  run.add("spells",run.ask({id:`spells-${classId}`,title:"Magias preparadas da lista de mago",hint:"Sem grimório; escolha apenas dos círculos liberados por esta classe.",...spellShort,options:spellShort.max?pool("spells"):[]}));
+}
+
 /** Cantrips, spellbook and prepared spells for the sheet's level. */
 export function spellChoices(run: Run, before: number) {
   const { classId, level } = run.sheet, table = CATALOG.classes[classId as ClassId];
-  if (!classId || !CASTING_ABILITY[classId]) return;
+  if (!classId) return;
+  const progression=castingProgressionForClass(run.sheet,classId);
+  if(!progression)return;
   run.step = "spells";
+  if(progression.factor==="third"){thirdCasterChoices(run, before, progression);return;}
   cantrips(run, before);
   if (classId === "wizard") { spellbook(run, before); bookChoices(run); }
   // A spell that a feature now always prepares gives its place back.
