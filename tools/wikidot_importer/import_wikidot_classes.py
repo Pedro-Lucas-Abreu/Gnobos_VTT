@@ -54,6 +54,11 @@ UA_MARKERS = re.compile(r"\bUA\d*\b|unearthed arcana|playtest", re.I)
 UA_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 UA_ISSUE = re.compile(r"(?:unearthed\s+arcana|\bUA)\s*#?\s*(\d+)\b", re.I)
 UA_CUTOFF_YEAR = 2020
+SUBCLASS_LEVEL_IN_TEXT = re.compile(
+    r"^(?:(?:when you (?:choose|reach|gain)[^.]*?\bat)|(?:starting|beginning)\s+at|at)\s+(\d{1,2})(?:st|nd|rd|th)?\s+level\b",
+    re.I,
+)
+BOILERPLATE_HEADINGS = {"dnd 5th edition", "community wiki", "site navigation", "create a page"}
 HOME_MARKERS = re.compile(r"homebrew|unofficial", re.I)
 
 # Unearthed Arcana playtests later published under a different subclass name.
@@ -351,16 +356,28 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
                 if inferred_level is not None:
                     current = {"level": inferred_level, "name": clean(event["text"]), "text": []}
                     features.append(current)
+                elif kind == "subclass" and normalized not in BOILERPLATE_HEADINGS:
+                    # Subclass pages often use plain feature headings without a
+                    # level in the heading or a class progression table. Keep
+                    # the feature and its description; infer a level only when
+                    # the page states it explicitly in the opening sentence.
+                    current = {"level": None, "name": clean(event["text"]), "text": []}
+                    features.append(current)
                 else:
                     current = None
         elif event["type"] == "text" and current is not None:
             current["text"].append(event["text"])
     for feature in features:
-        feature["description"] = clean(" ".join(feature.pop("text")))
+        description = clean(" ".join(feature.pop("text")))
+        if kind == "subclass" and feature["level"] is None:
+            level_match = SUBCLASS_LEVEL_IN_TEXT.match(description)
+            if level_match:
+                feature["level"] = int(level_match.group(1))
+        feature["description"] = description
     # Match the source within its own text node. Joining every paragraph first
     # lets the source label absorb all later feature descriptions on the page.
     source_match = next(
-        (match for line in lines if (match := re.search(r"Source:\s*([^|]+?)\s*$", line, re.I))),
+        (match for line in lines if (match := re.search(r"Sources?:\s*([^|]+?)\s*$", line, re.I))),
         None,
     )
     return {
