@@ -23,3 +23,13 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test Wikidot importer
+        run: python -m unittest discover -s tools/wikidot_importer/tests -v
+      - name: Check importer CLI
+        run: python tools/wikidot_importer/import_wikidot_classes.py --help
+      - name: Live smoke test for Wikidot 2014 and 2024
+        run: python tools/wikidot_importer/import_wikidot_classes.py --edition both --live-smoke --delay 1.25

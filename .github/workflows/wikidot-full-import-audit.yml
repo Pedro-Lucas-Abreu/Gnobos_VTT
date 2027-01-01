@@ -1,0 +1,35 @@
+name: Wikidot full import audit
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: wikidot-full-import-audit
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  import-and-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Import all class and subclass pages
+        run: python tools/wikidot_importer/import_wikidot_classes.py --edition both --delay 1.25 --output .cache/wikidot-classes
+      - name: Audit imported JSON
+        run: python tools/wikidot_importer/audit_import.py --input .cache/wikidot-classes
+      - name: Upload import and audit results
+        uses: actions/upload-artifact@v4
+        with:
+          name: wikidot-full-import-audit
+          path: |
+            .cache/wikidot-classes/classes-2014.json
+            .cache/wikidot-classes/classes-2024.json
+            .cache/wikidot-classes/audit-summary.json
+          if-no-files-found: error
+          retention-days: 7
