@@ -1,0 +1,3 @@
+Monster tiles from Dungeon Crawl Stone Soup, released as CC0 1.0.
+https://github.com/crawl/tiles (releases/Nov-2015); artists listed in its ARTISTS.md.
+Dragon tiles were recoloured and resized from golden_dragon.

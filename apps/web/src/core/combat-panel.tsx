@@ -36,7 +36,7 @@ function StatForm({initial,label,disabled,onSave}:{initial:StatBlock;label:strin
   </form>;
 }
 
-export type FoeTool={kind:"add";name:string;stats:StatBlock}|{kind:"move";id:string;name:string};
+export type FoeTool={kind:"add";name:string;stats:StatBlock;art?:string}|{kind:"move";id:string;name:string};
 
 /** Turn order, attacks and, for the master, foes. The server decides every outcome. */
 export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(tool:FoeTool)=>void}){
@@ -104,8 +104,8 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"rest"})}>Descanso longo</button>}
       {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"short-rest"})}>Descanso curto (Pacto)</button>}
       <button className="subtle prepare-button" aria-expanded={adding} onClick={()=>setAdding(!adding)}>Novo inimigo</button></>}
-    {gm&&adding&&<div className="poi-card"><Bestiary monsters={monsters} onChoose={m=>{setChosen(m);setName(monsterName(m));setFoe(m.stats);}}/>{chosen&&<MonsterSheet monster={chosen}/>}<label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
-      <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats});}}/><p className="muted"><small>{SRD_52_ATTRIBUTION}</small></p></div>}
+    {gm&&adding&&<div className="poi-card"><Bestiary monsters={monsters} onChoose={m=>{setChosen(m);setName(monsterName(m));setFoe(m.stats);}}/>{chosen&&<><img className="monster-art" key={chosen.id} src={`/monsters/${chosen.id}.png`} alt="" onError={e=>{e.currentTarget.hidden=true;}}/><MonsterSheet monster={chosen}/></>}<label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
+      <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats,...(chosen?{art:chosen.id}:{})});}}/><p className="muted"><small>{SRD_52_ATTRIBUTION}</small></p></div>}
     {!gm&&me?.stats&&<><button className="subtle prepare-button" aria-expanded={sheet} onClick={()=>setSheet(!sheet)}>Minha ficha de combate</button>
       {sheet&&<>{features.sheet?.hero?<p className="muted">Classe, nível e magias são obtidos da ficha guiada.</p>:<ClassPicker saved={me.build} sheet={features.sheet} disabled={!online||combat.active} onSuggest={setSuggested} onBuild={setBuild}/>}
         <StatForm key={JSON.stringify(suggested)} initial={suggested??me.stats} label="Salvar ficha" disabled={!online||combat.active} onSave={stats=>{session.fight({op:"stats",stats,...(chosenBuild!==undefined?{build:chosenBuild}:{})});setSuggested(null);setBuild(undefined);}}/></>}</>}

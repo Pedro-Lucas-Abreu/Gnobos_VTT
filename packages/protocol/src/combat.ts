@@ -73,7 +73,7 @@ export type StatBlock = Readonly<{
 }>;
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
-  | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock }
+  | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock; art?: string }
   | { op: "npc:move"; id: string; x: number; y: number }
   | { op: "npc:remove"; id: string }
   | { op: "attack"; target: string }
@@ -102,6 +102,8 @@ export type Secret = (typeof SECRETS)[number];
 
 export type FighterViewV1 = Readonly<{
   id: string; name: string; kind: "player" | "npc"; x: number; y: number;
+  /** A foe's picture from the bestiary, by monster id. */
+  art?: string;
   /** "bloodied" is half the hit points or less; "unknown" when the master hides it. */
   health: "ok" | "hurt" | "bloodied" | "down" | "unknown"; conditions: readonly CombatCondition[];
   /** Levels of exhaustion, hidden along with the conditions. */
@@ -201,7 +203,9 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   }
   if (op === "npc:add") {
     const name = typeof o.name === "string" ? o.name.trim() : "";
-    return exact(o, ["op", "name", "x", "y", "stats"]) && name && name.length <= 24 && int(o.x, 0, 65535) && int(o.y, 0, 65535)
-      ? { op, name, x: o.x as number, y: o.y as number, stats } : undefined;
+    const art = o.art;
+    if (art !== undefined && !(typeof art === "string" && /^[a-z0-9-]{1,60}$/.test(art))) return;
+    return exact(o, ["op", "name", "x", "y", "stats", ...(art === undefined ? [] : ["art"])]) && name && name.length <= 24 && int(o.x, 0, 65535) && int(o.y, 0, 65535)
+      ? { op, name, x: o.x as number, y: o.y as number, stats, ...(art === undefined ? {} : { art }) } : undefined;
   }
 }

@@ -16,7 +16,7 @@ import { rollExpression } from "../../../packages/rules/src/dice/roller.ts";
 export const DEFAULT_STATS: StatBlock = { hpMax: 12, ac: 12, attack: 3, damage: "1d8+1", initiative: 1, speed: 6, range: 1 };
 const MAX_NPCS = 40, LOG = 30;
 
-type Npc = { id: string; name: string; x: number; y: number };
+type Npc = { id: string; name: string; x: number; y: number; art?: string };
 /** A line may name hidden foes, so players get their own wording, or nothing. */
 type Entry = { gm: string; player: string | null };
 export type CombatSnapshot = {
@@ -594,7 +594,7 @@ export class Combat {
         if (!this.free(command)) return "Casa ocupada ou bloqueada.";
         // Random, so players cannot count the foes they have not seen.
         const id = `npc-${randomBytes(4).toString("hex")}`;
-        this.npcs.set(id, { id, name: command.name, x: command.x, y: command.y });
+        this.npcs.set(id, { id, name: command.name, x: command.x, y: command.y, ...(command.art ? { art: command.art } : {}) });
         this.stats.set(id, command.stats);
         this.join(id);
         return;
@@ -660,7 +660,7 @@ export class Combat {
       // A fallen foe shows on the map either way.
       const health = hp === 0 ? "down" : !gm && hides.includes("health") ? "unknown" : hp * 2 <= stats.hpMax ? "bloodied" : hp < stats.hpMax ? "hurt" : "ok";
       return {
-        id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y,
+        id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y, ...(npc?.art ? { art: npc.art } : {}),
         health, conditions: !gm && hides.includes("conditions") ? [] : this.conditions.get(id) ?? [],
         exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),

@@ -125,20 +125,21 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?
   else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
 }
 
-export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const hex=scene.grid.hex,size=gridSize(hex,scene.grid.width,scene.grid.height);
   const W=raster?raster.width*scale:size.width*TILE,H=raster?raster.height*scale:size.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, fog });
+  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, fog };
+  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
     let disposed=false;
     class Dungeon extends Phaser.Scene {
+      asked=new Set<string>();
       terrain!: Phaser.GameObjects.Graphics;
       actors!: Phaser.GameObjects.Graphics;
       overlay!: Phaser.GameObjects.Graphics;
@@ -225,16 +226,19 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const look=current.current.renderers?.avatar?null:appearanceOf(a.appearanceId);
           const custom=current.current.sprites?.get(a.appearanceId??"");
           const portrait=current.current.portraits?.get(id);
+          // A picture chosen by hand wins over the bestiary's.
+          const tile=portrait?undefined:this.monster(current.current.art?.get(id));
           if(portrait)this.drawPortrait(id,portrait,a,x,y);
+          else if(tile)this.drawMonster(id,tile,a,x,y);
           else if(custom)this.drawSprite(id,custom,a,x,y,time<(this.walkingUntil.get(id)??0),time);
           else{this.images.get(id)?.destroy();this.images.delete(id);}
           if(portrait){g.lineStyle(2,Number.parseInt(a.color.slice(1),16),1).strokeCircle(x,y,15);}
-          else if(custom){/* drawn as an image */}
+          else if(custom||tile){/* drawn as an image */}
           else if(look)drawCharacter(g,look,a,x,y,time<(this.walkingUntil.get(id)??0),time);
           else (current.current.renderers?.avatar??drawDefaultAvatar)(g,a,x,y,bob);
           let label=this.labels.get(id);
           if(!label){label=this.add.text(x,y-19,a.name,{fontFamily:"monospace",fontSize:"9px",color:"#eee5cc",backgroundColor:"#21232c",padding:{x:2,y:1}}).setOrigin(.5,1).setDepth(2);this.labels.set(id,label);}
-          label.setPosition(x,portrait?y-18:custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
+          label.setPosition(x,portrait||tile?y-18:custom?y-34:look?y-18:y-15);label.setAlpha(a.connected?1:.5);
         }
         this.spreadLabels();
         this.showImpacts();
@@ -253,8 +257,26 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         if(!texture.has(name))texture.add(name,0,f.x,f.y,f.width,f.height);
         let node=this.images.get(id);
         if(!node){node=this.add.image(x,y,key,name).setOrigin(.5,1).setDepth(.5);this.images.set(id,node);}
-        const scale=48/Math.max(f.width,f.height);
+        // LPC cells leave a wide margin around the figure, so they are drawn larger.
+        const scale=(f.width===64&&f.height===64?60:48)/Math.max(f.width,f.height);
         node.setTexture(key,name).setScale(scale).setPosition(x,y+15).setAlpha(a.connected?1:.4);
+      }
+      /** The texture of a bestiary tile, once it has arrived; a monster without one has no file. */
+      monster(id:string|undefined){
+        if(!id)return;
+        const key=`monster-${id}`;
+        if(this.textures.exists(key))return key;
+        if(!this.asked.has(key)){
+          this.asked.add(key);
+          const image=new Image();
+          image.onload=()=>{if(this.sys.isActive()&&!this.textures.exists(key))this.textures.addImage(key,image);};
+          image.src=`/monsters/${id}.png`;
+        }
+      }
+      drawMonster(id:string,key:string,a:Avatar,x:number,y:number){
+        let node=this.images.get(id);
+        if(!node){node=this.add.image(x,y,key).setDepth(.5);this.images.set(id,node);}
+        node.setTexture(key).setOrigin(.5,.5).setDisplaySize(32,32).setPosition(x,y-1).setAlpha(a.connected?1:.4);
       }
       // The chosen picture, cut to a circle.
       drawPortrait(id:string,{hash,image}:{hash:string;image:HTMLImageElement},a:Avatar,x:number,y:number){
