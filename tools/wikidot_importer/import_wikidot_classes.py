@@ -444,18 +444,28 @@ def import_edition(edition: str, output: Path, delay: float, refresh: bool) -> d
             page["category"] = classify(class_link.label)
             page["subclasses"] = discover_subclasses(parse_html(html), class_link.url, host)
             classes.append(page)
+            retained_subclasses: list[dict] = []
             for sub in page["subclasses"]:
                 try:
                     sub_html = fetcher.get(sub["url"])
                     record = extract_page(sub_html, sub["url"], edition, "subclass")
                     record["name"] = sub["name"]
                     record["class_name"] = class_link.label
-                    record["category"] = classify(sub["name"], record.get("source_label") or sub["category"])
+                    record["category"] = classify(
+                        sub["name"],
+                        record.get("source_label") or record.get("text") or sub["category"],
+                    )
                     if record["category"] == "unearthed_arcana_archived":
                         continue
+                    retained_subclasses.append({
+                        "name": sub["name"],
+                        "url": sub["url"],
+                        "category": record["category"],
+                    })
                     subclasses.append(record)
                 except RuntimeError as exc:
                     failures.append({"url": sub["url"], "error": str(exc)})
+            page["subclasses"] = retained_subclasses
         except RuntimeError as exc:
             failures.append({"url": class_link.url, "error": str(exc)})
 
