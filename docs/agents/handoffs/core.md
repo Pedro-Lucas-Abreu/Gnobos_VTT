@@ -203,3 +203,6 @@ Ver `docs/agents/changes/19-turn-and-damage.md`. Próximo passo concreto: testar
 
 ## Sprites LPC (2027-01-01)
 A folha completa do gerador LPC é recortada no envio (linhas de caminhada, 576x768) e o quadro de 64 px é desenhado maior no mapa. Testado com folha sintética em `tests/appearance.spec.ts`, não com arte real. Próximo passo: sprites de monstros para o bestiário, conferindo a licença de cada arquivo.
+
+## Sprites de monstros (2027-01-01)
+301 das 341 entradas do bestiário têm tile CC0 do Dungeon Crawl (`apps/web/public/monsters`, créditos em CREDITS.txt; gerar de novo com `scripts/import-monster-sprites.py`). As outras usam o token simples; a foto escolhida pelo mestre tem prioridade. Várias são aproximações e todas ocupam uma casa.

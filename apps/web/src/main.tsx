@@ -93,7 +93,7 @@ function LiveTable({session}:{session:TableSession}){
   }
   function placeAt(cell:{x:number;y:number}){
     if(!placing||cell.x<0||cell.y<0)return;
-    session.fight(placing.kind==="add"?{op:"npc:add",name:placing.name,stats:placing.stats,...cell}:{op:"npc:move",id:placing.id,...cell});
+    session.fight(placing.kind==="add"?{op:"npc:add",name:placing.name,stats:placing.stats,...(placing.art?{art:placing.art}:{}),...cell}:{op:"npc:move",id:placing.id,...cell});
     setPlacing(null);
   }
   function useTool(cell:{x:number;y:number}){
