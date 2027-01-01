@@ -238,12 +238,21 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
     for table in tables:
         if not table:
             continue
-        headers = [clean(cell).lower() for cell in table[0]]
-        if "level" not in headers or "features" not in headers:
+        # Some 2014 pages prepend a caption row (e.g. "The Barbarian")
+        # before the actual progression-table header.
+        header_row_index = next(
+            (
+                index for index, row in enumerate(table)
+                if {"level", "features"}.issubset({clean(cell).lower() for cell in row})
+            ),
+            None,
+        )
+        if header_row_index is None:
             continue
+        headers = [clean(cell).lower() for cell in table[header_row_index]]
         level_index = headers.index("level")
         feature_index = headers.index("features")
-        for row in table[1:]:
+        for row in table[header_row_index + 1:]:
             if len(row) <= max(level_index, feature_index):
                 continue
             level_match = re.search(r"\d+", row[level_index])
@@ -261,6 +270,16 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
             })
 
     features: list[dict] = []
+    # 2024 pages usually encode the level in the heading ("Level 3: ...").
+    # 2014 pages often use plain feature headings, so map those back to the
+    # level progression table instead of silently returning no features.
+    feature_levels: dict[str, int] = {}
+    for entry in progression:
+        for feature_name in entry["feature_names"]:
+            normalized = re.sub(r"\\s*\\([^)]*\\)\\s*", "", clean(feature_name)).casefold()
+            if normalized:
+                feature_levels.setdefault(normalized, entry["level"])
+
     current: dict | None = None
     for event in events:
         if event["type"] == "heading":
@@ -269,7 +288,13 @@ def extract_page(html: str, url: str, edition: str, kind: str) -> dict:
                 current = {"level": int(match.group(1)), "name": clean(match.group(2)), "text": []}
                 features.append(current)
             else:
-                current = None
+                normalized = re.sub(r"\\s*\\([^)]*\\)\\s*", "", clean(event["text"])).casefold()
+                inferred_level = feature_levels.get(normalized)
+                if inferred_level is not None:
+                    current = {"level": inferred_level, "name": clean(event["text"]), "text": []}
+                    features.append(current)
+                else:
+                    current = None
         elif event["type"] == "text" and current is not None:
             current["text"].append(event["text"])
     for feature in features:
