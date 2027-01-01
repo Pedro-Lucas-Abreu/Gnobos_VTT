@@ -43,6 +43,16 @@ O importador não importa feats nem magias. Conteúdo integral permanece no comp
 
 O CI do GitHub Actions executa os testes Python, a verificação `--help` e o `--live-smoke` nas duas edições. O smoke test confirma conectividade/layout e valida uma página de classe por edição; não substitui a importação live completa. A política editorial do catálogo desconsidera material de Unearthed Arcana explicitamente datado antes de 2020. UA de 2020 em diante permanece quando não há versão oficial posterior; quando há publicação oficial, ela prevalece. Conteúdo UA sem data explícita não é descartado automaticamente e deve ser auditado.
 
+## Importação live completa e auditoria
+
+A importação integral é executada sob demanda pelo workflow **Wikidot full import audit** (Actions → Wikidot full import audit → Run workflow). O workflow baixa as duas edições com intervalo de 1,25 s, executa `audit_import.py` e publica por sete dias os JSONs e `audit-summary.json` como artefato. A auditoria resume contagens, categorias, progressões/características ausentes, duplicatas de subclasses, UA antiga retida para revisão e falhas de download. Ela aponta duplicatas; não escolhe silenciosamente uma versão sem evidência de qual é a mais recente.
+
+Para executar localmente após a importação:
+
+```bash
+python3 tools/wikidot_importer/audit_import.py --input .cache/wikidot-classes
+```
+
 ## Testes
 
 \`\`\`bash
