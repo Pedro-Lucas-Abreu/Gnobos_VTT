@@ -45,7 +45,7 @@ O CI do GitHub Actions executa os testes Python, a verificação `--help` e o `-
 
 ## Importação live completa e auditoria
 
-A importação integral é executada sob demanda pelo workflow **Wikidot full import audit** (Actions → Wikidot full import audit → Run workflow). O workflow baixa as duas edições com intervalo de 1,25 s, executa `audit_import.py` e publica por sete dias os JSONs e `audit-summary.json` como artefato. A auditoria resume contagens, categorias, progressões/características ausentes, duplicatas de subclasses, UA antiga retida para revisão e falhas de download. A progressão aceita tanto cabeçalhos `Features` (2014) quanto `Class Features` (2024). Ela aponta duplicatas; não escolhe silenciosamente uma versão sem evidência de qual é a mais recente.
+A importação integral é executada sob demanda pelo workflow **Wikidot full import audit** (Actions → Wikidot full import audit → Run workflow). O workflow baixa as duas edições com intervalo de 1,25 s, executa `audit_import.py` e publica por sete dias os JSONs e `audit-summary.json` como artefato. A auditoria resume contagens, categorias, classes sem progressão/características, subclasses sem características ou fonte, características de subclasses sem nível explícito, duplicatas, UA antiga retida e falhas de download. O verificador de UA usa corretamente anos e números de artigo (#1–66). A progressão aceita tanto cabeçalhos `Features` (2014) quanto `Class Features` (2024). Ela aponta duplicatas; não escolhe silenciosamente uma versão sem evidência de qual é a mais recente.
 
 Para executar localmente após a importação:
 
