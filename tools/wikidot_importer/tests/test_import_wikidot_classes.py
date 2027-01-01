@@ -95,6 +95,32 @@ class ImporterTests(unittest.TestCase):
             [(1, "Rage"), (1, "Unarmored Defense"), (2, "Danger Sense")],
         )
 
+    def test_extracts_subclass_features_without_inventing_levels(self):
+        html = """
+        <h1>DND 5th Edition</h1>
+        <h2>community wiki</h2><h2>Site Navigation</h2><h2>Create a Page</h2>
+        <h2>Spirit Shield</h2><p>At 6th level, you can protect an ally.</p>
+        <h2>Consult the Spirits</h2><p>You can cast a spell once per rest.</p>
+        """
+        record = extract_page(html, "https://dnd5e.wikidot.com/barbarian:ancestral-guardian", "2014", "subclass")
+        self.assertEqual(
+            [(feature["name"], feature["level"]) for feature in record["features"]],
+            [("Spirit Shield", 6), ("Consult the Spirits", None)],
+        )
+        self.assertIn("protect an ally", record["features"][0]["description"])
+
+    def test_extracts_plural_sources_label(self):
+        html = """
+        <h1>Monk: Way of the Sun Soul</h1>
+        <p>Sources: Sword Coast Adventurer's Guide, Xanathar's Guide to Everything</p>
+        <h2>Radiant Sun Bolt</h2><p>You gain a ranged attack.</p>
+        """
+        record = extract_page(html, "https://dnd5e.wikidot.com/monk:sun-soul", "2014", "subclass")
+        self.assertEqual(
+            record["source_label"],
+            "Sword Coast Adventurer's Guide, Xanathar's Guide to Everything",
+        )
+
     def test_classifies_ua_and_homebrew(self):
         self.assertEqual(classify("Psion (UA5)"), "unearthed_arcana_archived")
         self.assertEqual(classify("Blood Hunter (Homebrew)"), "homebrew")
