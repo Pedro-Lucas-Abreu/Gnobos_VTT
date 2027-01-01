@@ -80,6 +80,7 @@ export class TableRoom extends Room {
     combat: {
       fighting: () => this.combat.fighting, known: id => this.combat.hasStats(id),
       exhaustion: id => this.combat.exhaustion(id),
+      useSlot: (id, slot, min) => { const ok = this.combat.useSlot(id, slot, min); if (ok) { this.sendCombat(); this.touch(); } return ok; },
         follow: (id, build, next, fresh) => { this.combat.follow(id, build, next, fresh); this.sendCombat(); },
     },
   });

@@ -45,6 +45,12 @@ export type HeroList = (typeof HERO_LISTS)[number];
 export type Hero = Readonly<{
   subclass: string; species: string; lineage: string; background: string; size: string;
   lists: Readonly<Partial<Record<HeroList, readonly string[]>>>;
+  /** Ordered class taken at each character level; absent for legacy single-class sheets. */
+  classHistory?: readonly ClassId[];
+  /** Class-specific choices, kept apart even where two classes learn the same spell. */
+  classProgress?: Readonly<Partial<Record<ClassId, Readonly<{
+    subclass: string; lists: Readonly<Partial<Record<HeroList, readonly string[]>>>;
+  }>>>>;
 }>;
 /** Choice id to the option ids picked for it. */
 export type Picks = Readonly<Record<string, readonly string[]>>;
@@ -72,7 +78,7 @@ export const saveMod = (sheet: Sheet, ability: AbilityId) =>
 export function skillMod(sheet: Sheet, skill: SkillId): number {
   const rank = sheet.skills[skill] ?? 0, bonus = proficiencyBonus(sheet.level);
   // Jack of All Trades: a bard of level 2+ adds half the bonus where not proficient.
-  const half = !rank && sheet.classId === "bard" && sheet.level >= 2 ? Math.floor(bonus / 2) : 0;
+  const half = !rank && (sheet.hero?.classHistory?.filter(id => id === "bard").length ?? (sheet.classId === "bard" ? sheet.level : 0)) >= 2 ? Math.floor(bonus / 2) : 0;
   return abilityMod(sheet.abilities[SKILLS[skill][1]]) + rank * bonus + half;
 }
 export const attackMod = (sheet: Sheet, attack: SheetAttack) =>

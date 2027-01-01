@@ -5,7 +5,7 @@ import {makeGrid} from "@gnobos/world/terrain";
 import {Combat} from "../src/combat.ts";
 
 const stats:StatBlock={hpMax:100,ac:10,attack:30,damage:"1d4+5",initiative:0,speed:6,range:10};
-const sheet=(classId:Sheet["classId"],level:number):Sheet=>({...emptySheet(),classId,level,hero:{lists:{}} as unknown as Sheet["hero"]});
+const sheet=(classId:Sheet["classId"],level:number):Sheet=>({...emptySheet(),classId,level,hero:{lists:classId==="wizard"?{spells:["shield"]}:classId==="cleric"?{cantrips:["sacred-flame"]}:{}} as unknown as Sheet["hero"]});
 
 function table(sheets:Record<string,Sheet>,foe:Partial<StatBlock>={}){
   const combat=new Combat({heroes:()=>[{id:"a",name:"Brom",x:1,y:1},{id:"b",name:"Ana",x:2,y:1}],grid:()=>makeGrid(8,6),seen:()=>true,sheetOf:id=>sheets[id]});

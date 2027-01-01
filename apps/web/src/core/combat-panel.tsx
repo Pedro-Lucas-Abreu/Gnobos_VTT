@@ -5,6 +5,7 @@ import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
 import type {Monster} from "../../../../packages/rules/src/monsters2024.ts";
 import {CLASS_NAMES,ClassPicker} from "./character-sheet.tsx";
+import {firstAvailableSlot} from "../../../../packages/rules/src/spell-slots.ts";
 import {SRD_52_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
 
 const DEFAULTS:StatBlock={hpMax:10,ac:12,attack:3,damage:"1d6+1",initiative:1,speed:6,range:1};
@@ -57,6 +58,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   return <section className="combat-panel" aria-label="Combate">
     <div className="rule"/><h3>{combat.active?`Combate · rodada ${combat.round}`:"Combate"}</h3>
     {combat.active&&<p className="muted" data-testid="turn">Turno: <strong>{turn?turn.name:"mestre"}</strong>{combat.turn===combat.you?" (você)":""}</p>}
+    {me?.slots&&<p className="muted">Espaços restantes: {(["normal","pact"] as const).map(pool=>me.slots![pool].flatMap((n,i)=>n||me.build?.slotPools?.[pool][i]?[`${pool==="pact"?"Pacto ":""}${i+1}º: ${n}/${me.build?.slotPools?.[pool][i]??n}`]:[]).join(" · ")).filter(Boolean).join(" | ")||"Nenhum"}</p>}
     {combat.resources&&<p className="muted">Movimento: {combat.resources.movement} · Ação: {combat.resources.action?"disponível":"usada"} · Ação bônus: {combat.resources.bonus?"disponível":"usada"} · Reação: {combat.resources.reaction?"disponível":"usada"}{combat.resources.attacks?` · Ataques restantes: ${combat.resources.attacks}`:""} · Espaços de magia: {combat.resources.slots}</p>}
     {mine&&actor?.toggles?.filter(t=>t.instant).map(t=><button className="subtle prepare-button" key={t.id} disabled={!online||!t.left} onClick={()=>session.fight({op:"effect",id:actor.id,effect:t.id,on:true})}>{t.name} ({t.left})</button>)}
     {reactor&&ready&&<details className="poi-card" open={off}><summary>Reação{gm?` de ${reactor.name}`:""}: {ready.ready?"disponível":"usada"}{ready.shielded?" · Escudo erguido (+5 CA)":""}</summary>
@@ -80,7 +82,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       {mine&&target.id!==combat.turn&&<button className="primary" disabled={!online} onClick={()=>session.fight({op:"attack",target:target.id})}>Atacar {target.name}</button>}
       {mine&&combat.resources&&<details><summary>Magias</summary>{spellsFor(actor?.build).length===0&&<p className="muted">Essa classe não tem magias de combate.</p>}{spellsFor(actor?.build).filter(s=>s.kind==="heal"||target.id!==combat.turn).map(s=>
         <button className="subtle" key={s.id} disabled={!online||(s.slot&&!combat.resources!.slots)||!(s.bonus?combat.resources!.bonus:combat.resources!.action)}
-          onClick={()=>session.fight({op:"cast",spell:s.id,target:target.id})}>{s.name} <small>{spellDice(s,actor?.build)}{s.slot?" · gasta espaço":""}{s.bonus?" · ação bônus":""}</small></button>)}</details>}
+          onClick={()=>session.fight({op:"cast",spell:s.id,target:target.id})}>{s.name} <small>{spellDice(s,actor?.build,s.slot&&actor?.slots?firstAvailableSlot(actor.slots,1)?.level:undefined)}{s.slot?" · gasta espaço":""}{s.bonus?" · ação bônus":""}</small></button>)}</details>}
       {gm&&<>
         {target.kind==="npc"&&monsters.filter(m=>monsterName(m)===target.name.replace(/\s*\d+$/,"")).slice(0,1).map(m=><MonsterSheet key={m.id} monster={m}/>)}
         <label>Pontos de vida<input value={amount} inputMode="numeric" onChange={e=>setAmount(e.target.value)}/></label>
@@ -99,12 +101,13 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {mine&&<><button className="subtle prepare-button" onClick={()=>session.fight({op:"dash"})}>Disparada</button>
       <button className="primary" onClick={()=>session.fight({op:"next"})}>Encerrar turno</button></>}
     {gm&&<><button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:combat.active?"end":"start"})}>{combat.active?"Encerrar combate":"Iniciar combate"}</button>
-      {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"rest"})}>Descansar o grupo</button>}
+      {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"rest"})}>Descanso longo</button>}
+      {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"short-rest"})}>Descanso curto (Pacto)</button>}
       <button className="subtle prepare-button" aria-expanded={adding} onClick={()=>setAdding(!adding)}>Novo inimigo</button></>}
     {gm&&adding&&<div className="poi-card"><Bestiary monsters={monsters} onChoose={m=>{setChosen(m);setName(monsterName(m));setFoe(m.stats);}}/>{chosen&&<><img className="monster-art" key={chosen.id} src={`/monsters/${chosen.id}.png`} alt="" onError={e=>{e.currentTarget.hidden=true;}}/><MonsterSheet monster={chosen}/></>}<label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
       <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats,...(chosen?{art:chosen.id}:{})});}}/><p className="muted"><small>{SRD_52_ATTRIBUTION}</small></p></div>}
     {!gm&&me?.stats&&<><button className="subtle prepare-button" aria-expanded={sheet} onClick={()=>setSheet(!sheet)}>Minha ficha de combate</button>
-      {sheet&&<><ClassPicker saved={me.build} sheet={features.sheet} disabled={!online||combat.active} onSuggest={setSuggested} onBuild={setBuild}/>
+      {sheet&&<>{features.sheet?.hero?<p className="muted">Classe, nível e magias são obtidos da ficha guiada.</p>:<ClassPicker saved={me.build} sheet={features.sheet} disabled={!online||combat.active} onSuggest={setSuggested} onBuild={setBuild}/>}
         <StatForm key={JSON.stringify(suggested)} initial={suggested??me.stats} label="Salvar ficha" disabled={!online||combat.active} onSave={stats=>{session.fight({op:"stats",stats,...(chosenBuild!==undefined?{build:chosenBuild}:{})});setSuggested(null);setBuild(undefined);}}/></>}</>}
     {features.notice&&!features.notice.ok&&<p role="status" className="feature-error">{features.notice.text}</p>}
     {combat.log.slice(0,5).map((line,i)=><p className="muted" key={`${combat.log.length-i}-${line}`}>{line}</p>)}

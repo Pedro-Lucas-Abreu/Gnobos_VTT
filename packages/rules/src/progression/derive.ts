@@ -1,16 +1,51 @@
 /** Numbers that follow from a sheet. Nothing here is stored, so nothing here can be forged or go stale. */
 import {
-  ABILITY_IDS, ABILITY_NAMES, CASTING_ABILITY, SKILLS, SKILL_IDS, abilityMod, attackMod, initiativeMod, proficiencyBonus, saveMod, signed, skillMod,
-  type AbilityId, type Build, type HeroList, type Sheet, type StatBlock,
+  ABILITY_IDS, ABILITY_NAMES, CASTING_ABILITY, CLASS_NAMES, COMBAT_SPELLS, SKILLS, SKILL_IDS, abilityMod, attackMod, initiativeMod, proficiencyBonus, saveMod, signed, skillMod,
+  type AbilityId, type Build, type ClassId, type HeroList, type Sheet, type StatBlock,
 } from "../../../protocol/src/index.ts";
-import { ARMOR, CATALOG, SPECIES, type ClassTable, type TraitRef } from "./catalog.ts";
+import { ARMOR, CATALOG, SPECIES, subclassFor, type ClassTable, type TraitRef, type WeaponRef } from "./catalog.ts";
+
+import { magicInitiateGrants } from "./feat-mechanics.ts";
+import { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
+export { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
 
 export const listOf = (sheet: Sheet, list: HeroList): readonly string[] => sheet.hero?.lists[list] ?? [];
 export const classOf = (sheet: Sheet): ClassTable | undefined => sheet.classId ? CATALOG.classes[sheet.classId] : undefined;
-export const slotsOf = (sheet: Sheet): readonly number[] => classOf(sheet)?.slots[sheet.level - 1] ?? [];
-/** Highest spell level the character has slots for. */
-export const topSlot = (sheet: Sheet): number => slotsOf(sheet).reduce((top, count, i) => count ? i + 1 : top, 0);
-const isSubclass = (sheet: Sheet, id: string) => sheet.hero?.subclass === id;
+/** RAW 2024 entry packages omit starting armor/weapon proficiencies not explicitly granted by the class. */
+const MULTICLASS_TRAINING: Record<ClassId, readonly string[]> = {
+  barbarian: ["martial-weapons", "shields"], bard: ["light-armor"], cleric: ["light-armor", "medium-armor", "shields"],
+  druid: ["light-armor", "shields"], fighter: ["martial-weapons", "light-armor", "medium-armor", "shields"],
+  monk: [], paladin: ["martial-weapons", "light-armor", "medium-armor", "shields"],
+  ranger: ["martial-weapons", "light-armor", "medium-armor", "shields"], rogue: ["light-armor"],
+  sorcerer: [], warlock: ["light-armor"], wizard: [],
+};
+export function trainingOf(sheet: Sheet, entering?: ClassId): readonly string[] {
+  const known = new Set(Object.keys(classLevelsOf(sheet)) as ClassId[]);
+  if (entering) known.add(entering);
+  const training = new Set<string>(sheet.classId ? CATALOG.classes[sheet.classId].training : []);
+  for (const id of known) if (id !== sheet.classId) for (const item of MULTICLASS_TRAINING[id]) training.add(item);
+  const options = listOf(sheet, "options");
+  if (options.includes("divine-order:protector")) { training.add("martial-weapons"); training.add("heavy-armor"); }
+  if (options.includes("primal-order:warden")) { training.add("martial-weapons"); training.add("medium-armor"); }
+  return [...training];
+}
+export const usesWeapon = (training: readonly string[], w: WeaponRef) => training.includes(w.martial ? "martial-weapons" : "simple-weapons") || training.includes(`${w.id}s`);
+
+export const classSlotsOf = (sheet: Sheet, id: ClassId): readonly number[] => CATALOG.classes[id].slots[classLevelOf(sheet, id) - 1] ?? [];
+const FULL_CASTERS = ["bard", "cleric", "druid", "sorcerer", "wizard"] as const;
+const HALF_CASTERS = ["paladin", "ranger"] as const;
+/** Combined Spellcasting slots. Pact Magic is its own pool, even when a hero has both. */
+export function slotsOf(sheet: Sheet): readonly number[] {
+  const casterLevel = FULL_CASTERS.reduce((sum, id) => sum + classLevelOf(sheet, id), 0)
+    + HALF_CASTERS.reduce((sum, id) => sum + Math.ceil(classLevelOf(sheet, id) / 2), 0);
+  return CATALOG.classes.wizard.slots[casterLevel - 1] ?? [];
+}
+export const pactSlotsOf = (sheet: Sheet): readonly number[] => classSlotsOf(sheet, "warlock");
+/** Highest slot usable; not a permission to learn a spell above the individual class limit. */
+export const topSlot = (sheet: Sheet): number => Math.max(
+  ...slotsOf(sheet).map((count, i) => count ? i + 1 : 0),
+  ...pactSlotsOf(sheet).map((count, i) => count ? i + 1 : 0), 0);
+const isSubclass = (sheet: Sheet, id: string) => Object.keys(classLevelsOf(sheet)).some(cls => subclassOf(sheet, cls as ClassId) === id);
 
 export function traitsOf(sheet: Sheet): readonly TraitRef[] {
   const species = SPECIES.get(sheet.hero?.species ?? "");
@@ -20,24 +55,48 @@ export function traitsOf(sheet: Sheet): readonly TraitRef[] {
 
 /** Fixed hit points per level (half the die plus one), the same average the combat form already used. */
 export function maxHp(sheet: Sheet): number {
-  const die = classOf(sheet)?.hitDie ?? 8, con = abilityMod(sheet.abilities.con);
-  const perLevel = (traitsOf(sheet).some(t => t.id === "dwarven-toughness") ? 1 : 0) + (isSubclass(sheet, "draconic-sorcery") && sheet.level >= 3 ? 1 : 0);
-  // A level never gives less than one hit point.
-  return Math.max(1, die + con) + (sheet.level - 1) * Math.max(1, die / 2 + 1 + con) + perLevel * sheet.level;
+  const history = classHistoryOf(sheet), con = abilityMod(sheet.abilities.con);
+  const dice = history.length ? history.map(id => CATALOG.classes[id].hitDie) : Array<number>(sheet.level).fill(8);
+  const dwarf = traitsOf(sheet).some(t => t.id === "dwarven-toughness") ? sheet.level : 0;
+  const draconic = subclassOf(sheet, "sorcerer") === "draconic-sorcery" && classLevelOf(sheet, "sorcerer") >= 3 ? classLevelOf(sheet, "sorcerer") : 0;
+  const tough = listOf(sheet, "feats").includes("tough") ? 2 * sheet.level : 0;
+  return dice.reduce((sum, die, i) => sum + Math.max(1, (i === 0 ? die : die / 2 + 1) + con), 0) + dwarf + draconic + tough;
 }
 
-/** Spells the character always has, which do not count against the limit. */
-export function alwaysPrepared(sheet: Sheet): string[] {
-  const { classId, level } = sheet, table = classOf(sheet), found: string[] = [];
-  if (table && isSubclass(sheet, table.subclass.id))
-    for (const [from, ids] of Object.entries(table.subclass.always)) if (Number(from) <= level) found.push(...ids);
-  const granted: [string, number, string][] = [
+/** Always-prepared spells attached to one class, not a character's species or unrelated feat. */
+export function alwaysPreparedForClass(sheet: Sheet, classId: ClassId): string[] {
+  const level = classLevelOf(sheet, classId), found: string[] = [];
+  if (!level) return found;
+  const subclass = subclassFor(classId, subclassOf(sheet, classId));
+  if (subclass) for (const [from, ids] of Object.entries(subclass.always)) if (Number(from) <= level) found.push(...ids);
+  const granted: [ClassId, number, string][] = [
     ["druid", 1, "speak-with-animals"], ["ranger", 1, "hunters-mark"], ["paladin", 2, "divine-smite"], ["paladin", 5, "find-steed"],
     ["warlock", 9, "contact-other-plane"], ["bard", 20, "power-word-heal"], ["bard", 20, "power-word-kill"],
   ];
   for (const [owner, from, id] of granted) if (owner === classId && level >= from) found.push(id);
-  for (const option of listOf(sheet, "options")) if (/^(mastered|signature):/.test(option)) found.push(option.slice(option.indexOf(":") + 1));
-  return [...new Set([...found, ...traitSpells(sheet)])];
+  for (const option of listOf(sheet, "options")) {
+    if (classId === "wizard" && /^(mastered|signature):/.test(option)) found.push(option.slice(option.indexOf(":") + 1));
+    if (classId === "bard" && option.startsWith("lore-discovery:")) found.push(option.slice("lore-discovery:".length));
+  }
+  return [...new Set(found)];
+}
+export function alwaysPrepared(sheet: Sheet): string[] {
+  return [...new Set([...Object.keys(classLevelsOf(sheet)).flatMap(id => alwaysPreparedForClass(sheet, id as ClassId)), ...traitSpells(sheet)])];
+}
+/** Classes that grant the ability to cast this spell; a spell can legitimately have more than one source. */
+export function spellCastingClasses(sheet: Sheet, spellId: string): ClassId[] {
+  return (Object.keys(classLevelsOf(sheet)) as ClassId[]).filter(id => !!CASTING_ABILITY[id]
+    && (["spells", "cantrips", "arcanum"].some(list => classListOf(sheet, id, list as HeroList).includes(spellId)) || alwaysPreparedForClass(sheet, id).includes(spellId)));
+}
+export function spellcastingAbilityFor(sheet: Sheet, spellId: string, id?: ClassId): AbilityId | undefined {
+  const classes = spellCastingClasses(sheet, spellId);
+  if (id) return classes.includes(id) ? CASTING_ABILITY[id] : undefined;
+  if (classes.length) return CASTING_ABILITY[classes[0]!];
+  const options = listOf(sheet, "options");
+  const featGrant = magicInitiateGrants(sheet).find(g => g.spellId === spellId);
+  if (featGrant) return featGrant.ability;
+  const ability = options.find(o => traitSpells(sheet).includes(spellId) && o.startsWith("species-casting:"))?.split(":")[1];
+  return ABILITY_IDS.find(a => a === ability);
 }
 /** Cantrips and spells named by species traits. */
 export function traitSpells(sheet: Sheet): string[] {
@@ -53,30 +112,34 @@ export function traitSpells(sheet: Sheet): string[] {
 }
 
 export function speedFeet(sheet: Sheet): number {
-  const { classId, level } = sheet, wood = traitsOf(sheet).some(t => t.id === "wood-elf-speed-increase");
+  const wood = traitsOf(sheet).some(t => t.id === "wood-elf-speed-increase");
   const heavy = listOf(sheet, "gear").some(id => ARMOR.get(id)?.kind === "heavy");
   const armored = listOf(sheet, "gear").some(id => ARMOR.has(id));
-  const bonus = classId === "monk" && !armored ? Number(classOf(sheet)!.resources.unarmored_movement_bonus![level - 1])
-    : (classId === "barbarian" && level >= 5 || classId === "ranger" && level >= 6) && !heavy ? 10 : 0;
+  const monk = classLevelOf(sheet, "monk"), barbarian = classLevelOf(sheet, "barbarian"), ranger = classLevelOf(sheet, "ranger");
+  const bonus = (monk && !armored ? Number(CATALOG.classes.monk.resources.unarmored_movement_bonus![monk - 1]) : 0)
+    + (barbarian >= 5 && !heavy ? 10 : 0) + (ranger >= 6 && !heavy ? 10 : 0);
   return (wood ? 35 : SPECIES.get(sheet.hero?.species ?? "")?.speed ?? 30) + bonus;
 }
 
 export function armorClass(sheet: Sheet): number {
   const gear = listOf(sheet, "gear").map(id => ARMOR.get(id)).filter(a => a !== undefined);
   const shield = gear.some(a => a.kind === "shield") ? 2 : 0, worn = gear.filter(a => a.kind !== "shield");
-  const mod = (a: AbilityId) => abilityMod(sheet.abilities[a]), defense = listOf(sheet, "styles").includes("defense") ? 1 : 0;
+  const mod = (a: AbilityId) => abilityMod(sheet.abilities[a]), defense = (listOf(sheet, "styles").includes("defense") || listOf(sheet, "feats").includes("defense")) ? 1 : 0;
   const armored = worn.map(a => a.base + Math.min(a.dex, mod("dex")) + defense + shield);
   if (armored.length) return Math.max(...armored);
   const bare = [10 + mod("dex") + shield];
-  if (sheet.classId === "barbarian") bare.push(10 + mod("dex") + mod("con") + shield);
-  if (sheet.classId === "monk" && !shield) bare.push(10 + mod("dex") + mod("wis"));
+  const defenseClass = classHistoryOf(sheet).find(id => id === "barbarian" || id === "monk");
+  if (defenseClass === "barbarian") bare.push(10 + mod("dex") + mod("con") + shield);
+  if (defenseClass === "monk" && !shield) bare.push(10 + mod("dex") + mod("wis"));
   if (isSubclass(sheet, "draconic-sorcery")) bare.push(10 + mod("dex") + mod("cha") + shield);
   return Math.max(...bare);
 }
 
-export const attacksPerAction = ({ classId, level }: Sheet): number =>
-  classId === "fighter" ? 1 + Number(level >= 5) + Number(level >= 11) + Number(level >= 20)
-    : ["barbarian", "monk", "paladin", "ranger"].includes(classId) && level >= 5 ? 2 : 1;
+export const attacksPerAction = (sheet: Sheet): number => {
+  const fighter = classLevelOf(sheet, "fighter");
+  return Math.max(1 + Number(fighter >= 5) + Number(fighter >= 11) + Number(fighter >= 20),
+    (["barbarian", "monk", "paladin", "ranger"] as const).some(id => classLevelOf(sheet, id) >= 5) ? 2 : 1);
+};
 
 const RESOURCES: Readonly<Record<string, readonly [label: string, show?: (v: number | string) => string]>> = {
   rage_count: ["Fúrias"], rage_damage_bonus: ["Bônus de dano da Fúria", v => `+${v}`], weapon_mastery: ["Maestrias com armas"],
@@ -87,18 +150,21 @@ const RESOURCES: Readonly<Record<string, readonly [label: string, show?: (v: num
 };
 /** Class counters with a Portuguese label, already formatted. */
 export function resourcesOf(sheet: Sheet): [label: string, value: string][] {
-  const table = classOf(sheet), found: [string, string][] = [];
-  for (const [key, column] of Object.entries(table?.resources ?? {})) {
-    const value = column[sheet.level - 1], known = RESOURCES[key];
-    if (known && value) found.push([known[0], known[1]?.(value) ?? String(value)]);
+  const levels = classLevelsOf(sheet), found: [string, string][] = [];
+  const multi = Object.keys(levels).length > 1;
+  for (const [id, level] of Object.entries(levels) as [ClassId, number][]) {
+    for (const [key, column] of Object.entries(CATALOG.classes[id].resources)) {
+      const value = column[level - 1], known = RESOURCES[key];
+      if (known && value) found.push([multi ? `${known[0]} (${CLASS_NAMES[id]})` : known[0], known[1]?.(value) ?? String(value)]);
+    }
+    if (id === "paladin") found.push(["Reserva de Cura pelas Mãos", `${level * 5} PV`]);
   }
-  if (sheet.classId === "paladin") found.push(["Reserva de Cura pelas Mãos", `${sheet.level * 5} PV`]);
   return found;
 }
 
 /** Every number worth showing in a before and after, in reading order. */
 export function figures(sheet: Sheet): Map<string, string> {
-  const found = new Map<string, string>(), table = classOf(sheet), bonus = proficiencyBonus(sheet.level);
+  const found = new Map<string, string>(), bonus = proficiencyBonus(sheet.level);
   const put = (label: string, value: string | number) => found.set(label, String(value));
   put("PV máximos", maxHp(sheet)); put("Bônus de proficiência", signed(bonus));
   if (listOf(sheet, "gear").length) put("Classe de Armadura", armorClass(sheet));
@@ -107,14 +173,17 @@ export function figures(sheet: Sheet): Map<string, string> {
   for (const a of ABILITY_IDS) put(ABILITY_NAMES[a], `${sheet.abilities[a]} (${signed(abilityMod(sheet.abilities[a]))})`);
   put("Ataques por ação", attacksPerAction(sheet));
   for (const attack of sheet.attacks) put(`Ataque: ${attack.name}`, signed(attackMod(sheet, attack)));
-  const casting = sheet.classId ? CASTING_ABILITY[sheet.classId] : undefined;
-  if (casting) {
-    const mod = abilityMod(sheet.abilities[casting]) + bonus;
-    put("CD das magias", 8 + mod); put("Ataque mágico", signed(mod));
-    if (table!.cantrips[sheet.level - 1]) put("Truques", table!.cantrips[sheet.level - 1]!);
-    put("Magias preparadas", table!.prepared[sheet.level - 1]!);
-    slotsOf(sheet).forEach((count, i) => { if (count) put(`Espaços de nível ${i + 1}`, count); });
+  const levels = classLevelsOf(sheet), multi = Object.keys(levels).length > 1;
+  for (const [id, level] of Object.entries(levels) as [ClassId, number][]) {
+    const casting = CASTING_ABILITY[id], table = CATALOG.classes[id];
+    if (!casting) continue;
+    const mod = abilityMod(sheet.abilities[casting]) + bonus, suffix = multi ? ` (${CLASS_NAMES[id]})` : "";
+    put(`CD das magias${suffix}`, 8 + mod); put(`Ataque mágico${suffix}`, signed(mod));
+    if (table.cantrips[level - 1]) put(`Truques${suffix}`, table.cantrips[level - 1]!);
+    put(`Magias preparadas${suffix}`, table.prepared[level - 1]!);
   }
+  slotsOf(sheet).forEach((count, i) => { if (count) put(`Espaços de nível ${i + 1}`, count); });
+  pactSlotsOf(sheet).forEach((count, i) => { if (count) put(`Espaços de Pacto de nível ${i + 1}`, count); });
   for (const [label, value] of resourcesOf(sheet)) put(label, value);
   for (const a of ABILITY_IDS) put(`Resistência de ${ABILITY_NAMES[a]}`, signed(saveMod(sheet, a)));
   for (const s of SKILL_IDS) put(SKILLS[s][0], signed(skillMod(sheet, s)));
@@ -139,7 +208,15 @@ const damageOf = (sheet: Sheet) => {
 export function buildOf(sheet: Sheet): Build | undefined {
   if (!sheet.classId) return;
   const casting = CASTING_ABILITY[sheet.classId];
-  return { classId: sheet.classId, level: sheet.level, casting: casting ? clamp(abilityMod(sheet.abilities[casting]), -5, 10) : 0 };
+  const build: Build = { classId: sheet.classId, level: sheet.level, casting: casting ? clamp(abilityMod(sheet.abilities[casting]), -5, 10) : 0 };
+  if (!sheet.hero) return build;
+  const spellcasting: Record<string, number> = {};
+  for (const id of [...COMBAT_SPELLS.map(s => s.id), "shield"]) {
+    const ability = spellcastingAbilityFor(sheet, id);
+    if (ability) spellcasting[id] = clamp(abilityMod(sheet.abilities[ability]), -5, 10);
+  }
+  const slotCount = [...slotsOf(sheet), ...pactSlotsOf(sheet)].reduce((sum, value) => sum + value, 0);
+  return { ...build, spellcasting, slotCount, classLevels: classLevelsOf(sheet), slotPools: { normal: slotsOf(sheet), pact: pactSlotsOf(sheet) } };
 }
 /** Combat numbers for a character made from scratch. */
 export function combatStats(sheet: Sheet, range: number): StatBlock {

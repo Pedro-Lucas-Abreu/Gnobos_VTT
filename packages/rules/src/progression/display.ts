@@ -1,8 +1,8 @@
 /** Readable lines for what a character has gathered. */
-import type { HeroList, Sheet } from "../../../protocol/src/index.ts";
+import type { ClassId, HeroList, Sheet } from "../../../protocol/src/index.ts";
 import { ABILITY_NAMES, CLASS_NAMES, type AbilityId } from "../../../protocol/src/index.ts";
 import { BEASTS, SPELLS, type TraitRef } from "./catalog.ts";
-import { alwaysPrepared, listOf, traitsOf } from "./derive.ts";
+import { alwaysPrepared, classLevelsOf, listOf, traitsOf } from "./derive.ts";
 import { FEATS, OPTIONS } from "./features-pt.ts";
 import { invocationName } from "./invocations.ts";
 import { BACKGROUND_NAMES, LINEAGE_TEXT, SPECIES_TEXT, TRAIT_TEXT } from "./origins-pt.ts";
@@ -20,8 +20,11 @@ function optionName(id: string): string {
   if (found) return found[0];
   const [kind, value] = id.split(":") as [string, string];
   if (kind === "magic-initiate") return `Iniciado em Magia: lista de ${CASTERS[value]}`;
+  if (kind === "magic-initiate-spell" || kind === "magic-initiate-cantrip") return `Iniciado em Magia: ${SPELLS.get(id.split(":")[2]!)?.name ?? id.split(":")[2]}`;
   if (kind.startsWith("magic-initiate-")) return `Magias de ${CASTERS[kind.slice(15)]} usam ${ABILITY_NAMES[value as AbilityId]}`;
   if (kind === "species-casting") return `Magias da espécie usam ${ABILITY_NAMES[value as AbilityId]}`;
+  if (kind === "legacy-extra") return `Magia extra anterior: ${SPELLS.get(value)?.name ?? value}`;
+  if (kind === "lore-discovery") return `Descoberta Mágica: ${SPELLS.get(value)?.name ?? value}`;
   if (kind === "mastered") return `Maestria: ${SPELLS.get(value)?.name}`;
   if (kind === "signature") return `Assinatura: ${SPELLS.get(value)?.name}`;
   return id;
@@ -46,10 +49,11 @@ export function traitText({ id }: TraitRef): readonly [string, string] | undefin
 export const speciesTraits = (sheet: Sheet, level?: number): [id: string, name: string, summary: string][] =>
   traitsOf(sheet).filter(t => !level || t.level === level).flatMap(t => { const text = traitText(t); return text ? [[t.id, ...text] as [string, string, string]] : []; });
 
-export function originLine({ hero, classId, level }: Sheet): string {
+export function originLine(sheet: Sheet): string {
+  const { hero } = sheet;
   if (!hero) return "";
   const species = SPECIES_TEXT[hero.species]?.[0], lineage = LINEAGE_TEXT[hero.lineage]?.[0];
-  return [species && lineage ? `${species} (${lineage})` : species, classId && `${CLASS_NAMES[classId]} ${level}`, BACKGROUND_NAMES[hero.background]].filter(Boolean).join(" · ");
+  return [species && lineage ? `${species} (${lineage})` : species, Object.entries(classLevelsOf(sheet)).map(([id, level]) => `${CLASS_NAMES[id as ClassId]} ${level}`).join(" / "), BACKGROUND_NAMES[hero.background]].filter(Boolean).join(" · ");
 }
 export function heroLines(sheet: Sheet): [label: string, entries: string[]][] {
   const lines = (Object.keys(LISTS) as HeroList[]).map((list): [string, string[]] => [LISTS[list], listOf(sheet, list).map(id => entryName(list, id))]);

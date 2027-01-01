@@ -5,7 +5,7 @@ import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
   parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
-  CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
+  CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock, type SlotChoice,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
 import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
@@ -13,9 +13,13 @@ import { validatePoiScene } from "@gnobos/world/interactions/validate";
 import type { PoiScene, PoiState, TrustedActor } from "@gnobos/world/interactions/model";
 import type { Grid } from "@gnobos/world/terrain";
 import { RollLedger, canView, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
-import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/progression/derive.ts";
+import { advanceStats, buildOf, combatStats, spellcastingAbilityFor } from "../../../packages/rules/src/progression/derive.ts";
 import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
+import { inventoryComponentPlan, consumeSpellMaterials } from "../../../packages/rules/src/cast-inventory.ts";
+import { validateSpell, type Spell } from "../../../packages/rules/src/spells.ts";
+import srdSpellData from "../../../packages/rules/src/data/srd-5.2-spells.ts";
+import { materialInventoryLabel } from "../../../packages/rules/src/spell-components.ts";
 import { mayExecute } from "./access.ts";
 import { validatePublishedPng } from "./png.ts";
 
@@ -39,12 +43,18 @@ type Host = {
     fighting: () => boolean;
     known: (memberId: string) => boolean;
     exhaustion: (memberId: string) => number;
+    useSlot: (memberId: string, slot: SlotChoice, min: number) => boolean;
     follow: (memberId: string, build: Build | undefined, next: (stats: StatBlock) => StatBlock, fresh?: boolean) => void;
   };
 };
 /** to is null for the whole table, "gm" for the master, or the member it was whispered to. */
 type StoredChat = { id: string; at: number; from: string; fromName: string; to: string | null; toName?: string; text: string };
 const MAX_HISTORY = 100;
+let castCatalog: Map<string, Spell> | undefined;
+function officialSpell(id: string) {
+  castCatalog ??= new Map(srdSpellData.map(raw => { const spell = validateSpell(raw); return [spell.id, spell]; }));
+  return castCatalog.get(id);
+}
 type StoredNote = { id: string; title: string; text: string; by: string; author: string; shared: boolean; updatedAt: number };
 type NamedRoll = RollRecord & { actorName: string; label?: string };
 export type FeatureSnapshot = {
@@ -200,9 +210,18 @@ export class TableFeatures {
     this.on(SHEET_SAVE, 300, (client, _actor, command) => {
       const sheet = parseSheet(command.sheet);
       if (!sheet) return this.notice(client, false, "Ficha inválida. Confira os valores e os ataques.");
-      const memberId = this.host.memberOf(client.sessionId), hero = this.sheets.get(memberId)?.hero;
-      // The form knows nothing about guided choices, so they are kept, unless the class they belong to is gone.
-      this.storeSheet(client, hero && this.sheets.get(memberId)!.classId === sheet.classId ? { ...sheet, hero } : sheet);
+      const memberId = this.host.memberOf(client.sessionId), previous = this.sheets.get(memberId), hero = previous?.hero;
+      if (hero && previous && (previous.level !== sheet.level || previous.classId !== sheet.classId)) {
+        this.sendSheet(client);
+        return this.notice(client, false, "Use a progressão guiada para alterar classe ou nível.");
+      }
+      // Guided choices only originate from server-validated creation/level-up.
+      const { hero: _untrusted, ...manual } = sheet;
+      const next = hero ? { ...manual, hero } : manual;
+      this.storeSheet(client, next);
+      if (hero && previous && client.sessionId !== this.host.hostId() && !this.host.combat.fighting()) {
+        this.host.combat.follow(memberId, buildOf(next), stats => this.host.combat.known(memberId) ? advanceStats(stats, previous, next) : combatStats(next, attackRange(next)));
+      }
       this.notice(client, true, "Ficha salva.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
     this.on(SHEET_CREATE, 700, (client, _actor, command) => {
@@ -221,7 +240,7 @@ export class TableFeatures {
       if (before.level !== command.from) { this.sendSheet(client); return this.notice(client, false, "A ficha mudou. Confira o nível e tente de novo."); }
       if (this.host.combat.fighting()) return this.notice(client, false, "Termine o combate antes de subir de nível.");
       // The new sheet is computed here from the stored one; the client only sent what it picked.
-      const result = applyLevelUp(before, command.picks);
+      const result = applyLevelUp(before, command.picks, command.classId);
       if ("error" in result) return this.notice(client, false, result.error);
       const after = result.sheet;
       this.storeSheet(client, after);
@@ -276,7 +295,36 @@ export class TableFeatures {
       const { spell } = command, grid = this.host.grid();
       if (this.host.state().paused && client.sessionId !== this.host.hostId()) return this.notice(client, false, "A mesa está pausada.");
       if (spell.x >= grid.width || spell.y >= grid.height) return this.notice(client, false, "Alvo fora do mapa.");
-      const effect: SpellEffect = { ...spell, caster: actor.name, from: { x: actor.x, y: actor.y } };
+      const member = this.host.memberOf(client.sessionId);
+      const official = spell.spellId ? officialSpell(spell.spellId) : undefined;
+      let nextBag: Inventory | undefined;
+      const bag = this.bags.get(member) ?? emptyInventory(), messages: string[] = [];
+      if (spell.componentMode === "inventory") {
+        if (!official) return this.notice(client, false, "Magia sem componentes oficiais verificados; resolva manualmente.");
+        const plan = inventoryComponentPlan(official, this.sheets.get(member), bag);
+        nextBag = consumeSpellMaterials(bag, spell.inventoryRevision!, plan.proposedCharges);
+        if (!nextBag) { this.sendBag(client); return this.notice(client, false, "Inventário mudou. Confira os componentes e conjure novamente."); }
+        messages.push(...plan.proposedCharges.map(c => `Consumido: ${c.quantity} × ${materialInventoryLabel(c.itemId)}.`), ...plan.warnings.map(w => w.message));
+        if (!messages.length) messages.push("Componentes conferidos.");
+      } else if (spell.componentMode === "manual") {
+        messages.push("Materiais resolvidos manualmente: nenhum item debitado.");
+      }
+      if (spell.slot) {
+        const sheet = this.sheets.get(member);
+        if (this.host.combat.fighting()) return this.notice(client, false, "Durante o combate, use o painel de combate ou combine uma resolução manual com o mestre.");
+        if (!official || !sheet?.hero || official.level === 0 || !spellcastingAbilityFor(sheet, official.source.kind === "srd" ? official.source.recordKey : official.id))
+          return this.notice(client, false, "A magia não está disponível na ficha para gastar um espaço automaticamente.");
+        if (!this.host.combat.useSlot(member, spell.slot, official.level))
+          return this.notice(client, false, "Espaço de magia indisponível ou abaixo do círculo da magia.");
+        messages.push(`Espaço de ${spell.slot.level}º círculo (${spell.slot.pool === "pact" ? "Pacto" : "normal"}) utilizado.`);
+      }
+      if (nextBag && nextBag !== bag) {
+        this.bags.set(member, nextBag); this.sendBag(client); this.sendBags(); this.host.changed();
+      }
+      if (messages.length) this.notice(client, true, messages.join(" "));
+      // Cosmetic effect only; damage/healing remain separate from resource accounting.
+      const { spellId: _id, componentMode: _mode, inventoryRevision: _revision, slot: _slot, ...visual } = spell;
+      const effect: SpellEffect = { ...visual, caster: actor.name, from: { x: actor.x, y: actor.y } };
       this.room.broadcast(SPELL_EFFECT, effect);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(POI_GET, 200, client => { this.sendPoi(client); this.sendOffers(client); });

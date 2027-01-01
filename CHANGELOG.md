@@ -21,3 +21,9 @@
 ## Coordenação paralela — 2026-12-24
 
 - Central de agentes com áreas reservadas, issues iniciais, branches por tarefa, handoffs, contratos propostos, templates de PR e issue e regras de revisão. Sem alteração das funcionalidades do protótipo.
+
+## Integração em revisão — progressão (#55)
+
+- Progressão guiada multiclasse, talentos e atributos por classe; grimório pessoal em português e espaços de conjuração/Pacto por círculo.
+- Conferência de componentes e consumo opcional de materiais com revisão no servidor; status de automações de talentos.
+- Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).
