@@ -150,6 +150,20 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["url"], "https://dnd5e.wikidot.com/barbarian:beast")
 
+    def test_published_subclass_wins_over_renamed_ua_alias(self):
+        html = """
+        <h2>Published Subclasses</h2>
+        <a href="/cleric:peace">Peace</a>
+        <h2>Unearthed Arcana 68</h2>
+        <a href="/cleric:unity-ua">Unity</a>
+        """
+        items = discover_subclasses(
+            parse_html(html), "https://dnd5e.wikidot.com/cleric", "dnd5e.wikidot.com"
+        )
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["name"], "Peace")
+        self.assertEqual(items[0]["url"], "https://dnd5e.wikidot.com/cleric:peace")
+
     def test_archived_ua_only_section_does_not_trigger_fallback(self):
         html = """
         <h2>Unearthed Arcana 2018</h2>
