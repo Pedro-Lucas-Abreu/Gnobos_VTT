@@ -1,10 +1,12 @@
 import { reach } from "../../../packages/world/src/hex.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
+import { castingSourcesFor, resolveCastingSource } from "../../../packages/rules/src/progression/casting-sources.ts";
+import { featIsOwned, magicInitiateGrants } from "../../../packages/rules/src/progression/feat-mechanics.ts";
 import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
 import type { Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -32,10 +34,10 @@ type Blow = { lost: number; total: number | null; critical: boolean; missile: bo
 /** What lasts until a turn ends or begins. */
 type TurnState = {
   /** Attacks left from an action already spent, and once-per-turn marks, for the active fighter. */
-  turn: string; swings: number; surged: boolean; cast: boolean;
-  savageUsed?: string[]; shielded: string[]; blows: [string, Blow][];
+  turn: string; swings: number; surged: boolean; surgeLeft?:boolean; cast: boolean;
+  savageUsed?: string[]; slotUsers?: string[]; shielded: string[]; blows: [string, Blow][];
 };
-const freshTurn = (): TurnState => ({ turn: "", swings: 0, surged: false, cast: false, savageUsed: [], shielded: [], blows: [] });
+const freshTurn = (): TurnState => ({ turn: "", swings: 0, surged: false, surgeLeft:false, cast: false, savageUsed: [], slotUsers: [], shielded: [], blows: [] });
 /** Foes left waiting in a place the party walked out of. */
 export type FoeStash = { npc: Npc; stats: StatBlock; hp: number; conditions: CombatCondition[]; secrets: Secret[]; exhaustion: number; legendary?: number }[];
 /** A player character currently at the table. */
@@ -128,11 +130,11 @@ export class Combat {
     this.stats.set(id, after);
     this.hp.set(id, fresh || current >= before.hpMax ? after.hpMax : Math.min(current, after.hpMax));
     if (build) this.builds.set(id, build);
-    if (fresh) { this.used.delete(id); this.slotSpent.delete(id); }
+    if (fresh) { this.used.delete(id); this.slotSpent.delete(id); this.clearLimitedUses(id); }
   }
   hasStats(id: string) { return this.stats.has(id); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.slotSpent.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.unguard(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.slotSpent.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.clearLimitedUses(id); this.resisted.delete(id); this.unguard(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -194,7 +196,7 @@ export class Combat {
   /** The marks of the turn being played; a new turn starts with none. */
   private now(): TurnState {
     const turn = this.encounter ? `${this.encounter.round}:${active(this.encounter).id}` : "";
-    if (this.state.turn !== turn) this.state = { ...this.state, turn, swings: 0, surged: false, cast: false, savageUsed: [] };
+    if (this.state.turn !== turn) this.state = { ...this.state, turn, swings: 0, surged: false, surgeLeft:false, cast: false, savageUsed: [], slotUsers: [] };
     return this.state;
   }
   private advance() {
@@ -233,6 +235,20 @@ export class Combat {
     return `, reduzido por ${from}`;
   }
   private usesKey(id: string, effect: string) { return `${id}:${effect}`; }
+  private clearLimitedUses(id: string) {
+    for(const key of this.spent.keys())if(key.startsWith(id+":"))this.spent.delete(key);
+    this.on.delete(id);
+  }
+  conditionsOf(id:string):readonly CombatCondition[] { return this.conditions.get(id)??[]; }
+  private freeSpells(id:string) {
+    const sheet=this.npcs.has(id)?undefined:this.host.sheetOf?.(id);
+    return sheet?magicInitiateGrants(sheet).flatMap(g=>g.freeUseKey?[{key:g.freeUseKey,spellId:g.spellId,available:!(this.spent.get(this.usesKey(id,g.freeUseKey))??0)}]:[]):[];
+  }
+  private canUseFreeSpell(id:string,key:string,spellId:string) { return this.freeSpells(id).some(g=>g.key===key&&g.spellId===spellId&&g.available); }
+  useFreeSpell(id:string,key:string,spellId:string):boolean {
+    if(!this.canUseFreeSpell(id,key,spellId))return false;
+    this.spent.set(this.usesKey(id,key),1);return true;
+  }
 
   private odds(actorId: string, targetId: string) {
     const from = this.position(actorId)!, to = this.position(targetId)!;
@@ -315,7 +331,7 @@ export class Combat {
     else {
       try { this.encounter = spend(encounter, actorId, reaction ? "reaction" : "action"); }
       catch { return reaction ? "Sem reação disponível." : "Você não pode atacar agora."; }
-      if (!reaction) turn.swings = this.attacksOf(actorId) - 1;
+      if (!reaction) {turn.swings = this.attacksOf(actorId) - 1; if(turn.surgeLeft)turn.surgeLeft=false;}
     }
     const { mode, adjacent, held } = this.odds(actorId, targetId);
     const mine = this.effects(actorId);
@@ -347,26 +363,34 @@ export class Combat {
     this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical });
   }
 
-  private cast(actorId: string, spellId: string, targetId: string, reaction = false): string | undefined {
+  private cast(actorId: string, spellId: string, targetId: string, reaction = false, choice:SpellCastChoice={}): string | undefined {
     const spell = COMBAT_SPELLS.find(s => s.id === spellId)!, encounter = this.encounter;
     if (!encounter) return "Não há combate.";
     const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
     const healing = spell.kind === "heal", build = this.buildFor(actorId);
+    const sheet=this.host.sheetOf?.(actorId);
     if (!spellsFor(build).includes(spell)) return "Essa magia não está disponível na sua classe ou preparada na sua ficha.";
-    // With a class chosen, spells use its numbers instead of the weapon attack bonus.
-    const magic = build ? proficiencyBonus(build.level) + spellModifier(spell, build) : stats.attack;
     if (!from || !to || (!healing && actorId === targetId) || (this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
     if (reach(this.host.grid().hex, from, to) > spell.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
-    const slot = spell.slot ? this.chooseSlot(actorId, 1) : undefined;
-    if (spell.slot && !slot) return "Sem espaços de magia. O mestre pode conceder um descanso.";
-    const dice = spellDice(spell, build, slot?.level ?? 1);
+    if(!spell.slot&&(choice.slot||choice.freeUse))return "Truques não gastam espaços ou usos gratuitos.";
+    const free = spell.slot && !choice.slot ? choice.freeUse ?? (!choice.sourceId ? this.freeSpells(actorId).find(g=>g.spellId===spellId&&g.available)?.key : undefined) : undefined;
+    const source=sheet?resolveCastingSource(sheet,spellId,choice.sourceId,free):undefined;
+    if((choice.sourceId||free)&&!source)return "Origem de conjuração inválida para essa magia.";
+    if(free&&!this.canUseFreeSpell(actorId,free,spellId))return "Uso gratuito indisponível.";
+    const slot = spell.slot && !free ? choice.slot ?? this.chooseSlot(actorId, 1) : undefined;
+    if (spell.slot && !free && (!slot || !this.canUseSlot(actorId,slot,1))) return "Sem espaços de magia compatíveis ou já foi gasto um neste turno.";
+    // The selected class/feat owns the ability, not the client's numbers.
+    const chosenBuild=build&&source?{...build,spellcasting:{...build.spellcasting,[spellId]:source.modifier}}:build;
+    const magic = chosenBuild ? proficiencyBonus(chosenBuild.level) + spellModifier(spell, chosenBuild) : stats.attack;
+    const dice = spellDice(spell, chosenBuild, slot?.level ?? 1);
     const turn = this.now(), acting = !reaction && !spell.bonus;
-    // Action Surge gives an action, but not a second spell with it.
-    if (acting && turn.surged && turn.cast) return "O Surto de Ação não permite outra magia de ação.";
+    // The additional Action Surge action cannot be a Magic action (2024).
+    if (acting && turn.surged && (turn.surgeLeft??true) && active(encounter).resources.action<2) return "O Surto de Ação não permite conjurar com a ação adicional.";
     try { this.encounter = spend(encounter, actorId, reaction ? "reaction" : spell.bonus ? "bonus" : "action"); }
     catch { return reaction ? "Sem reação disponível." : "Você não pode conjurar agora."; }
     if (acting) turn.cast = true;
-    if (slot) this.useSlot(actorId, slot, 1);
+    const usedSlot=slot?this.useSlot(actorId,slot,1):undefined;
+    if(free)this.useFreeSpell(actorId,free,spellId);
     let outcome: string, impact: Omit<CombatImpact, "x" | "y">;
     if (healing) {
       const amount = Math.max(0, rollExpression(dice).total);
@@ -404,6 +428,8 @@ export class Combat {
         impact = { kind: "damage", amount, critical };
       }
     }
+    if(free)outcome += " · uso gratuito de Iniciado em Magia";
+    if(usedSlot==="retained")outcome += " · espaço preservado pela Dádiva da Memória de Magia";
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
     this.record(`${a} conjurou ${spell.name} em ${t}: ${outcome}.`,
@@ -431,16 +457,28 @@ export class Combat {
     const pools = this.availableSlots(id);
     return pools ? firstAvailableSlot(pools, min) : min === 1 && this.slotsLeft(id) > 0 ? { pool:"normal", level:1 } : undefined;
   }
+  private slotUsedThisTurn(id:string):boolean {
+    return !!this.encounter && !!this.host.sheetOf?.(id)?.hero && !!this.now().slotUsers?.includes(id);
+  }
+  private canUseSlot(id:string,choice:SlotChoice,min:number):boolean {
+    if(this.slotUsedThisTurn(id))return false;
+    const pools=this.availableSlots(id);
+    return pools?!!spendSlot(pools,this.slotSpent.get(id)??emptySlotPools(),choice,min):
+      choice.pool==="normal"&&choice.level===1&&min<=1&&this.slotsLeft(id)>0;
+  }
   /** Explicit selection is validated against the same ledger used by automatic combat. */
-  useSlot(id: string, choice: SlotChoice, min: number): boolean {
-    const pools = this.availableSlots(id);
-    if (!pools) {
-      if (choice.pool !== "normal" || choice.level !== 1 || min > 1 || !this.slotsLeft(id)) return false;
-      this.used.set(id, (this.used.get(id) ?? 0) + 1); return true;
+  useSlot(id: string, choice: SlotChoice, min: number): "spent"|"retained"|undefined {
+    if(!this.canUseSlot(id,choice,min))return;
+    const pools = this.availableSlots(id), sheet=this.host.sheetOf?.(id);
+    if(sheet&&featIsOwned(sheet,"boon-of-spell-recall")&&choice.level<=4){
+      const rolled=rollExpression("1d4").total;
+      this.record(`${this.nameOf(id)}: Dádiva da Memória de Magia (d4: ${rolled}, círculo ${choice.level}).`,this.hidden(id)?null:undefined);
+      if(rolled===choice.level)return "retained";
     }
-    const next = spendSlot(pools, this.slotSpent.get(id) ?? emptySlotPools(), choice, min);
-    if (!next) return false;
-    this.slotSpent.set(id, next); return true;
+    if (!pools) this.used.set(id,(this.used.get(id)??0)+1);
+    else this.slotSpent.set(id,spendSlot(pools,this.slotSpent.get(id)??emptySlotPools(),choice,min)!);
+    if(this.encounter&&sheet?.hero)this.now().slotUsers=[...this.now().slotUsers??[],id];
+    return "spent";
   }
   private canShield(id: string) { const build = this.buildFor(id); return build?.spellcasting ? Object.hasOwn(build.spellcasting, "shield") : ["sorcerer", "wizard"].includes(build?.classId ?? ""); }
   private canDodge(id: string) { const build = this.buildFor(id); return (build?.classLevels?.rogue ?? (build?.classId === "rogue" ? build.level : 0)) >= 5; }
@@ -449,7 +487,7 @@ export class Combat {
     const id = command.id;
     if (!this.encounter?.combatants.some(c => c.id === id)) return "Reações só valem durante o combate.";
     if (command.kind === "attack") return this.attack(id, command.target, true);
-    if (command.kind === "cast") return this.cast(id, command.spell, command.target, true);
+    if (command.kind === "cast") return this.cast(id, command.spell, command.target, true,command);
     const blow = this.state.blows.find(([who]) => who === id)?.[1];
     // A blow that is taken back is undone before asking whether its target can still act.
     let back = 0, slot = false, done: string;
@@ -469,8 +507,15 @@ export class Combat {
       slot = command.slot;
       done = `usou a reação: ${command.text}`;
     }
-    const chosenSlot = slot ? this.chooseSlot(id, 1) : undefined;
-    if (slot && !chosenSlot) return "Sem espaços de magia. O mestre pode conceder um descanso.";
+    const shieldChoice:SpellCastChoice=command.kind==="shield"?command:{};
+    const free=command.kind==="shield"&&!shieldChoice.slot?shieldChoice.freeUse??(!shieldChoice.sourceId?this.freeSpells(id).find(g=>g.spellId==="shield"&&g.available)?.key:undefined):undefined;
+    if(command.kind==="shield"&&(shieldChoice.sourceId||free)){
+      const sheet=this.host.sheetOf?.(id);
+      if(!sheet||!resolveCastingSource(sheet,"shield",shieldChoice.sourceId,free))return "Origem de Escudo inválida.";
+    }
+    if(free&&!this.canUseFreeSpell(id,free,"shield"))return "Uso gratuito indisponível.";
+    const chosenSlot = slot&&!free ? shieldChoice.slot??this.chooseSlot(id, 1) : undefined;
+    if (slot&&!free&&(!chosenSlot||!this.canUseSlot(id,chosenSlot,1))) return "Sem espaços de magia compatíveis ou já foi gasto um neste turno.";
     const kept = this.encounter, hp = this.hp.get(id);
     if (back) this.update(id, c => heal(c, back));
     try { this.encounter = spend(this.encounter!, id, "reaction"); }
@@ -479,7 +524,8 @@ export class Combat {
       if (hp === undefined) this.hp.delete(id); else this.hp.set(id, hp);
       return "Sem reação disponível.";
     }
-    if (chosenSlot) this.useSlot(id, chosenSlot, 1);
+    if (chosenSlot&&this.useSlot(id,chosenSlot,1)==="retained")done+=" · espaço preservado";
+    if(free){this.useFreeSpell(id,free,"shield");done+=" · uso gratuito de Iniciado em Magia";}
     if (command.kind === "shield") this.state.shielded = [...this.state.shielded, id];
     if (back) this.state.blows = this.state.blows.filter(([who]) => who !== id);
     const name = this.nameOf(id);
@@ -495,7 +541,7 @@ export class Combat {
     if (!actor.gm && actor.paused) return "A mesa está pausada.";
     switch (command.op) {
       case "attack": return mine ? this.attack(turn!, command.target) : "Aguarde o seu turno.";
-      case "cast": return mine ? this.cast(turn!, command.spell, command.target) : "Aguarde o seu turno.";
+      case "cast": return mine ? this.cast(turn!, command.spell, command.target,false,command) : "Aguarde o seu turno.";
       case "react": return actor.gm || command.id === actor.id ? this.react(command) : "Só o mestre faz isso por outra pessoa.";
       case "next":
         // Without the master, anyone may pass a foe's turn so the fight is not stuck.
@@ -504,7 +550,7 @@ export class Combat {
         return;
       case "dash":
         if (!mine) return "Aguarde o seu turno.";
-        try { this.encounter = dash(this.encounter!, turn!); } catch { return "Ação indisponível."; }
+        try { this.encounter = dash(this.encounter!, turn!); this.now().surgeLeft=false; } catch { return "Ação indisponível."; }
         return;
       case "effect": {
         const id = command.id;
@@ -525,7 +571,7 @@ export class Combat {
           if (!this.canAct(id)) return "Você não pode agir agora.";
           const c = active(this.encounter!);
           this.encounter = replaceCombatant(this.encounter!, { ...c, resources: { ...c.resources, action: c.resources.action + 1 } });
-          marks.surged = true;
+          marks.surged = true; marks.surgeLeft=true;
           this.spent.set(key, used + 1);
           this.record(`${this.nameOf(id)}: ${effect.name}.`);
           return;
@@ -646,9 +692,13 @@ export class Combat {
     return found.length ? { toggles: found.map(e => ({ id: e.id, name: e.name, on: !!this.on.get(id)?.includes(e.id) && this.hpOf(id) > 0, left: Math.max(0, e.uses - (this.spent.get(this.usesKey(id, e.id)) ?? 0)), ...(e.toggle?.instant ? { instant: true } : {}) })) } : {};
   }
 
+  private combatCastingSources(id:string){
+    const sheet=this.host.sheetOf?.(id);
+    return sheet?.hero?Object.fromEntries([...COMBAT_SPELLS.map(s=>s.id),"shield"].map(spellId=>[spellId,castingSourcesFor(sheet,spellId)]).filter(([,sources])=>sources.length)):undefined;
+  }
   private reactionOf(id: string) {
     const c = this.encounter!.combatants.find(x => x.id === id);
-    return { ready: !!c?.resources.reaction, shield: this.canShield(id), dodge: this.canDodge(id), slots: this.slotsLeft(id), shielded: this.state.shielded.includes(id) };
+    return { ready: !!c?.resources.reaction, shield: this.canShield(id), dodge: this.canDodge(id), slots: this.slotsLeft(id), shielded: this.state.shielded.includes(id),freeShield:this.freeSpells(id).some(g=>g.spellId==="shield"&&g.available) };
   }
 
   viewFor(memberId: string, gm: boolean): CombatViewV1 {
@@ -666,7 +716,8 @@ export class Combat {
         ...(gm && npc ? { hides } : {}),
         ...(gm || !npc ? { hp, stats } : {}),
         ...(!npc && (gm || id === memberId) ? this.togglesFor(id) : {}),
-        ...(this.encounter && (gm || id === memberId) ? { reaction: this.reactionOf(id) } : {}),
+        ...(this.encounter && (gm || id === memberId) ? { reaction: this.reactionOf(id),slotUsedThisTurn:this.slotUsedThisTurn(id) } : {}),
+        ...(!npc&&(gm||id===memberId)?{freeSpells:this.freeSpells(id),castingSources:this.combatCastingSources(id)}:{}),
         ...((gm || id === memberId) && this.availableSlots(id) ? { slots: this.availableSlots(id) } : {}),
         ...(() => { const build = this.buildFor(id); if (!build) return {}; const { spellcasting, slotCount, slotPools, ...publicBuild } = build; return { build: gm || id === memberId ? build : publicBuild }; })(),
       };

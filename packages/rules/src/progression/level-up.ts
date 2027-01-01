@@ -7,6 +7,7 @@ import { compare, listOf, trainingOf, usesWeapon, type Change } from "./derive.t
 import { speciesTraits } from "./display.ts";
 import { featOptionsForLevel, magicInitiateSwap, takeFeat } from "./feats.ts";
 import { FEATURES } from "./features-pt.ts";
+import { EMPTY_SUPPLEMENTAL, isManualSubclass, manualSubclassText, supplementalSubclassName, type SupplementalCatalog } from "./supplemental.ts";
 import { INSTRUMENTS, TOOL_NAMES, MASTERY_NAMES, WEAPON_NAMES } from "./gear-pt.ts";
 import { invocationChoices } from "./invocations.ts";
 import { spellChoices } from "./spells.ts";
@@ -37,7 +38,8 @@ export function advance(run: Run, from: number) {
   run.step = "class";
   if (level >= 3 && !run.sheet.hero!.subclass) {
     const [picked] = run.ask({ id: `subclass-${classId}`, title: "Subclasse", hint: "Escolha uma das subclasses disponíveis.", max: 1,
-      options: subclassesFor(classId).map(s => { const [name, summary] = subclassText(s); return { id: s.id, name, summary }; }) });
+      options: [...subclassesFor(classId).map(s => { const [name, summary] = subclassText(s); return { id: s.id, name, summary }; }),
+        ...run.supplemental.subclasses.filter(s => s.classId === classId).map(s => ({ id: s.id, name: s.name, summary: manualSubclassText(s), group: "Da mesa · aplicação manual" }))] });
     if (picked) run.hero({ subclass: picked });
   }
   classChoices(run, from);
@@ -55,11 +57,15 @@ export function advance(run: Run, from: number) {
 }
 
 /** Names of everything a class gives at a level. */
-export function gainsAt(classId: ClassId, level: number, subclass: string): Gain[] {
+export function gainsAt(classId: ClassId, level: number, subclass: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): Gain[] {
   const table = CATALOG.classes[classId];
   const own = table.features.filter(([id, at]) => at === level && !/-(subclass|ability-score-improvement|epic-boon)$/.test(id));
   const extra = subclassFor(classId, subclass || table.subclass.id)?.features.filter(([, at]) => at === level) ?? [];
   const gains: Gain[] = [...own, ...extra].map(([id]) => ({ id, name: FEATURES[id]?.[0] ?? id, summary: FEATURES[id]?.[1] ?? "", choice: false }));
+  if (isManualSubclass(subclass) && (level === 3 || table.subclass.features.some(([, at]) => at === level))) gains.push({
+    id: "manual-subclass", name: supplementalSubclassName(subclass, supplemental) ?? "Subclasse da mesa",
+    summary: "Confira com o mestre os benefícios da subclasse neste nível. Nenhuma característica suplementar é aplicada automaticamente.", choice: false,
+  });
   if (level === 3) gains.unshift({ id: "subclass", name: "Subclasse", summary: "O caminho que define seu estilo daqui em diante.", choice: true });
   if (table.featLevels.includes(level)) gains.push({ id: "feat", name: "Aumento de atributo ou talento", summary: "+2 em atributos, ou um talento cujos requisitos você cumpra.", choice: true });
   if (level === 19) gains.push({ id: "boon", name: "Dádiva épica", summary: "Um talento épico, ou outro cujos requisitos você cumpra.", choice: true });
@@ -96,7 +102,7 @@ function entryChoices(run: Run, id: ClassId) {
   if (id === "rogue" && !run.has("tools", "thieves-tools")) run.add("tools", ["thieves-tools"]);
 }
 
-export function planLevelUp(sheet: Sheet, picks: Picks, targetClass?: ClassId): Plan {
+export function planLevelUp(sheet: Sheet, picks: Picks, targetClass?: ClassId, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): Plan {
   const blocked = levelUpBlock(sheet, targetClass);
   if (blocked) throw new Error(blocked);
   const classId = (targetClass ?? sheet.classId) as ClassId, from = classLevelOf(sheet, classId), classLevel = from + 1, level = sheet.level + 1;
@@ -106,7 +112,7 @@ export function planLevelUp(sheet: Sheet, picks: Picks, targetClass?: ClassId): 
     totalLevel: level, classLevels: levels,
     otherStyles: Object.keys(levels).filter(id => id !== classId).flatMap(id => classListOf(sheet, id as ClassId, "styles")),
     otherMasteries: Object.keys(levels).filter(id => id !== classId).flatMap(id => classListOf(sheet, id as ClassId, "masteries")),
-    training: trainingOf(sheet, classId),
+    training: trainingOf(sheet, classId), supplemental,
   });
   run.step = "feat"; magicInitiateSwap(run);
   if (!from) entryChoices(run, classId);
@@ -123,17 +129,17 @@ export function planLevelUp(sheet: Sheet, picks: Picks, targetClass?: ClassId): 
   const trainingGain: Gain[] = newTraining.length ? [{ id: "multiclass-training", name: "Treinamento da nova classe", summary: newTraining.map(id => trainingNames[id] ?? id).join(", "), choice: false }] : [];
   return {
     sheet: result, level, classId, classLevel,
-    gains: [...trainingGain, ...gainsAt(classId, classLevel, run.sheet.hero!.subclass), ...speciesTraits(result, level).map(([id, name, summary]) => ({ id, name, summary, choice: false }))],
+    gains: [...trainingGain, ...gainsAt(classId, classLevel, run.sheet.hero!.subclass, supplemental), ...speciesTraits(result, level).map(([id, name, summary]) => ({ id, name, summary, choice: false }))],
     choices: run.choices, changes: compare(sheet, result),
     missing: run.missing, refused: [...run.refused, ...run.strays().map(() => "Há uma escolha que não pertence a este nível.")],
   };
 }
 
 /** The server's version: a finished sheet or the reason there is none. */
-export function applyLevelUp(sheet: Sheet, picks: Picks, targetClass?: ClassId): { sheet: Sheet } | { error: string } {
+export function applyLevelUp(sheet: Sheet, picks: Picks, targetClass?: ClassId, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): { sheet: Sheet } | { error: string } {
   const blocked = levelUpBlock(sheet, targetClass);
   if (blocked) return { error: blocked };
-  const plan = planLevelUp(sheet, picks, targetClass);
+  const plan = planLevelUp(sheet, picks, targetClass, supplemental);
   if (plan.refused.length) return { error: plan.refused[0]! };
   if (plan.missing.length) return { error: `Falta escolher: ${plan.missing.join(", ")}.` };
   return { sheet: plan.sheet };

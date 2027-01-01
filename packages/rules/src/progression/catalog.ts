@@ -2,6 +2,7 @@
 import type { AbilityId, ClassId, SkillId } from "../../../protocol/src/index.ts";
 import data from "../data/srd-5.2-progression.ts";
 import { SUBCLASSES } from "./features-pt.ts";
+import { spellPt } from "../spell-pt.ts";
 
 /** Twenty entries, one per level. */
 type Column<T> = readonly T[];
@@ -41,6 +42,11 @@ export const CATALOG = data as Readonly<{
 }>;
 const index = <T extends { id: string }>(items: readonly T[]): ReadonlyMap<string, T> => new Map(items.map(item => [item.id, item]));
 export const SPELLS = index(CATALOG.spells), FEAT_REFS = index(CATALOG.feats), WEAPONS = index(CATALOG.weapons), ARMOR = index(CATALOG.armor);
+/** Progression stores stable SRD spell IDs, not the localized display names. */
+export function spellNamePt(id: string): string {
+  const spell = SPELLS.get(id);
+  return spell ? spellPt({ source: { kind: "srd", document: "srd-2024", recordKey: spell.id, provider: "local-snapshot" }, name: spell.name, aliases: [] }).name : id;
+}
 export const SPECIES = index(CATALOG.species), BACKGROUNDS = index(CATALOG.backgrounds), BEASTS = index(CATALOG.beasts);
 
 /**

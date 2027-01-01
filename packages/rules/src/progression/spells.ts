@@ -1,5 +1,5 @@
 import { CASTING_ABILITY, type ClassId } from "../../../protocol/src/index.ts";
-import { CATALOG, SPELLS, type SpellRef } from "./catalog.ts";
+import { CATALOG, SPELLS, spellNamePt, type SpellRef } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
 import { alwaysPrepared, alwaysPreparedForClass, listOf, slotsOf, topSlot } from "./derive.ts";
 import { SCHOOL_NAMES } from "./gear-pt.ts";
@@ -13,7 +13,7 @@ export const knownSpells = (run: Run): Set<string> =>
 
 export function spellOption(run: Run, spell: SpellRef, top = 9, known = knownSpells(run)): Option {
   const locked = known.has(spell.id) ? "Você já tem esta magia" : spell.level > top ? `Exige espaço de nível ${spell.level}` : "";
-  return { id: spell.id, name: spell.name, summary: SCHOOL_NAMES[spell.school] ?? spell.school, group: spell.level ? `Nível ${spell.level}` : "Truques", ...(locked ? { locked } : {}) };
+  return { id: spell.id, name: spellNamePt(spell.id), summary: SCHOOL_NAMES[spell.school] ?? spell.school, group: spell.level ? `Nível ${spell.level}` : "Truques", ...(locked ? { locked } : {}) };
 }
 type Filter = (spell: SpellRef) => boolean;
 export function spellOptions(run: Run, wanted: Filter, top = 9): Option[] {
@@ -57,7 +57,7 @@ function spellbook(run: Run, before: number) {
  */
 function bookChoices(run: Run) {
   const owned = listOf(run.sheet, "options"), book = (level: number, action: boolean): Option[] => listOf(run.sheet, "book").map(id => SPELLS.get(id)!)
-    .filter(s => s.level === level && (!action || s.action)).map(s => ({ id: `${action ? "mastered" : "signature"}:${s.id}`, name: s.name, summary: `Nível ${s.level}` }));
+    .filter(s => s.level === level && (!action || s.action)).map(s => ({ id: `${action ? "mastered" : "signature"}:${s.id}`, name: spellNamePt(s.id), summary: `Nível ${s.level}` }));
   if (run.sheet.level >= 18) for (const level of [1, 2]) {
     if (owned.some(o => o.startsWith("mastered:") && SPELLS.get(o.slice(9))!.level === level)) continue;
     run.add("options", run.ask({ id: `mastered-${level}`, title: `Maestria em Magias: nível ${level}`, hint: "Do grimório, com conjuração de uma ação.", max: 1, options: book(level, true) }));

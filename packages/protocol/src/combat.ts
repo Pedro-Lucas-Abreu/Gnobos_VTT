@@ -12,6 +12,9 @@ export type ClassId = (typeof CLASS_IDS)[number];
 /** Class, level and spellcasting modifier chosen by the player. */
 export type SlotPools = Readonly<{ normal: readonly number[]; pact: readonly number[] }>;
 export type SlotChoice = Readonly<{ pool: "normal" | "pact"; level: number }>;
+export type SpellCastChoice = Readonly<{ sourceId?: string; slot?: SlotChoice; freeUse?: string }>;
+export type CastingSourceView = Readonly<{ id: string; label: string; modifier: number; freeUseKey?: string }>;
+export type FreeSpellView = Readonly<{ key: string; spellId: string; available: boolean }>;
 export type Build = Readonly<{ classId: ClassId; level: number; casting: number; spellcasting?: Partial<Record<string, number>>; slotCount?: number; slotPools?: SlotPools; classLevels?: Partial<Record<ClassId, number>> }>;
 /**
  * Reviewed single-target spells (SRD 5.1, CC BY 4.0). The server owns every number:
@@ -77,7 +80,7 @@ export type CombatOp =
   | { op: "npc:move"; id: string; x: number; y: number }
   | { op: "npc:remove"; id: string }
   | { op: "attack"; target: string }
-  | { op: "cast"; spell: CombatSpell["id"]; target: string }
+  | ({ op: "cast"; spell: CombatSpell["id"]; target: string } & SpellCastChoice)
   | { op: "rest" } | { op: "short-rest" }
   | { op: "hp"; id: string; delta: number; type?: DamageKind }
   | Reaction
@@ -89,10 +92,10 @@ export type CombatOp =
 
 /** Something done with the reaction, on anyone's turn. */
 export type Reaction = { op: "react"; id: string } & (
-  | { kind: "shield" }
+  | ({ kind: "shield" } & SpellCastChoice)
   | { kind: "dodge" }
   | { kind: "attack"; target: string }
-  | { kind: "cast"; spell: CombatSpell["id"]; target: string }
+  | ({ kind: "cast"; spell: CombatSpell["id"]; target: string } & SpellCastChoice)
   /** Anything the table has no button for; `slot` also spends a spell slot. */
   | { kind: "other"; text: string; slot: boolean });
 
@@ -111,11 +114,11 @@ export type FighterViewV1 = Readonly<{
   /** Present for the master only. */
   hides?: readonly Secret[];
   /** Exact numbers: the master sees all, players see only the party's. */
-  hp?: number; stats?: StatBlock; build?: Build; slots?: SlotPools;
+  hp?: number; stats?: StatBlock; build?: Build; slots?: SlotPools; castingSources?: Readonly<Record<string,readonly CastingSourceView[]>>; freeSpells?: readonly FreeSpellView[]; slotUsedThisTurn?: boolean;
   /** Abilities to switch on, sent to the master and to the character's own player. */
   toggles?: readonly { id: string; name: string; on: boolean; left: number; instant?: boolean }[];
   /** What can be done with the reaction right now; for the master and the character's own player. */
-  reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean }>;
+  reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean; freeShield?: boolean }>;
 }>;
 export type CombatViewV1 = Readonly<{
   active: boolean; round: number;
@@ -154,13 +157,28 @@ function parseBuild(value: unknown): Build | undefined {
   return { classId: b.classId as ClassId, level: b.level as number, casting: b.casting as number };
 }
 
+export function parseCastChoice(o:Record<string,unknown>):SpellCastChoice|undefined{
+  const token=(v:unknown):v is string=>typeof v==="string"&&/^[a-z0-9:-]{1,64}$/.test(v);
+  if(o.sourceId!==undefined&&!token(o.sourceId)||o.freeUse!==undefined&&!token(o.freeUse)||o.slot!==undefined&&o.freeUse!==undefined)return;
+  let slot:SlotChoice|undefined;
+  if(o.slot!==undefined){
+    if(!o.slot||typeof o.slot!=="object"||Array.isArray(o.slot))return;
+    const d=o.slot as Record<string,unknown>;
+    if(!exact(d,["pool","level"])||!(d.pool==="normal"||d.pool==="pact")||!int(d.level,1,9))return;
+    slot={pool:d.pool,level:d.level as number};
+  }
+  return {...(typeof o.sourceId==="string"?{sourceId:o.sourceId}:{}),...(typeof o.freeUse==="string"?{freeUse:o.freeUse}:{}),...(slot?{slot}:{})};
+}
+const castKeys=(o:Record<string,unknown>)=>["sourceId","freeUse","slot"].filter(k=>o[k]!==undefined);
+
 export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
   const o = payload as Record<string, unknown>, op = o.op;
   if (op === "start" || op === "end" || op === "next" || op === "dash" || op === "rest" || op === "short-rest") return exact(o, ["op"]) ? { op } : undefined;
   if (op === "cast") {
     const spell = COMBAT_SPELLS.find(s => s.id === o.spell);
-    return exact(o, ["op", "spell", "target"]) && spell && ident(o.target) ? { op, spell: spell.id, target: o.target } : undefined;
+    const cast=parseCastChoice(o);
+    return exact(o, ["op", "spell", "target",...castKeys(o)]) && cast && spell && ident(o.target) ? { op, spell: spell.id, target: o.target,...cast } : undefined;
   }
   if (op === "attack") return exact(o, ["op", "target"]) && ident(o.target) ? { op, target: o.target } : undefined;
   if (op === "npc:remove") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
@@ -173,11 +191,13 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (op === "react") {
     const { id, kind } = o;
     if (!ident(id)) return;
-    if (kind === "shield" || kind === "dodge") return exact(o, ["op", "id", "kind"]) ? { op, id, kind } : undefined;
+    if(kind==="dodge")return exact(o,["op","id","kind"])?{op,id,kind}:undefined;
+    if(kind==="shield"){const cast=parseCastChoice(o);return cast&&exact(o,["op","id","kind",...castKeys(o)])?{op,id,kind,...cast}:undefined;}
     if (kind === "attack") return exact(o, ["op", "id", "kind", "target"]) && ident(o.target) ? { op, id, kind, target: o.target } : undefined;
     if (kind === "cast") {
       const spell = COMBAT_SPELLS.find(s => s.id === o.spell);
-      return exact(o, ["op", "id", "kind", "spell", "target"]) && spell && ident(o.target) ? { op, id, kind, spell: spell.id, target: o.target } : undefined;
+      const cast=parseCastChoice(o);
+      return exact(o, ["op", "id", "kind", "spell", "target",...castKeys(o)]) && cast && spell && ident(o.target) ? { op,id,kind,spell:spell.id,target:o.target,...cast } : undefined;
     }
     const text = typeof o.text === "string" ? o.text.trim() : "";
     return kind === "other" && exact(o, ["op", "id", "kind", "text", "slot"]) && text && text.length <= 60 && typeof o.slot === "boolean" ? { op, id, kind, text, slot: o.slot } : undefined;

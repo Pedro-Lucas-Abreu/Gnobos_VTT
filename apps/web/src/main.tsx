@@ -8,10 +8,10 @@ import {Lobby} from "./core/lobby.tsx";
 import {TableShell} from "./core/table-shell.tsx";
 import {CharacterEditor} from "./features/characters/CharacterEditor.tsx";
 import {DEFAULT_APPEARANCE,type Appearance} from "@gnobos/world/characters/appearance";
-import {POI_SAVE,SPELL_CAST,DOOR_TOGGLE,FOG_PAINT,emptyInventory,type SlotChoice} from "@gnobos/protocol";
+import {POI_SAVE,SPELL_CAST,DOOR_TOGGLE,FOG_PAINT,emptyInventory,type SlotChoice,type SpellCastChoice} from "@gnobos/protocol";
 import {Compendium} from "./features/rules/Compendium.tsx";
 import {CLASSES,type SpellClass} from "../../../packages/rules/src/spells.ts";
-import {spellcastingAbilityFor} from "../../../packages/rules/src/progression/derive.ts";
+import {castingSourcesFor} from "../../../packages/rules/src/progression/casting-sources.ts";
 import {inventoryComponentPlan} from "../../../packages/rules/src/cast-inventory.ts";
 import {spellPt} from "../../../packages/rules/src/spell-pt.ts";
 import {materialInventoryLabel,componentSummary} from "../../../packages/rules/src/spell-components.ts";
@@ -37,20 +37,23 @@ import {Icon} from "./core/icons.tsx";
 function LiveTable({session}:{session:TableSession}){
   const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album"|"places">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
-  const [castChoice,setCastChoice]=useState<{mode:"inventory"|"manual";revision:number;slot?:SlotChoice}|null>(null);
-  const [pendingCast,setPendingCast]=useState<Spell|null>(null),[chosenSlot,setChosenSlot]=useState("");
-  const bag=session.features.bag??emptyInventory();
-  const componentPlan=pendingCast?inventoryComponentPlan(pendingCast,session.features.sheet,bag):null;
-  const ownFighter=session.combat?.fighters.find(f=>f.id===session.combat?.you);
+  const [castChoice,setCastChoice]=useState<({mode:"inventory"|"manual";revision:number}&SpellCastChoice)|null>(null);
+  const [pendingCast,setPendingCast]=useState<Spell|null>(null),[chosenSlot,setChosenSlot]=useState("auto"),[chosenSource,setChosenSource]=useState("");
+  const bag=session.features.bag??emptyInventory(),ownFighter=session.combat?.fighters.find(f=>f.id===session.combat?.you);
   const spellKey=pendingCast?.source.kind==="srd"?pendingCast.source.recordKey:pendingCast?.id;
+  const sources=spellKey&&session.features.sheet?castingSourcesFor(session.features.sheet,spellKey):[];
+  const source=sources.find(s=>s.id===chosenSource)??sources[0];
+  const componentPlan=pendingCast?inventoryComponentPlan(pendingCast,session.features.sheet,bag,ownFighter?.conditions,source?.id):null;
   const availableSlots=ownFighter?.slots;
-  const slotChoices:SlotChoice[]=pendingCast&&pendingCast.level>0&&spellKey&&session.features.sheet&&
-    spellcastingAbilityFor(session.features.sheet,spellKey)&&!session.combat?.active&&availableSlots?
-    (["normal","pact"] as const).flatMap(pool=>availableSlots[pool].flatMap((qty,i)=>qty>0&&i+1>=pendingCast.level?[{pool,level:i+1}]:[])):[];
-  const selectedSlot=slotChoices.find(s=>`${s.pool}:${s.level}`===chosenSlot);
+  const slotChoices:SlotChoice[]=pendingCast&&pendingCast.level>0&&source&&!session.combat?.active&&availableSlots?
+    (["normal","pact"] as const).flatMap(pool=>availableSlots[pool].flatMap((qty,i)=>qty>0&&i+1>=pendingCast.level?[{pool,level:i+1}]:[])).sort((a,b)=>a.level-b.level):[];
+  const free=source?.freeUseKey&&!session.combat?.active?ownFighter?.freeSpells?.find(g=>g.key===source.freeUseKey&&g.spellId===spellKey&&g.available):undefined;
+  const effectiveChoice=chosenSlot==="auto"?(free?`free:${free.key}`:slotChoices.length?`${slotChoices[0]!.pool}:${slotChoices[0]!.level}`:""):chosenSlot;
+  const selectedSlot=slotChoices.find(s=>`${s.pool}:${s.level}`===effectiveChoice);
+  const selectedFree=free&&effectiveChoice===`free:${free.key}`?free:undefined;
   function chooseCast(mode:"inventory"|"manual"){
     if(!pendingCast)return;
-    setCastChoice({mode,revision:bag.revision,...(selectedSlot?{slot:selectedSlot}:{})});setCasting(pendingCast);setPendingCast(null);setScreen("table");
+    setCastChoice({mode,revision:bag.revision,...(source?{sourceId:source.id}:{}),...(selectedSlot?{slot:selectedSlot}:{}),...(selectedFree?{freeUse:selectedFree.key}:{})});setCasting(pendingCast);setPendingCast(null);setScreen("table");
   }
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -68,7 +71,7 @@ function LiveTable({session}:{session:TableSession}){
   function castAt(cell:{x:number;y:number}){
     const {width,height}=session.published.scene.grid;
     if(!casting||cell.x<0||cell.y<0||cell.x>=width||cell.y>=height)return;
-    session.features.send(SPELL_CAST,{name:spellPt(casting).name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(castChoice?{spellId:casting.id,componentMode:castChoice.mode,inventoryRevision:castChoice.revision,...(castChoice.slot?{slot:castChoice.slot}:{})}:{})});
+    session.features.send(SPELL_CAST,{name:spellPt(casting).name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(castChoice?{spellId:casting.id,componentMode:castChoice.mode,inventoryRevision:castChoice.revision,...(castChoice.slot?{slot:castChoice.slot}:{}),...(castChoice.sourceId?{sourceId:castChoice.sourceId}:{}),...(castChoice.freeUse?{freeUse:castChoice.freeUse}:{})}:{})});
     setCasting(null);setCastChoice(null);
   }
   const [editing,setEditing]=useState(false),[working,setWorking]=useState(false),[message,setMessage]=useState("");
@@ -169,8 +172,10 @@ function LiveTable({session}:{session:TableSession}){
   </main>;
   if(screen==="compendium")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button></div>
-    <Compendium table={{feats:session.features.custom.feats,gm:session.gm,error:session.features.customError,
-      save:feat=>session.send(CUSTOM_OP,{op:"feat:save",feat}),remove:id=>session.send(CUSTOM_OP,{op:"feat:remove",id})}}/>
+    <Compendium table={{feats:session.features.custom.feats,subclasses:session.features.custom.subclasses,gm:session.gm,error:session.features.customError,
+      save:feat=>session.send(CUSTOM_OP,{op:"feat:save",feat}),remove:id=>session.send(CUSTOM_OP,{op:"feat:remove",id}),
+      saveSubclass:subclass=>session.send(CUSTOM_OP,{op:"subclass:save",subclass}),removeSubclass:id=>session.send(CUSTOM_OP,{op:"subclass:remove",id}),
+      importCatalog:pack=>session.send(CUSTOM_OP,{op:"catalog:save",feats:pack.feats,subclasses:pack.subclasses})}}/>
   </main>;
   const build=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.build;
   const classId=build?.classId??session.features.sheet?.classId;
@@ -182,10 +187,12 @@ function LiveTable({session}:{session:TableSession}){
     {componentPlan.proposedCharges.map(c=><p key={c.itemId}>Consumir {c.quantity} × {materialInventoryLabel(c.itemId)}</p>)}
     {componentPlan.warnings.map((w,i)=><p key={i} role="status">{w.message}</p>)}
     {!componentPlan.warnings.length&&!componentPlan.proposedCharges.length&&<p>Nenhum material será gasto.</p>}
-    {pendingCast.level>0&&<label>Espaço de magia<select value={chosenSlot} onChange={e=>setChosenSlot(e.target.value)}>
+    {sources.length>0&&<label>Origem e atributo de conjuração<select value={source?.id??""} onChange={e=>{setChosenSource(e.target.value);setChosenSlot("auto");}}>{sources.map(s=><option key={s.id} value={s.id}>{s.label} ({s.modifier>=0?"+":""}{s.modifier})</option>)}</select></label>}
+    {pendingCast.level>0&&<label>Espaço de magia<select value={effectiveChoice} onChange={e=>setChosenSlot(e.target.value)}>
       <option value="">Sem gasto automático (resolver manualmente)</option>
+      {free&&<option value={`free:${free.key}`}>Uso gratuito · Iniciado em Magia</option>}
       {slotChoices.map(s=><option key={`${s.pool}:${s.level}`} value={`${s.pool}:${s.level}`}>{s.level}º círculo · {s.pool==="pact"?"Pacto":"normal"} ({availableSlots?.[s.pool][s.level-1]} disponíveis)</option>)}
-      </select>{!slotChoices.length&&<small>Não há espaço compatível disponível para registro fora do combate, ou a magia não está preparada na ficha.</small>}</label>}
+      </select>{!slotChoices.length&&!free&&<small>Não há espaço compatível disponível para registro fora do combate, ou a magia não está preparada na ficha.</small>}</label>}
     <button className="primary" disabled={!session.online||!session.features.bag||pendingCast.source.kind!=="srd"||pendingCast.source.document!=="srd-2024"} onClick={()=>chooseCast("inventory")}>Mirar usando materiais disponíveis</button>
     <button className="subtle" disabled={!session.online} onClick={()=>chooseCast("manual")}>Mirar e resolver materiais manualmente</button>
     <p className="muted">Componentes ausentes não impedem a conjuração livre; confirme exceções com o mestre.</p>
@@ -194,7 +201,7 @@ function LiveTable({session}:{session:TableSession}){
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
     <SpellCatalog table={{spells:session.features.custom.spells,gm:session.gm,error:session.features.customError,
-      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} sheet={session.features.sheet} onCast={spell=>{setChosenSlot("");setPendingCast(spell);}}/>
+      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} sheet={session.features.sheet} onCast={spell=>{setChosenSlot("auto");setChosenSource("");setPendingCast(spell);}}/>
   </main>;
   if(screen==="places")return <PlacesScreen session={session} onClose={()=>setScreen("table")} onNew={()=>{setScreen("table");prepare();setPlaceName("");setNewPlace(true);}}/>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;

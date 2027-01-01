@@ -9,7 +9,7 @@ const automation = (status: Status, detail: string): FeatAutomation => ({ status
 
 export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "alert": automation("partial", "A proficiência entra na iniciativa; a troca de posição com um aliado fica a critério da mesa."),
-  "magic-initiate": automation("partial", "Escolhas de lista, atributo e magias ficam na ficha. A conjuração gratuita e a troca de magias dependem do registro de cada origem."),
+  "magic-initiate": automation("partial", "Escolhas de lista, atributo e magias ficam na ficha. A troca ao subir de nível e o uso gratuito por descanso longo são controlados para origens registradas; fichas antigas precisam de conferência. Efeitos narrativos das magias são manuais."),
   "savage-attacker": automation("partial", "O primeiro acerto com arma de cada turno pode aproveitar a melhor de duas rolagens no combate; usos fora desse fluxo precisam de controle da mesa."),
   "skilled": automation("automatic", "As três proficiências escolhidas são somadas à ficha."),
   "ability-score-improvement": automation("automatic", "Aplica os pontos aos atributos e respeita o limite de 20."),
@@ -22,7 +22,7 @@ export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "boon-of-dimensional-travel": automation("partial", "Aplica +1 ao atributo (até 30). Escolha de teleportar e destino ficam a critério da mesa."),
   "boon-of-fate": automation("partial", "Aplica +1 ao atributo (até 30). O ajuste de 2d4 e seu limite de uso são manuais."),
   "boon-of-irresistible-offense": automation("partial", "Aplica +1 ao atributo (até 30), ignora resistência a dano físico no ataque com arma e registra o atributo para o dano adicional no 20 natural. Outros tipos de ataque exigem conferência."),
-  "boon-of-spell-recall": automation("partial", "Aplica +1 ao atributo (até 30). A chance de conservar espaços de magia deve ser conferida pela mesa."),
+  "boon-of-spell-recall": automation("partial", "Aplica +1 ao atributo (até 30). Ao conjurar pela ficha ou no combate, rola 1d4 para tentar conservar o espaço de nível 1 a 4. Usos fora desse fluxo precisam de conferência."),
   "boon-of-the-night-spirit": automation("partial", "Aplica +1 ao atributo (até 30). Invisibilidade e resistências dependem da iluminação e são manuais."),
   "boon-of-truesight": automation("partial", "Aplica +1 ao atributo (até 30). A mesa controla o benefício de visão verdadeira (18 m / 60 pés)."),
 };

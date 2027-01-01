@@ -6,3 +6,5 @@ A versão candidata foi reconstruída com verificação SHA dos 395 arquivos; n�
 
 Checkpoint inicial: testes direcionados de regras/multiplayer aprovados; execução completa de typecheck, build, testes e interface em andamento. Ver fragmento #55 para escopo e restrições. 
 Próximo passo concreto: finalizar regressões E2E do nível e grimório, registrar resultados finais; revisar separadamente o pacote de metadados #54 e somente incluir conteúdo com licença e regras verificadas.
+
+Segundo checkpoint: PR #56 integra fontes de conjuração, usos gratuitos do talento Iniciado em Magia, limite de gasto de espaços por turno, compêndio localizado e importação de referências/mecanismos manuais da mesa. A branch candidata atualizada até 91ccb5b57fd45e89d8094ad87b54d26f9c961ef2 foi incorporada, preservando sprites e bestiário. Não fazer merge/deploy direto.

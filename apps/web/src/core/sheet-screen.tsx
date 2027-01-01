@@ -1,7 +1,7 @@
 import {Suspense,lazy,useEffect,useState} from "react";
 import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_GET,SHEET_SAVE,SKILL_IDS,SKILLS,
   abilityMod,attackMod,emptySheet,initiativeMod,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
-  type Check,type ClassId,type PartySheet,type Sheet,type SheetAttack,exhaustionText} from "@gnobos/protocol";
+  type Check,type ClassId,type CustomView,type PartySheet,type Sheet,type SheetAttack,exhaustionText} from "@gnobos/protocol";
 import type {Advantage} from "../../../../packages/rules/src/dice/roller.ts";
 import {classLevelsOf} from "../../../../packages/rules/src/progression/class-levels.ts";
 import {CLASS_NAMES} from "./character-sheet.tsx";
@@ -17,7 +17,7 @@ function classLabel(sheet:Sheet) {
 const ADVANTAGE:Record<Advantage,string>={normal:"Normal",advantage:"Vantagem",disadvantage:"Desvantagem"};
 
 export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>void}){
-  const {sheet,notice,rolls,party}=session.features;
+  const {sheet,notice,rolls,party,custom}=session.features;
   const tired=session.combat?.fighters.find(f=>f.id===session.combat?.you)?.exhaustion??0;
   const [draft,setDraft]=useState<Sheet|null>(null);
   // Holds the level being left, so the screen closes by itself once the server raises it.
@@ -64,7 +64,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
       {!error&&notice?.ok&&<span role="status">{notice.text}</span>}
     </div>
     {tired>0&&!editing&&<p className="muted" role="status"><strong>Exaustão {tired}:</strong> {exhaustionText(tired)}</p>}
-    {session.gm&&!editing&&<Party party={party}/>}
+    {session.gm&&!editing&&<Party party={party} custom={custom}/>}
     {sheet===undefined?<p className="sheet">Carregando ficha…</p>:editing?<SheetForm value={editing} guided={sheet?.hero?sheet.classId:undefined} onChange={setDraft}/>:sheet&&<div className="sheet">
       <div className="roll-options">
         <div role="group" aria-label="Vantagem">{(Object.keys(ADVANTAGE) as Advantage[]).map(a=><button key={a} aria-pressed={a===advantage} onClick={()=>setAdvantage(a)}>{ADVANTAGE[a]}</button>)}</div>
@@ -74,7 +74,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
       </div>
       <p>{classLabel(sheet)} · Proficiência {signed(proficiencyBonus(sheet.level))} · Percepção passiva {10+skillMod(sheet,"perception")}</p>
       {button({kind:"initiative",key:"dex"},"Iniciativa",initiativeMod(sheet))}
-      {sheet.classId&&<Suspense fallback={null}><HeroSummary sheet={sheet}/></Suspense>}
+      {sheet.classId&&<Suspense fallback={null}><HeroSummary sheet={sheet} custom={custom}/></Suspense>}
       {sheet.attacks.length>0&&<><h2>Ataques</h2>{sheet.attacks.map((attack,i)=><div className="attack-row" key={i}>
         {button({kind:"attack",key:String(i)},attack.name,attackMod(sheet,attack))}
         {(["damage","critical"] as const).map(kind=><button key={kind} disabled={busy||!session.online} onClick={()=>void roll({kind,key:String(i)})}
@@ -89,7 +89,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
   </main>;
 }
 
-function Party({party}:{party:readonly PartySheet[]}){
+function Party({party,custom}:{party:readonly PartySheet[];custom:CustomView}){
   const list=(entries:[string,number][])=>entries.map(([name,value])=>`${name} ${signed(value)}`).join(" · ");
   return <section className="sheet"><h2>Fichas do grupo</h2>
     {!party.length&&<p className="muted">Nenhum jogador conectado salvou a ficha ainda.</p>}
@@ -99,7 +99,7 @@ function Party({party}:{party:readonly PartySheet[]}){
       <p><b>Resistências:</b> {list(ABILITY_IDS.map(a=>[ABILITY_NAMES[a],saveMod(sheet,a)]))}</p>
       <p><b>Perícias:</b> {list(SKILL_IDS.map(s=>[SKILLS[s][0],skillMod(sheet,s)]))}</p>
       {sheet.attacks.length>0&&<p><b>Ataques:</b> {list(sheet.attacks.map(a=>[a.name,attackMod(sheet,a)]))}</p>}
-      {sheet.classId&&<Suspense fallback={null}><HeroSummary sheet={sheet}/></Suspense>}
+      {sheet.classId&&<Suspense fallback={null}><HeroSummary sheet={sheet} custom={custom}/></Suspense>}
     </details>)}
   </section>;
 }

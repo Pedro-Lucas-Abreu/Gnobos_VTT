@@ -1,0 +1,21 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import { CustomContent } from "../src/custom.ts";
+import { buildSupplementalCatalog } from "../../../packages/rules/src/progression/supplemental.ts";
+const item={id:"prism",name:"Prisma",requires:"",text:"Talento da mesa.",edition:2024};
+const sub={id:"mist",classId:"druid",name:"Névoa",edition:2024,source:"Mesa",lineage:"mist"};
+test("catalog import is atomic, newest-only on repeat imports and survives backups",()=>{
+  const content=new CustomContent();
+  content.apply({op:"catalog:save",feats:[item],subclasses:[sub]});
+  content.apply({op:"catalog:save",feats:[{...item,edition:2014,name:"Antigo"}],subclasses:[{...sub,edition:2014,name:"Antiga"}]});
+  assert.equal(content.view().feats[0]!.name,"Prisma");
+  assert.equal(content.view().subclasses![0]!.name,"Névoa");
+  const before=JSON.stringify(content.view());
+  assert.throws(()=>content.apply({op:"catalog:save",feats:[{...item,id:"other"}],subclasses:[{...sub,sourceUrl:"javascript:alert(1)"}]}));
+  assert.equal(JSON.stringify(content.view()),before);
+  content.apply({op:"catalog:save",feats:[],subclasses:[{...sub,id:"mist-next",edition:2025,name:"Névoa futura"}]});
+  const recovered=new CustomContent(JSON.parse(JSON.stringify(content.view())));
+  assert.deepEqual(recovered.view(),content.view());
+  assert.equal(buildSupplementalCatalog(recovered.view()).subclasses[0]!.name,"Névoa futura");
+  assert.deepEqual(new CustomContent({spells:[],feats:[]}).view().subclasses,[]);
+});

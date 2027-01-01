@@ -26,4 +26,5 @@
 
 - Progressão guiada multiclasse, talentos e atributos por classe; grimório pessoal em português e espaços de conjuração/Pacto por círculo.
 - Conferência de componentes e consumo opcional de materiais com revisão no servidor; status de automações de talentos.
+- Compêndio localizado, importação deduplicada de talentos e subclasses da mesa, seleção de origem e uso gratuito de magia; validação de recursos por turno.
 - Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).

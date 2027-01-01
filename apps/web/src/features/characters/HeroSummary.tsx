@@ -1,28 +1,31 @@
-import {CASTING_ABILITY,CLASS_NAMES,abilityMod,proficiencyBonus,signed,type ClassId,type Sheet} from "@gnobos/protocol";
+import {useMemo} from "react";
+import {CASTING_ABILITY,CLASS_NAMES,abilityMod,proficiencyBonus,signed,type ClassId,type Sheet,type CustomView} from "@gnobos/protocol";
 import {maxHp,resourcesOf,slotsOf,pactSlotsOf} from "../../../../../packages/rules/src/progression/derive.ts";
 import {classLevelsOf,subclassOf} from "../../../../../packages/rules/src/progression/class-levels.ts";
 import {heroLines,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
+import {buildSupplementalCatalog,supplementalSubclassName} from "../../../../../packages/rules/src/progression/supplemental.ts";
 import {SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
 import "./guided.css";
 
 /** What the class, the level and the guided choices add to the sheet. */
-export default function HeroSummary({sheet}:{sheet:Sheet}){
+export default function HeroSummary({sheet,custom}:{sheet:Sheet;custom?:CustomView}){
+  const supplemental=useMemo(()=>buildSupplementalCatalog(custom),[custom]);
   const {classId,level,hero}=sheet;
   if(!classId)return null;
   const levels=Object.entries(classLevelsOf(sheet)) as [ClassId,number][];
   const slots=slotsOf(sheet),pact=pactSlotsOf(sheet);
-  const features=levels.flatMap(([id,n])=>Array.from({length:n},(_,i)=>gainsAt(id,i+1,subclassOf(sheet,id)).filter(g=>!g.choice).map(g=>({...g,level:i+1,classId:id}))).flat()
+  const features=levels.flatMap(([id,n])=>Array.from({length:n},(_,i)=>gainsAt(id,i+1,subclassOf(sheet,id),supplemental).filter(g=>!g.choice).map(g=>({...g,level:i+1,classId:id}))).flat()
     .filter(g=>subclassOf(sheet,g.classId)||gainsAt(g.classId,g.level,"none").some(own=>own.id===g.id)));
   return <details className="hero-summary"><summary>Classes, traços e magias<small>{levels.map(([id,n])=>`${CLASS_NAMES[id]} ${n}`).join(" / ")}</small></summary>
-    <ul className="gains">{levels.map(([id,n])=><li key={id}><strong>{CLASS_NAMES[id]} · nível {n}</strong><span>{SUBCLASSES[subclassOf(sheet,id)]?.[0]??"Sem subclasse escolhida"}</span></li>)}</ul>
+    <ul className="gains">{levels.map(([id,n])=><li key={id}><strong>{CLASS_NAMES[id]} · nível {n}</strong><span>{SUBCLASSES[subclassOf(sheet,id)]?.[0]??supplementalSubclassName(subclassOf(sheet,id),supplemental)??"Sem subclasse escolhida"}</span></li>)}</ul>
     <p className="pills"><span>PV pela média: <b>{maxHp(sheet)}</b></span>
       {levels.map(([id])=>{const ability=CASTING_ABILITY[id];if(!ability)return null;const magic=abilityMod(sheet.abilities[ability])+proficiencyBonus(level);return <span key={id}>{CLASS_NAMES[id]} · CD <b>{8+magic}</b> · ataque mágico <b>{signed(magic)}</b></span>;})}
       {slots.map((n,i)=>n?<span key={i}>Espaços nv. {i+1}: <b>{n}</b></span>:null)}
       {pact.map((n,i)=>n?<span key={`pact-${i}`}>Pacto nv. {i+1}: <b>{n}</b></span>:null)}
       {resourcesOf(sheet).map(([label,value])=><span key={label}>{label}: <b>{value}</b></span>)}</p>
     {hero?.species&&<p><strong>Origem:</strong> {originLine(sheet)}</p>}
-    {heroLines(sheet).map(([label,entries])=><p key={label}><strong>{label}:</strong> {entries.join(", ")}</p>)}
+    {heroLines(sheet,supplemental).map(([label,entries])=><p key={label}><strong>{label}:</strong> {entries.join(", ")}</p>)}
     <h3>Traços</h3>{speciesTraits(sheet).map(([id,name,summary])=><p key={id}><strong>{name}</strong> <small>espécie</small><br/>{summary}</p>)}{features.map(f=><p key={`${f.classId}-${f.id}-${f.level}`}><strong>{f.name}</strong> <small>{CLASS_NAMES[f.classId]} · nível {f.level}</small><br/>{f.summary}</p>)}
   </details>;
 }

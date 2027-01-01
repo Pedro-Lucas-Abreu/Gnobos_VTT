@@ -16,7 +16,7 @@ export function ChoicePanel({choice,spells,onPick}:{choice:Choice;spells?:SpellT
   const findSpell=(option:Option)=>spells?.get(option.id)??(/^(mastered|signature|magic-initiate-spell|magic-initiate-cantrip|lore-discovery):/.test(option.id)?spells?.get(option.id.split(":").at(-1)!):undefined);
   const optionName=(option:Option)=>{const spell=findSpell(option);return spell?spellPt(spell).name:option.name;};
   const long=options.length>LONG,wanted=normalizeSearch(query);
-  const shown=wanted?options.filter(o=>{const spell=findSpell(o);return normalizeSearch([o.name,optionName(o),o.summary,o.group,spell?.aliases.join(" "),spell&&spellPt(spell).summary].filter(Boolean).join(" ")).includes(wanted);}):options;
+  const shown=wanted?options.filter(o=>{const spell=findSpell(o);return normalizeSearch([o.name,optionName(o),o.id.replace(/[-:]/g," "),o.summary,o.group,spell?.name,spell?.aliases.join(" "),spell&&spellPt(spell).summary].filter(Boolean).join(" ")).includes(wanted);}):options;
   const free=shown.filter(o=>!o.locked||!long),folded=long?shown.filter(o=>o.locked):[];
   const full=picked.length>=max,done=picked.length>=min;
   function toggle(option:Option){

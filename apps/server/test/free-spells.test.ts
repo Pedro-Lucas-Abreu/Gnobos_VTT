@@ -1,0 +1,53 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {emptySheet, parseCombatOp,type Sheet} from "@gnobos/protocol";
+import {NO_HERO} from "../../../packages/rules/src/progression/choices.ts";
+import {buildOf} from "../../../packages/rules/src/progression/derive.ts";
+import {Combat} from "../src/combat.ts";
+const gm={id:"gm",gm:true,paused:false};
+const actor={id:"p",gm:false,paused:false};
+const grid={width:5,height:5,cells:Array(25).fill(0)};
+const sheet:Sheet={...emptySheet(),classId:"fighter",abilities:{str:14,dex:14,con:14,int:16,wis:12,cha:10},
+  hero:{...NO_HERO,lists:{feats:["magic-initiate"],options:["magic-initiate:wizard","magic-initiate-wizard:int","magic-initiate-spell:wizard:magic-missile"]}}};
+const host={heroes:()=>[{id:"p",name:"P",x:1,y:1}],grid:()=>grid,seen:()=>true,sheetOf:(id:string)=>id==="p"?sheet:undefined};
+test("Magic Initiate's free cast is tracked independently, survives backup, resets only on long rest",()=>{
+  const combat=new Combat(host),key="magic-initiate:wizard";
+  const view=()=>combat.viewFor("p",false).fighters.find(f=>f.id==="p")!;
+  assert.ok(buildOf(sheet)?.spellcasting?.["magic-missile"]===3);
+  assert.equal(view().freeSpells?.[0]?.available,true);
+  assert.equal(combat.useFreeSpell("p",key,"shield"),false);
+  assert.equal(combat.useFreeSpell("p","fake","magic-missile"),false);
+  assert.equal(combat.useFreeSpell("p",key,"magic-missile"),true);
+  assert.equal(combat.useFreeSpell("p",key,"magic-missile"),false);
+  assert.equal(view().freeSpells?.[0]?.available,false);
+  const restored=new Combat(host,JSON.parse(JSON.stringify(combat.snapshot())));
+  assert.equal(restored.useFreeSpell("p",key,"magic-missile"),false);
+  assert.equal(restored.apply(gm,{op:"short-rest"}),undefined);
+  assert.equal(restored.useFreeSpell("p",key,"magic-missile"),false);
+  assert.equal(restored.apply(gm,{op:"rest"}),undefined);
+  assert.equal(restored.useFreeSpell("p",key,"magic-missile"),true);
+});
+test("combat accepts a free spell on a noncaster and refuses a forged source",()=>{
+  const combat=new Combat(host);
+  combat.apply(actor,{op:"stats",stats:{hpMax:20,ac:10,attack:4,damage:"1d6",initiative:40,speed:6,range:1}});
+  combat.apply(gm,{op:"npc:add",name:"Alvo",x:2,y:1,stats:{hpMax:50,ac:10,attack:0,damage:"1d4",initiative:-20,speed:6,range:1}});
+  const target=combat.viewFor("gm",true).fighters.find(f=>f.kind==="npc")!.id;
+  assert.equal(combat.apply(gm,{op:"start"}),undefined);
+  assert.equal(combat.viewFor("p",false).turn,"p");
+  assert.match(combat.apply(actor,{op:"cast",spell:"magic-missile",target,sourceId:"class:wizard",freeUse:"magic-initiate:wizard"})!,/Origem/);
+  assert.equal(combat.apply(actor,{op:"cast",spell:"magic-missile",target,sourceId:"feat:magic-initiate:wizard",freeUse:"magic-initiate:wizard"}),undefined);
+  assert.equal(combat.viewFor("p",false).fighters.find(f=>f.id==="p")!.freeSpells?.[0]?.available,false);
+  assert.equal(parseCombatOp({op:"cast",spell:"magic-missile",target,slot:{pool:"normal",level:1},freeUse:"magic-initiate:wizard"}),undefined);
+});
+test("a guided caster can expend only one slot per turn, with a new allowance next turn",()=>{
+  const cleric:Sheet={...sheet,classId:"cleric",level:3,hero:{...NO_HERO,lists:{spells:["cure-wounds","healing-word"]}}};
+  const combat=new Combat({...host,sheetOf:()=>cleric});
+  combat.apply(actor,{op:"stats",stats:{hpMax:20,ac:10,attack:4,damage:"1d6",initiative:40,speed:6,range:1}});
+  assert.equal(combat.apply(gm,{op:"start"}),undefined);
+  assert.equal(combat.apply(actor,{op:"cast",spell:"cure-wounds",target:"p",sourceId:"class:cleric",slot:{pool:"normal",level:1}}),undefined);
+  const before=combat.viewFor("p",false).fighters[0]!.slots!.normal[0];
+  assert.match(combat.apply(actor,{op:"cast",spell:"healing-word",target:"p",sourceId:"class:cleric",slot:{pool:"normal",level:1}})!,/turno/);
+  assert.equal(combat.viewFor("p",false).fighters[0]!.slots!.normal[0],before);
+  assert.equal(combat.apply(actor,{op:"next"}),undefined);
+  assert.equal(combat.apply(actor,{op:"cast",spell:"healing-word",target:"p",sourceId:"class:cleric",slot:{pool:"normal",level:1}}),undefined);
+});

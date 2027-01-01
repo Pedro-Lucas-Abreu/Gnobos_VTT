@@ -1,9 +1,9 @@
 /** Choices that only one class or subclass asks for. Levels and lists follow the SRD 5.2.1 feature texts. */
 import { ABILITY_IDS, type ClassId, type SkillId } from "../../../protocol/src/index.ts";
-import { BEASTS, CATALOG, SPELLS } from "./catalog.ts";
+import { BEASTS, CATALOG, SPELLS, spellNamePt } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
 import { listOf, topSlot } from "./derive.ts";
-import { featOption, featOptions } from "./feats.ts";
+import { existingFeatOption, featOptions } from "./feats.ts";
 import { OPTIONS } from "./features-pt.ts";
 import { LANGUAGE_NAMES } from "./gear-pt.ts";
 import { METAMAGIC } from "./options-pt.ts";
@@ -52,7 +52,7 @@ export function classChoices(run: Run, before: number) {
       const discoveries = () => spellOptions(run, s => s.classes.some(c => ["cleric", "druid", "wizard"].includes(c)), topSlot(run.sheet));
       const extra = listOf(run.sheet, "options").filter(o => o.startsWith("lore-discovery:")).map(o => o.slice("lore-discovery:".length));
       if (before >= 6 && subclass === "college-of-lore" && extra.length) {
-        const [out] = run.ask({ id: "discovery-out", title: "Descobertas Mágicas: trocar uma", hint: "Opcional, a cada nível.", min: 0, max: 1, options: extra.map(id => ({ id, name: SPELLS.get(id)!.name, summary: "" })) });
+        const [out] = run.ask({ id: "discovery-out", title: "Descobertas Mágicas: trocar uma", hint: "Opcional, a cada nível.", min: 0, max: 1, options: extra.map(id => ({ id, name: spellNamePt(id), summary: "" })) });
         const [next] = out ? run.ask({ id: "discovery-in", title: "Descobertas Mágicas: a nova", max: 1, options: discoveries() }) : [];
         if (out && next) {
           const retained = listOf(run.sheet, "options").some(o => (/^(magic-initiate-spell|magic-initiate-cantrip):/.test(o) && o.endsWith(`:${out}`)) || o === `legacy-extra:${out}`);
@@ -84,7 +84,7 @@ export function classChoices(run: Run, before: number) {
       break;
     }
     case "fighter":
-      if (before) run.swap("styles", "style", "Trocar estilo de luta", "Opcional, a cada nível de guerreiro.", id => ({ ...featOption(run, CATALOG.feats.find(f => f.id === id)!), locked: undefined }), () => featOptions(run, "fighting-style"));
+      if (before) run.swap("styles", "style", "Trocar estilo de luta", "Opcional, a cada nível de guerreiro.", id => existingFeatOption(run, id), () => featOptions(run, "fighting-style"));
       style(1 + Number(subclass === "champion" && level >= 7));
       break;
     case "monk":
@@ -111,7 +111,7 @@ export function classChoices(run: Run, before: number) {
     }
     case "warlock": {
       const arcanum = (spell: number) => spellOptions(run, s => s.level === spell && s.classes.includes("warlock"));
-      if (before) run.swap("arcanum", "arcanum", "Trocar um Arcano Místico", "Opcional, por outra magia do mesmo nível.", id => ({ id, name: SPELLS.get(id)!.name, summary: `Nível ${SPELLS.get(id)!.level}` }), out => arcanum(SPELLS.get(out)!.level));
+      if (before) run.swap("arcanum", "arcanum", "Trocar um Arcano Místico", "Opcional, por outra magia do mesmo nível.", id => ({ id, name: spellNamePt(id), summary: `Nível ${SPELLS.get(id)!.level}` }), out => arcanum(SPELLS.get(out)!.level));
       for (const [at, spell] of [[11, 6], [13, 7], [15, 8], [17, 9]] as const) {
         if (level < at || listOf(run.sheet, "arcanum").some(id => SPELLS.get(id)!.level === spell)) continue;
         run.add("arcanum", run.ask({ id: `arcanum-${spell}`, title: `Arcano Místico de nível ${spell}`, min: now(at) ? 1 : 0, max: 1, options: arcanum(spell) }));

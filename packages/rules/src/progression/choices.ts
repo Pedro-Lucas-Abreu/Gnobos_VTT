@@ -5,6 +5,7 @@
 import { SKILLS, type AbilityId, type ClassId, type Hero, type HeroList, type Picks, type Sheet, type SkillId } from "../../../protocol/src/index.ts";
 import { ABILITY_IDS, ABILITY_NAMES, SKILL_IDS } from "../../../protocol/src/index.ts";
 import { listOf, trainingOf } from "./derive.ts";
+import { EMPTY_SUPPLEMENTAL, type SupplementalCatalog } from "./supplemental.ts";
 
 export type Option = Readonly<{
   id: string; name: string; summary: string;
@@ -52,10 +53,12 @@ export class Run {
   private readonly otherStyles: readonly string[];
   private readonly otherMasteries: readonly string[];
   private readonly entryTraining?: readonly string[];
+  readonly supplemental: SupplementalCatalog;
   get training() { return this.entryTraining ?? trainingOf(this.sheet); }
   constructor(sheet: Sheet, picks: Picks, context?: {
-    totalLevel: number; classLevels: Readonly<Partial<Record<ClassId, number>>>; otherStyles: readonly string[]; otherMasteries?: readonly string[]; training?: readonly string[];
-  }) {
+    totalLevel: number; classLevels: Readonly<Partial<Record<ClassId, number>>>; otherStyles: readonly string[]; otherMasteries?: readonly string[]; training?: readonly string[]; supplemental?: SupplementalCatalog;
+  }, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL) {
+    this.supplemental = context?.supplemental ?? supplemental;
     this.sheet = { ...sheet, hero: sheet.hero ?? NO_HERO }; this.picks = picks;
     this.context = context;
     this.otherStyles = context?.otherStyles ?? [];

@@ -1,10 +1,10 @@
 import {test,expect,type Page} from "@playwright/test";
 
 async function join(page:Page,name:string,code?:string){
-  await page.goto("/");await page.getByPlaceholder("Nome de aventureiro").fill(name);
-  if(!code){await page.getByRole("button",{name:"Criar mesa como mestre"}).click();return page.getByTestId("room-code").innerText();}
+  await page.goto("/",{waitUntil:"domcontentloaded",timeout:20000});await page.getByPlaceholder("Nome de aventureiro").fill(name,{timeout:10000});
+  if(!code){await page.getByRole("button",{name:"Criar mesa como mestre"}).click({timeout:10000});await expect(page.getByTestId("room-code")).toBeVisible({timeout:10000});return page.getByTestId("room-code").innerText();}
   await page.getByPlaceholder("Código do convite").fill(code);
-  await page.getByRole("button",{name:"Entrar como jogador"}).click();
+  await page.getByRole("button",{name:"Entrar como jogador"}).click({timeout:10000});
   await expect(page.getByTestId(`avatar-${name}`)).toBeVisible();
   return code;
 }

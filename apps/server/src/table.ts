@@ -66,6 +66,7 @@ export class TableRoom extends Room {
     explored: cell => this.world.explored(cell),
     memberOf: sessionId => this.seats.get(sessionId)?.memberId ?? sessionId,
     changed: () => this.touch(),
+    custom: () => this.custom.view(),
     players: () => [...this.state.players.keys()],
     // Without a campaign store (tests, throwaway servers) sounds stay in memory.
     audio: {
@@ -81,6 +82,8 @@ export class TableRoom extends Room {
       fighting: () => this.combat.fighting, known: id => this.combat.hasStats(id),
       exhaustion: id => this.combat.exhaustion(id),
       useSlot: (id, slot, min) => { const ok = this.combat.useSlot(id, slot, min); if (ok) { this.sendCombat(); this.touch(); } return ok; },
+      useFreeSpell: (id,key,spellId)=>{const ok=this.combat.useFreeSpell(id,key,spellId);if(ok){this.sendCombat();this.touch();}return ok;},
+      conditions: id=>this.combat.conditionsOf(id),
         follow: (id, build, next, fresh) => { this.combat.follow(id, build, next, fresh); this.sendCombat(); },
     },
   });

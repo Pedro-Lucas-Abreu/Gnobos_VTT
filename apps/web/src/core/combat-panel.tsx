@@ -1,11 +1,10 @@
 import {useEffect,useState} from "react";
-import {COMBAT_CONDITIONS,CONDITION_INFO,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,type DamageKind,MAX_EXHAUSTION,exhaustionText,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock} from "@gnobos/protocol";
+import {COMBAT_CONDITIONS,CONDITION_INFO,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,type DamageKind,MAX_EXHAUSTION,exhaustionText,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock,type CombatSpell,type SpellCastChoice,type SlotChoice} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
 import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
 import type {Monster} from "../../../../packages/rules/src/monsters2024.ts";
 import {CLASS_NAMES,ClassPicker} from "./character-sheet.tsx";
-import {firstAvailableSlot} from "../../../../packages/rules/src/spell-slots.ts";
 import {SRD_52_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
 
 const DEFAULTS:StatBlock={hpMax:10,ac:12,attack:3,damage:"1d6+1",initiative:1,speed:6,range:1};
@@ -38,6 +37,30 @@ function StatForm({initial,label,disabled,onSave}:{initial:StatBlock;label:strin
 
 export type FoeTool={kind:"add";name:string;stats:StatBlock;art?:string}|{kind:"move";id:string;name:string};
 
+/** Choose the exact source and resource; the server revalidates both after the click. */
+function CombatSpellButton({spell,actor,disabled,legacySlots,onCast}:{spell:CombatSpell;actor?:FighterViewV1;disabled:boolean;legacySlots:number;onCast:(choice:SpellCastChoice)=>void}){
+  const sources=actor?.castingSources?.[spell.id]??[];
+  const free=(id:string|undefined)=>actor?.freeSpells?.find(g=>g.spellId===spell.id&&g.key===id&&g.available);
+  const [pickedSource,setPickedSource]=useState(""),[pickedResource,setPickedResource]=useState("");
+  const source=sources.find(s=>s.id===pickedSource)??sources.find(s=>free(s.freeUseKey))??sources[0];
+  const grant=free(source?.freeUseKey);
+  const slotOptions:SlotChoice[]=spell.slot&&actor?.slots&&!actor.slotUsedThisTurn?(["normal","pact"] as const).flatMap(pool=>
+    actor.slots![pool].flatMap((n,i)=>n?[{pool,level:i+1}]:[])).sort((a,b)=>a.level-b.level):[];
+  const resources=[...(grant?[`free:${grant.key}`]:[]),...slotOptions.map(s=>`${s.pool}:${s.level}`)];
+  const resource=resources.includes(pickedResource)?pickedResource:resources[0];
+  const slot=slotOptions.find(s=>`${s.pool}:${s.level}`===resource);
+  const freeUse=grant&&resource===`free:${grant.key}`?grant.key:undefined;
+  const cast:SpellCastChoice={...(source?{sourceId:source.id}:{}),...(slot?{slot}:{}),...(freeUse?{freeUse}:{})};
+  const hasResource=!spell.slot||(actor?.slots?!!resource:legacySlots>0||!!freeUse);
+  const build=actor?.build&&source?{...actor.build,spellcasting:{...actor.build.spellcasting,[spell.id]:source.modifier}}:actor?.build;
+  return <div className="combat-spell-choice">
+    {sources.length>1&&<label>Origem de {spell.name}<select value={source?.id??""} onChange={e=>{setPickedSource(e.target.value);setPickedResource("");}}>{sources.map(s=><option key={s.id} value={s.id}>{s.label} ({s.modifier>=0?"+":""}{s.modifier})</option>)}</select></label>}
+    {spell.slot&&resources.length>1&&<label>Recurso de {spell.name}<select value={resource} onChange={e=>setPickedResource(e.target.value)}>
+      {grant&&<option value={`free:${grant.key}`}>Uso gratuito</option>}{slotOptions.map(s=><option key={`${s.pool}:${s.level}`} value={`${s.pool}:${s.level}`}>{s.level}º · {s.pool==="pact"?"Pacto":"Normal"}</option>)}</select></label>}
+    <button className="subtle" disabled={disabled||!hasResource} onClick={()=>onCast(cast)}>{spell.name} <small>{spellDice(spell,build,slot?.level??1)}{spell.slot?(freeUse?" · gratuito":slot?` · ${slot.level}º (${slot.pool==="pact"?"Pacto":"normal"})`:" · gasta espaço"):""}{spell.bonus?" · ação bônus":""}</small></button>
+  </div>;
+}
+
 /** Turn order, attacks and, for the master, foes. The server decides every outcome. */
 export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(tool:FoeTool)=>void}){
   const {combat,gm,online,features}=session;
@@ -62,11 +85,11 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {combat.resources&&<p className="muted">Movimento: {combat.resources.movement} · Ação: {combat.resources.action?"disponível":"usada"} · Ação bônus: {combat.resources.bonus?"disponível":"usada"} · Reação: {combat.resources.reaction?"disponível":"usada"}{combat.resources.attacks?` · Ataques restantes: ${combat.resources.attacks}`:""} · Espaços de magia: {combat.resources.slots}</p>}
     {mine&&actor?.toggles?.filter(t=>t.instant).map(t=><button className="subtle prepare-button" key={t.id} disabled={!online||!t.left} onClick={()=>session.fight({op:"effect",id:actor.id,effect:t.id,on:true})}>{t.name} ({t.left})</button>)}
     {reactor&&ready&&<details className="poi-card" open={off}><summary>Reação{gm?` de ${reactor.name}`:""}: {ready.ready?"disponível":"usada"}{ready.shielded?" · Escudo erguido (+5 CA)":""}</summary>
-      {ready.shield&&<button className="primary" disabled={!online||!ready.ready||ready.shielded||!ready.slots} onClick={()=>session.fight({op:"react",id:reactor.id,kind:"shield"})}>Escudo <small>+5 CA · gasta espaço ({ready.slots})</small></button>}
+      {ready.shield&&<button className="primary" disabled={!online||!ready.ready||ready.shielded||(!ready.freeShield&&(!ready.slots||reactor.slotUsedThisTurn))} onClick={()=>session.fight({op:"react",id:reactor.id,kind:"shield"})}>Escudo <small>+5 CA · {ready.freeShield?"uso gratuito":`gasta espaço (${ready.slots})`}</small></button>}
       {ready.dodge&&<button className="subtle" disabled={!online||!ready.ready} onClick={()=>session.fight({op:"react",id:reactor.id,kind:"dodge"})}>Esquiva Sobrenatural <small>metade do dano</small></button>}
       <label>Outra reação<input value={reacting} maxLength={60} placeholder="ex.: Contramágica, ataque de oportunidade" onChange={e=>setReacting(e.target.value)}/></label>
-      {ready.slots>0&&<label><input type="checkbox" checked={reactionSlot} onChange={e=>setReactionSlot(e.target.checked)}/> Gasta um espaço de magia</label>}
-      <button className="subtle" disabled={!online||!ready.ready||!reacting.trim()} onClick={()=>{session.fight({op:"react",id:reactor.id,kind:"other",text:reacting.trim(),slot:reactionSlot&&ready.slots>0});setReacting("");setReactionSlot(false);}}>Usar reação</button>
+      {ready.slots>0&&!reactor.slotUsedThisTurn&&<label><input type="checkbox" checked={reactionSlot} onChange={e=>setReactionSlot(e.target.checked)}/> Gasta um espaço de magia</label>}
+      <button className="subtle" disabled={!online||!ready.ready||!reacting.trim()} onClick={()=>{session.fight({op:"react",id:reactor.id,kind:"other",text:reacting.trim(),slot:reactionSlot&&ready.slots>0&&!reactor.slotUsedThisTurn});setReacting("");setReactionSlot(false);}}>Usar reação</button>
       <p className="muted"><small>Para atacar ou conjurar como reação, toque no alvo na lista.</small></p>
     </details>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
@@ -77,12 +100,11 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       {target.exhaustion>0&&<p className="muted"><strong>Exaustão {target.exhaustion}:</strong> {exhaustionText(target.exhaustion)}</p>}
       {!gm&&combat.active&&ready?.ready&&off&&target.id!==me!.id&&<>
         <button className="subtle" disabled={!online} onClick={()=>session.fight({op:"react",id:me!.id,kind:"attack",target:target.id})}>Atacar como reação</button>
-        <details><summary>Magia como reação</summary>{spellsFor(me!.build).map(s=><button className="subtle" key={s.id} disabled={!online||(s.slot&&!ready.slots)} onClick={()=>session.fight({op:"react",id:me!.id,kind:"cast",spell:s.id,target:target.id})}>{s.name}</button>)}</details></>}
+        <details><summary>Magia como reação (exceção da mesa)</summary>{spellsFor(me!.build).map(s=><CombatSpellButton key={s.id} spell={s} actor={me} disabled={!online||!ready.ready} legacySlots={ready.slots} onCast={choice=>session.fight({op:"react",id:me!.id,kind:"cast",spell:s.id,target:target.id,...choice})}/>)}</details></>}
       {target.toggles?.filter(t=>!t.instant).map(t=><button className="subtle" key={t.id} aria-pressed={t.on} disabled={!online||(!t.on&&!t.left)} onClick={()=>session.fight({op:"effect",id:target.id,effect:t.id,on:!t.on})}>{t.on?`Encerrar ${t.name}`:`Ativar ${t.name} (${t.left})`}</button>)}
       {mine&&target.id!==combat.turn&&<button className="primary" disabled={!online} onClick={()=>session.fight({op:"attack",target:target.id})}>Atacar {target.name}</button>}
       {mine&&combat.resources&&<details><summary>Magias</summary>{spellsFor(actor?.build).length===0&&<p className="muted">Essa classe não tem magias de combate.</p>}{spellsFor(actor?.build).filter(s=>s.kind==="heal"||target.id!==combat.turn).map(s=>
-        <button className="subtle" key={s.id} disabled={!online||(s.slot&&!combat.resources!.slots)||!(s.bonus?combat.resources!.bonus:combat.resources!.action)}
-          onClick={()=>session.fight({op:"cast",spell:s.id,target:target.id})}>{s.name} <small>{spellDice(s,actor?.build,s.slot&&actor?.slots?firstAvailableSlot(actor.slots,1)?.level:undefined)}{s.slot?" · gasta espaço":""}{s.bonus?" · ação bônus":""}</small></button>)}</details>}
+        <CombatSpellButton key={`${actor?.id}:${s.id}`} spell={s} actor={actor} disabled={!online||!(s.bonus?combat.resources!.bonus:combat.resources!.action)} legacySlots={combat.resources!.slots} onCast={choice=>session.fight({op:"cast",spell:s.id,target:target.id,...choice})}/>)}</details>}
       {gm&&<>
         {target.kind==="npc"&&monsters.filter(m=>monsterName(m)===target.name.replace(/\s*\d+$/,"")).slice(0,1).map(m=><MonsterSheet key={m.id} monster={m}/>)}
         <label>Pontos de vida<input value={amount} inputMode="numeric" onChange={e=>setAmount(e.target.value)}/></label>

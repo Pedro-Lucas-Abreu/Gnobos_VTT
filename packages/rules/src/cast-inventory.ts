@@ -1,4 +1,5 @@
 import type { ClassId, Inventory, Sheet } from "../../protocol/src/index.ts";
+import { castingSourcesFor } from "./progression/casting-sources.ts";
 import { classLevelsOf } from "./progression/class-levels.ts";
 import type { Spell } from "./spells.ts";
 import { componentInventoryKey, planSpellComponents, resolveSpellComponents, type MaterialCharge } from "./spell-components.ts";
@@ -11,9 +12,11 @@ const FOCI: readonly [readonly string[], readonly ClassId[]][] = [
   [["instrumento musical", "musical instrument"], ["bard"]],
 ];
 
-export function inventoryComponentPlan(spell: Spell, sheet: Sheet | null | undefined, bag: Inventory, conditions: readonly string[] = []) {
+export function inventoryComponentPlan(spell: Spell, sheet: Sheet | null | undefined, bag: Inventory, conditions: readonly string[] = [], sourceId?:string) {
   const classes = Object.keys(sheet ? classLevelsOf(sheet) : {}) as ClassId[];
-  const relevant = classes.filter(c => (spell.classes as readonly string[]).includes(c));
+  const spellId=spell.source.kind==="srd"?spell.source.recordKey:spell.id;
+  const resolved=sheet?.hero&&sourceId?castingSourcesFor(sheet,spellId).find(s=>s.id===sourceId):undefined;
+  const relevant = sourceId ? resolved?.classId?[resolved.classId]:[]:classes.filter(c => (spell.classes as readonly string[]).includes(c));
   const items = bag.items.filter(i => i.qty > 0);
   const focusEligible = items.some(i => !!i.slot && FOCI.some(([names, allowed]) => names.includes(normal(i.name)) && relevant.some(c => allowed.includes(c))));
   const pouchAccessible = items.some(i => ["bolsa de componentes", "component pouch"].includes(normal(i.name)));

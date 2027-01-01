@@ -7,6 +7,7 @@ import { spellOption } from "./spells.ts";
 import { listOf } from "./derive.ts";
 import { BOON_ABILITY_PREFIX, featAutomation } from "./feat-mechanics.ts";
 export { featAutomation } from "./feat-mechanics.ts";
+import { isManualFeat, manualFeatText, supplementalFeatName, type ManualFeat } from "./supplemental.ts";
 
 const LISTS = [["cleric", "Clérigo"], ["druid", "Druida"], ["wizard", "Mago"]] as const;
 const TYPE_NAMES: Record<FeatRef["type"], string> = { origin: "Origem", general: "Gerais", "fighting-style": "Estilo de luta", "epic-boon": "Dádivas épicas" };
@@ -21,7 +22,13 @@ const hasFeature = (run: Run, suffix: string) => {
     typeof level === "number" && CATALOG.classes[id as ClassId]?.features.some(([feature, from]) => feature.endsWith(`-${suffix}`) && from <= level));
 };
 
-export function featOption(run: Run, feat: FeatRef): Option {
+export function featOption(run: Run, feat: FeatRef | ManualFeat): Option {
+  if ("manual" in feat) {
+    const locked = run.has("feats", feat.id) || run.has("styles", feat.id) ? "Você já tem este talento"
+      : run.totalLevel < feat.level ? `Exige nível ${feat.level}`
+      : feat.type === "fighting-style" && !hasFeature(run, "fighting-style") ? "Exige o traço Estilo de Luta" : "";
+    return { id: feat.id, name: feat.name, summary: manualFeatText(feat), group: TYPE_NAMES[feat.type], ...(locked ? { locked } : {}) };
+  }
   const [name, summary] = FEATS[feat.id] ?? [feat.name, ""], { abilities } = run.sheet;
   const level = run.totalLevel ?? run.sheet.level, requirement = REQUIREMENTS[feat.id];
   const owned = run.has("feats", feat.id) || run.has("styles", feat.id);
@@ -35,15 +42,28 @@ export function featOption(run: Run, feat: FeatRef): Option {
   return { id: feat.id, name, summary: `${summary} ${auto.label}: ${auto.detail}`.trim(), group: TYPE_NAMES[feat.type], ...(locked ? { locked } : {}) };
 }
 export const featOptions = (run: Run, type?: FeatRef["type"]): Option[] =>
-  CATALOG.feats.filter(f => !type || f.type === type).map(f => featOption(run, f));
+  [...CATALOG.feats, ...run.supplemental.feats].filter(f => !type || f.type === type).map(f => featOption(run, f));
+/** Previously chosen styles remain readable and may be changed if their manual record was removed. */
+export function existingFeatOption(run: Run, id: string): Option {
+  const found = FEAT_REFS.get(id) ?? run.supplemental.feats.find(f => f.id === id);
+  return found ? { ...featOption(run, found), locked: undefined }
+    : { id, name: supplementalFeatName(id, run.supplemental) ?? id, summary: "Registro anterior; confira as regras com o mestre." };
+}
 /** A class ASI or an epic boon may choose any qualifying feat. Retain locked entries for comparison. */
 export const featOptionsForLevel = (run: Run, epic = false): Option[] =>
-  featOptions(run).sort((a, b) => epic ? Number(FEAT_REFS.get(b.id)?.type === "epic-boon") - Number(FEAT_REFS.get(a.id)?.type === "epic-boon") : 0);
+  featOptions(run).sort((a, b) => epic ? Number(b.group === TYPE_NAMES["epic-boon"]) - Number(a.group === TYPE_NAMES["epic-boon"]) : 0);
 
 /** Adds a feat and asks for everything it lets the player choose. */
 export function takeFeat(run: Run, id: string, prefix: string, only?: string) {
+  // A table option is an explicit manual record, never a grant of stock mechanics.
+  if (isManualFeat(id)) {
+    if (run.supplemental.feats.some(f => f.id === id)) run.add("feats", [id]);
+    return;
+  }
+  const feat = FEAT_REFS.get(id);
+  if (!feat) return;
   run.add("feats", [id]);
-  const feat = FEAT_REFS.get(id)!, name = FEATS[id]![0];
+  const name = FEATS[id]![0];
   const raise = (from: readonly AbilityId[], cap: number, points: number) => {
     const picked = run.ask({ id: `${prefix}-abilities`, title: `${name}: atributos`, hint: points === 2 ? "Dois pontos: os dois no mesmo atributo ou um em cada." : "Um ponto.",
       max: points, options: run.abilityOptions(from, cap, points) });
