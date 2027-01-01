@@ -34,10 +34,13 @@ def audit_file(path: Path) -> dict:
     old_ua = []
     for item in [*classes, *subclasses]:
         source = " ".join(str(item.get(key) or "") for key in ("name", "source_label", "text"))
-        if re.search(r"unearthed arcana|\bUA\d*\b|playtest", source, re.I):
-            years = [int(year) for year in re.findall(r"\b(?:19|20)\d{2}\b", source)]
-            if years and min(years) < 2020:
-                old_ua.append({"name": item.get("name"), "source_url": item.get("source_url"), "years": years})
+        if re.search(r"unearthed arcana|\\bUA\\d*\\b|playtest", source, re.I):
+            years = [int(year) for year in re.findall(r"\\b(?:19|20)\\d{2}\\b", source)]
+            issue_match = re.search(r"(?:unearthed\\s+arcana|\\bUA)\\s*#?\\s*(\\d+)\\b", source, re.I)
+            old_by_year = bool(years and min(years) < 2020)
+            old_by_issue = bool(issue_match and int(issue_match.group(1)) <= 66)
+            if old_by_year or old_by_issue:
+                old_ua.append({"name": item.get("name"), "source_url": item.get("source_url"), "years": years, "ua_issue": int(issue_match.group(1)) if issue_match else None})
     return {
         "edition": data.get("edition"),
         "counts": {
