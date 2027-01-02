@@ -240,6 +240,6 @@ Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). 
 
 Merged `work/core/55-multi-target-spells` into the core candidate. Their spell engine, slots, concentration, monster casting and strike animations replaced the core versions (grimoire charging, manual concentration, cosmetic-cast areas). Kept from core: death saves, negative HP, Large footprints, area animations and sounds, master blast panel (now for manual map casts). Hex and Hunter's Mark die ported to their concentration.
 
-Not ported: Hex ability disadvantage, Shield/Uncanny Dodge giving concentration back, area preview for cosmetic grimoire casts. Map casts aim at a Large creature's anchor cell for single targets.
+Restored afterwards: Hex ability (reminder on the mark, initiative for Dexterity), Shield giving concentration back, area preview and blast panel for grimoire casts. Map casts aim at a Large creature's anchor cell for single targets.
 
 Next: play-test; other agents are working on classes, subclasses and feats, so rebase their work on this branch.

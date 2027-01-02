@@ -43,7 +43,7 @@ type Blow = { lost: number; total: number | null; critical: boolean; missile: bo
 type TurnState = {
   /** Attacks left from an action already spent, and once-per-turn marks, for the active fighter. */
   turn: string; swings: number; surged: boolean; surgeLeft?:boolean; cast: boolean;
-  savageUsed?: string[]; slotUsers?: string[]; shielded: string[]; blows: [string, Blow][];
+  savageUsed?: string[]; slotUsers?: string[]; shielded: string[]; blows: [string, Blow][]; broken?: [string, ActiveMapSpell[]][];
 };
 const freshTurn = (): TurnState => ({ turn: "", swings: 0, surged: false, surgeLeft:false, cast: false, savageUsed: [], slotUsers: [], shielded: [], blows: [] });
 /** Foes left waiting in a place the party walked out of. */
@@ -70,7 +70,7 @@ type ActiveMapSpell = {
   name: string;
   concentration: boolean;
   /** Hex and Hunter's Mark: whom the caster's attacks hurt more. */
-  mark?: { target: string; type: DamageKind };
+  mark?: { target: string; type: DamageKind; ability?: AbilityId };
   expires: number;
   targets: string[];
   dc: number;
@@ -423,7 +423,7 @@ export class Combat {
     const ids = [...this.host.heroes().map(h => h.id), ...this.npcs.keys()];
     if (this.encounter || !ids.length) return false;
     const rolled = ids.map(id => {
-      const total = Math.max(-100, Math.min(100, rollExpression("1d20", "normal").total + this.statsOf(id).initiative - this.penalty(id)));
+      const total = Math.max(-100, Math.min(100, rollExpression("1d20", this.activeSpells.some(x => x.mark?.target === id && x.mark.ability === "dex") ? "disadvantage" : "normal").total + this.statsOf(id).initiative - this.penalty(id)));
       return { id, total };
     }).sort((a, b) => b.total - a.total);
     this.encounter = { schemaVersion: 1, round: 1, turn: 0, combatants: rolled.map(r => this.combatant(r.id, r.total)) };
@@ -735,6 +735,13 @@ export class Combat {
     if(free){this.useFreeSpell(id,free,"shield");done+=" · conjuração sem espaço";}
     if (command.kind === "shield") this.state.shielded = [...this.state.shielded, id];
     if (back) this.state.blows = this.state.blows.filter(([who]) => who !== id);
+    const lost = command.kind === "shield" && back ? this.state.broken?.find(([who]) => who === id)?.[1] : undefined;
+    // A blow that never landed cannot have broken concentration.
+    if (lost && !this.activeSpells.some(s => s.caster === id && s.concentration)) {
+      this.activeSpells = [...this.activeSpells, ...lost];
+      for (const target of new Set(lost.flatMap(s => s.targets))) this.syncConditions(target);
+      this.record(`${this.nameOf(id)} manteve a concentração em ${lost[0]!.name}.`, this.hidden(id) || !this.open(id) ? null : undefined);
+    }
     const name = this.nameOf(id);
     this.record(`${name} ${done}.`, this.hidden(id) ? null : `${name} ${done}.`);
   }
@@ -1070,6 +1077,15 @@ export class Combat {
 
   private afterDamage(id: string, dealt: number) {
     if (dealt <= 0) return;
+    const held = this.activeSpells.filter(s => s.caster === id && s.concentration);
+    this.judgeConcentration(id, dealt);
+    // Kept until the turn passes, in case Shield turns the blow into a miss.
+    if (held.length && !this.activeSpells.some(s => s.caster === id && s.concentration))
+      this.state.broken = [...(this.state.broken ?? []).filter(([who]) => who !== id), [id, held]];
+    this.releaseTarget(id, spell => !!spell.rule?.endsOnDamage ||
+      !!spell.rule?.saveOnDamage && this.passesSpellSave(id,spell.save,spell.dc,spell.rule.saveOnDamage));
+  }
+  private judgeConcentration(id: string, dealt: number) {
     if (this.hpOf(id) === 0) this.endConcentration(id);
     else if (this.activeSpells.some(s => s.caster === id && s.concentration)) {
       const dc = Math.min(30, Math.max(10, Math.floor(dealt / 2)));
@@ -1080,8 +1096,6 @@ export class Combat {
       this.record(`${this.nameOf(id)} ${held?"manteve":"perdeu"} a concentração (${total} contra CD ${dc}).`, null);
       if (!held) this.endConcentration(id);
     }
-    this.releaseTarget(id, spell => !!spell.rule?.endsOnDamage ||
-      !!spell.rule?.saveOnDamage && this.passesSpellSave(id,spell.save,spell.dc,spell.rule.saveOnDamage));
   }
 
   private cannotHarm(actor: string, target: string) {
@@ -1266,7 +1280,7 @@ export class Combat {
     const prey = !npc && markType ? [...this.npcs.keys()].find(n => !this.hidden(n) && this.cellsOf(n).some(c => sameCell(c, aim))) : undefined;
     if (this.encounter && ongoing && (!magic.concentration || this.canAct(id))) {
       this.activeSpells = [...this.activeSpells, {caster:id,name:magic.name, concentration:magic.concentration,
-        ...(prey && markType ? {mark:{target:prey,type:markType}} : {}),
+        ...(prey && markType ? {mark:{target:prey,type:markType, ...(key === "hex" && command.op === "spell:resolve" && command.ability ? {ability:command.ability} : {})}} : {}),
         ...(key === "entangle" && rule ? {persistentArea:true} : {}),
         ...(!rule && magic.concentration ? {ref:randomBytes(8).toString("hex")} : {}),
         expires:this.encounter.round + (condition?.turns ?? magic.concentrationRounds ?? 10), targets:afflicted, save:rule?.save ?? "con", dc, rule:condition}];
@@ -1282,7 +1296,7 @@ export class Combat {
   }
 
   private marksOn(id: string, viewer: string, gm: boolean) {
-    const marks = this.activeSpells.filter(x => x.mark?.target === id && (gm || x.caster === viewer)).map(x => `${x.name} de ${this.nameOf(x.caster)}`);
+    const marks = this.activeSpells.filter(x => x.mark?.target === id && (gm || x.caster === viewer)).map(x => `${x.name} de ${this.nameOf(x.caster)}${x.mark!.ability ? `: desvantagem em testes de ${ABILITY_NAMES[x.mark!.ability]}` : ""}`);
     return marks.length ? { marks } : {};
   }
 

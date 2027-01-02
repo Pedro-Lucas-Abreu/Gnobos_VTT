@@ -49,6 +49,11 @@ test("imported sprite, saved look, spell and point of interest work between two 
     await p.getByRole("button", {name:"Mirar e resolver materiais manualmente"}).click();
     const board=p.getByTestId("board");const box=(await board.boundingBox())!;
     await board.click({position:{x:box.width/2,y:box.height/2}});
+    // An area spell is previewed first; the second tap on the same square casts it.
+    await expect(p.getByText(/Toque de novo na mesma casa/)).toBeVisible();
+    await board.click({position:{x:box.width/2,y:box.height/2}});
+    // The master is taken to the panel where the area's damage is settled.
+    await expect(gm.getByRole("group",{name:"Área de Bola de Fogo"})).toBeVisible();
     await gm.getByRole("tab",{name:"Mesa"}).click();
     await expect(gm.getByText("Jogador conjurou Bola de Fogo.")).toBeVisible();
     await gm.screenshot({path:"/tmp/features.png"});

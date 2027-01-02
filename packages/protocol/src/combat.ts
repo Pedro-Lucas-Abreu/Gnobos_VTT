@@ -98,7 +98,7 @@ export type StatBlock = Readonly<{
 export type MapCast = { id: string; spell: string; x: number; y: number; deafened?: boolean;
   /** Ordered creature IDs; only reviewed multi-target spells accept this selection. */
   targets?: readonly string[]; requestId?: string } &
-  ({ op: "npc:cast"; automatic: boolean; castLevel?: number } | ({ op: "spell:resolve"; automatic: boolean } & SpellCastChoice));
+  ({ op: "npc:cast"; automatic: boolean; castLevel?: number } | ({ op: "spell:resolve"; automatic: boolean; /** The ability Hex hampers. */ ability?: AbilityId } & SpellCastChoice));
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
   | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock; art?: string }
@@ -257,6 +257,9 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (op === "npc:cast" || op === "spell:resolve") {
     const choice = op === "spell:resolve" ? parseCastChoice(o) : {};
     const options = ["deafened","targets","requestId"].filter(k => o[k] !== undefined);
+    const ability = ABILITY_IDS.find(a => a === o.ability);
+    if (o.ability !== undefined && (op !== "spell:resolve" || !ability)) return;
+    if (ability) options.push("ability");
     if (op === "npc:cast" && o.castLevel !== undefined) options.push("castLevel");
     if (!choice || !exact(o, ["op", "id", "spell", "x", "y", "automatic", ...options, ...(op === "spell:resolve" ? castKeys(o) : [])]) ||
         !ident(o.id) || typeof o.spell !== "string" || !/^[a-z0-9:_-]{1,160}$/.test(o.spell) ||
@@ -270,7 +273,7 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
       ...(Array.isArray(o.targets) ? {targets:[...o.targets] as string[]} : {}),
       ...(typeof o.requestId === "string" ? {requestId:o.requestId} : {}) };
     return op === "npc:cast" ? { op, ...target, automatic: o.automatic, ...(typeof o.castLevel === "number" ? {castLevel:o.castLevel} : {}) }
-      : { op, ...target, ...choice, automatic: o.automatic };
+      : { op, ...target, ...choice, automatic: o.automatic, ...(ability ? {ability} : {}) };
   }
   if (op === "npc:move") return exact(o, ["op", "id", "x", "y"]) && ident(o.id) && int(o.x, 0, 65535) && int(o.y, 0, 65535) ? { op, id: o.id, x: o.x as number, y: o.y as number } : undefined;
   if (op === "hp") {

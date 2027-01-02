@@ -13,8 +13,8 @@ export function BlastPanel({session,effect,onDone}:{session:TableSession;effect:
   const [ids]=useState(()=>caught.map(f=>f.id));
   const targets=ids.flatMap(id=>fighters.filter(f=>f.id===id));
   const caster=fighters.find(f=>f.x===effect.from.x&&f.y===effect.from.y);
-  const [dice,setDice]=useState(""),[type,setType]=useState<DamageKind>("fire");
-  const [save,setSave]=useState<AbilityId|"">("dex"),[half,setHalf]=useState(true);
+  const [dice,setDice]=useState(effect.hit?.dice??""),[type,setType]=useState<DamageKind>(effect.hit?.type??"fire");
+  const [save,setSave]=useState<AbilityId|"">(effect.hit?effect.hit.save??"":"dex"),[half,setHalf]=useState(effect.hit?.half??true);
   const [dc,setDc]=useState(()=>String(caster?.build?8+proficiencyBonus(caster.build.level)+caster.build.casting:13));
   const [outcomes,setOutcomes]=useState<Record<string,Outcome>>({});
   const outcome=(f:FighterViewV1)=>outcomes[f.id]??"roll";

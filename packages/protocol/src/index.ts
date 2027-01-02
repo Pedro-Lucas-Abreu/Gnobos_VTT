@@ -35,7 +35,7 @@ export function playerName(value: unknown): string {
 }
 
 import { CLASS_IDS, parseCastChoice, type ClassId, type SpellCastChoice } from "./combat.ts";
-import { parseCreation, parsePicks, parseRestPreparationPicks, isPreparationTicket, type RestPreparationPicks, type Creation, type Picks } from "./sheet.ts";
+import { ABILITY_IDS, parseCreation, parsePicks, parseRestPreparationPicks, isPreparationTicket, type RestPreparationPicks, type Creation, type Picks } from "./sheet.ts";
 export * from "./integration.ts";
 export * from "./map.ts";
 export * from "./conditions.ts";
@@ -48,6 +48,8 @@ export * from "./handout.ts";
 export * from "./lights.ts";
 export * from "./item-photo.ts";
 export * from "./art.ts";
+export * from "./token.ts";
+export * from "./token.ts";
 export * from "./token.ts";
 export * from "./trade.ts";
 export * from "./audio.ts";
@@ -74,6 +76,12 @@ export type TableCommand =
   | { type: "light:set"; light: string }
   | { type: "item:photo"; id: string }
   | { type: "art:list" }
+  | { type: "token:list" }
+  | { type: "token:image"; hash: string }
+  | { type: "token:set"; id: string; image: string | null }
+  | { type: "token:list" }
+  | { type: "token:image"; hash: string }
+  | { type: "token:set"; id: string; image: string | null }
   | { type: "sell:ask"; poiId: string; index: number; name: string }
   | { type: "sell:price"; id: string; price: number }
   | { type: "sell:accept"; id: string; price: number }
@@ -160,8 +168,8 @@ export const POI_VIEW = "poi:view", POI_GM = "poi:gm", NOTICE = "table:notice";
 export const SPRITE_ID = /^sprite:[0-9a-f]{32}$/;
 export const SPELL_VISUALS = ["none", "projectile", "beam", "circle", "burst"] as const;
 /** Cosmetic announcement only: no damage, resources or turns are resolved. */
-export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; spellId?: string; componentMode?: "inventory" | "manual"; inventoryRevision?: number; ritual?:true } & SpellCastChoice;
-export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number }; directional?: true; shape?: "sphere" | "cone" | "cube" | "line"; /** The master still has to settle this area. */ manual?: true; cells?: readonly { x: number; y: number }[]; sequence?: number };
+export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; spellId?: string; componentMode?: "inventory" | "manual"; inventoryRevision?: number; ritual?:true; area?: SpellArea; hit?: SpellHit } & SpellCastChoice;
+export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number }; directional?: true; shape?: SpellArea["shape"]; /** The master still has to settle this area. */ manual?: true; cells?: readonly { x: number; y: number }[]; sequence?: number };
 export type Notice = { ok: boolean; text: string };
 
 function exact(payload: unknown, keys: readonly string[], optional: readonly string[] = []): Record<string, unknown> | undefined {
@@ -274,6 +282,24 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     const d = exact(payload, ["id", "image"]);
     return d && typeof d.id === "string" && d.id.length <= 64 && (d.image === null || typeof d.image === "string") ? { type, id: d.id, image: d.image } : undefined;
   }
+  if (type === "token:list" && (payload === undefined || payload === null)) return { type };
+  if (type === "token:image") {
+    const d = exact(payload, ["hash"]);
+    return d && typeof d.hash === "string" && d.hash.length <= 64 ? { type, hash: d.hash } : undefined;
+  }
+  if (type === "token:set") {
+    const d = exact(payload, ["id", "image"]);
+    return d && typeof d.id === "string" && d.id.length <= 64 && (d.image === null || typeof d.image === "string") ? { type, id: d.id, image: d.image } : undefined;
+  }
+  if (type === "token:list" && (payload === undefined || payload === null)) return { type };
+  if (type === "token:image") {
+    const d = exact(payload, ["hash"]);
+    return d && typeof d.hash === "string" && d.hash.length <= 64 ? { type, hash: d.hash } : undefined;
+  }
+  if (type === "token:set") {
+    const d = exact(payload, ["id", "image"]);
+    return d && typeof d.id === "string" && d.id.length <= 64 && (d.image === null || typeof d.image === "string") ? { type, id: d.id, image: d.image } : undefined;
+  }
   if (type === "art:add") return { type, art: payload };
   if (type === "art:image" || type === "art:remove" || type === "art:show") {
     const d = exact(payload, ["id"]);
@@ -310,11 +336,24 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (d && typeof d.id === "string" && SPRITE_ID.test(d.id)) return { type, id: d.id };
   }
   if (type === "spell:cast") {
-    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["spellId", "componentMode", "inventoryRevision", "slot", "sourceId", "freeUse", "ritual"]);
+    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["spellId", "componentMode", "inventoryRevision", "slot", "sourceId", "freeUse", "ritual", "area", "hit"]);
     if (!d || typeof d.name !== "string" || d.name.length > 120 || !uint(d.level, 9) || !uint(d.x, 65535) || !uint(d.y, 65535)) return;
     const name = d.name.replace(/[\u0000-\u001F\u007F]/g, "").trim();
     const visual = SPELL_VISUALS.find(v => v === d.visual);
     if (!name || !visual || typeof d.color !== "string" || !/^#[0-9a-f]{6}$/i.test(d.color)) return;
+    let area: SpellArea | undefined;
+    if (d.area !== undefined) {
+      const a = exact(d.area, ["shape", "size"]), shape = AREA_SHAPES.find(s => s === a?.shape);
+      if (!a || !shape || !uint(a.size, 40) || !a.size) return;
+      area = { shape, size: a.size };
+    }
+    let hit: SpellHit | undefined;
+    if (d.hit !== undefined) {
+      const h = exact(d.hit, ["dice", "type", "save", "half"]);
+      const type = DAMAGE_KINDS.find(k => k === h?.type), save = h?.save === null ? null : ABILITY_IDS.find(a => a === h?.save);
+      if (!h || typeof h.dice !== "string" || !BLAST_DICE.test(h.dice) || !type || save === undefined || typeof h.half !== "boolean") return;
+      hit = { dice: h.dice, type, save, half: h.half };
+    }
     const { spellId, componentMode, inventoryRevision, ritual } = d;
     const cast = parseCastChoice(d);
     if (!cast || ((cast.slot || cast.sourceId || cast.freeUse || ritual) && !spellId) || (ritual!==undefined&&(ritual!==true||cast.slot||cast.freeUse||!cast.sourceId))) return;
@@ -322,7 +361,7 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (componentMode !== undefined && componentMode !== "inventory" && componentMode !== "manual") return;
     if (inventoryRevision !== undefined && !uint(inventoryRevision)) return;
     if ((componentMode !== undefined && !spellId) || (componentMode === "inventory" && inventoryRevision === undefined)) return;
-    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(spellId ? { spellId } : {}), ...(componentMode ? { componentMode } : {}), ...(inventoryRevision !== undefined ? { inventoryRevision } : {}), ...(ritual===true?{ritual:true as const}:{}), ...cast } };
+    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(spellId ? { spellId } : {}), ...(componentMode ? { componentMode } : {}), ...(inventoryRevision !== undefined ? { inventoryRevision } : {}), ...(ritual===true?{ritual:true as const}:{}), ...(area?{area}:{}), ...(hit?{hit}:{}), ...cast } };
   }
   if (type === "poi:interact") {
     const d = exact(payload, ["poiId", "expectedRevision"], ["answer"]);

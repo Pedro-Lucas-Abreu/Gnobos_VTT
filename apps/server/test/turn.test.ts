@@ -205,3 +205,22 @@ test("Hex cast on the map adds its die to the caster's hits",()=>{
   }
   assert.fail("no hit in 20 tries");
 });
+
+test("Shield gives back the concentration a blow broke",()=>{
+  const base=sheet("wizard",3);
+  const caster={...base,hero:{...base.hero!,lists:{...base.hero!.lists,spells:["hex","shield"],book:["hex","shield"]}}};
+  let kept=false;
+  for(let tries=0;tries<300&&!kept;tries++){
+    const {run,view,foeId,until}=table({a:caster},{ac:1,hpMax:500,attack:12,damage:"20d12"});
+    until("a");
+    const foe=view().fighters.find(f=>f.id===foeId)!;
+    const source=view("a").fighters.find(f=>f.id==="a")!.castingSources?.hex?.[0]?.id??"class:wizard";
+    if(run({op:"spell:resolve",id:"a",spell:"srd-2024:hex",x:foe.x,y:foe.y,automatic:false,sourceId:source,slot:{pool:"normal",level:1}},"a"))continue;
+    until(foeId);
+    run({op:"attack",target:"a"});
+    const me=()=>view().fighters.find(f=>f.id==="a")!;
+    if(me().concentration||me().hp===0)continue;
+    if(!run({op:"react",id:"a",kind:"shield",slot:{pool:"normal",level:1}},"a")&&me().concentration)kept=true;
+  }
+  assert.ok(kept);
+});

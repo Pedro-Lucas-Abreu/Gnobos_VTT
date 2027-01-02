@@ -1,3 +1,4 @@
+import {parseTableCommand} from "../../protocol/src/index.ts";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {spellArea,spellCells,spellHit,upcastDice,parseCombatOp} from "../../protocol/src/index.ts";
@@ -58,4 +59,11 @@ test("a higher slot adds the dice the text promises",()=>{
   assert.equal(upcastDice("3d8","The damage increases by 1d8 for every two slot levels above 2.",2,5),"4d8");
   assert.equal(upcastDice("8d6","One additional bolt for each spell slot level above 6.",6,8),"8d6");
   assert.equal(upcastDice("8d6","The damage increases by 1d10 for each slot level above 3.",3,5),"8d6");
+});
+
+test("the area of a cast is validated",()=>{
+  const cast={name:"Bola de Fogo",level:3,visual:"burst",color:"#ff8c3b",x:1,y:1};
+  assert.ok(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:4}}));
+  assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:400}}),undefined);
+  assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"blob",size:1}}),undefined);
 });

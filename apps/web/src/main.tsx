@@ -35,13 +35,15 @@ import "./style.css";
 import "./theme.css";
 import {CUSTOM_OP} from "@gnobos/protocol";
 import {Icon} from "./core/icons.tsx";
+import {ABILITY_IDS,ABILITY_NAMES,spellArea as coveredArea,spellHit,type AbilityId} from "@gnobos/protocol";
+import {areaOn,caughtIn} from "./core/area.ts";
 import {clearSpellAim,directional,mapSpellCells,mapSpellRule,spellAction,spellArea,spellReach,spellDamageDice,multiTargetSpell,clearMultiTargetAim,type SpellArea} from "../../../packages/rules/src/combat/map-spells.ts";
 import type {Cell} from "@gnobos/world/terrain";
 import type {DragonBreath} from "../../../packages/rules/src/monsters2024.ts";
 import {MultiAimPanel} from "./core/multi-aim-panel.tsx";
 
 type MultiProfile=NonNullable<ReturnType<typeof multiTargetSpell>>;
-type MapAim={id:string; spell:string; name:string; area?:SpellArea; range?:number; automatic:boolean; player?:SpellCastChoice; deafened?:boolean; castLevel?:number; multi?:{profile:MultiProfile; ids:string[]; revision:number; round:number}};
+type MapAim={id:string; spell:string; name:string; area?:SpellArea; range?:number; automatic:boolean; player?:SpellCastChoice&{ability?:AbilityId}; deafened?:boolean; castLevel?:number; multi?:{profile:MultiProfile; ids:string[]; revision:number; round:number}};
 
 function LiveTable({session}:{session:TableSession}){
   const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album"|"places">("table");
@@ -49,6 +51,8 @@ function LiveTable({session}:{session:TableSession}){
   const [castChoice,setCastChoice]=useState<({mode:"inventory"|"manual";revision:number;ritual?:true}&SpellCastChoice)|null>(null);
   const [pendingCast,setPendingCast]=useState<Spell|null>(null),[chosenSlot,setChosenSlot]=useState("auto"),[chosenSource,setChosenSource]=useState("");
   const [castNpc,setCastNpc]=useState("");
+  // The second tap on the same square confirms an area; Hex also asks which ability it hampers.
+  const [areaAim,setAreaAim]=useState<Cell|null>(null),[hexed,setHexed]=useState<AbilityId>("str");
   const [mapAim,setMapAim]=useState<MapAim|null>(null);
   const [npcCircle,setNpcCircle]=useState(0);
   const [aimSubmitting,setAimSubmitting]=useState(false);
@@ -68,6 +72,7 @@ function LiveTable({session}:{session:TableSession}){
   const cost=action==="reaction"?"Reação":action==="bonus"?"Ação bônus":action==="action"?"Ação":"Conjuração prolongada";
   const available=!session.combat?.active || !!(action && monster && (action==="reaction"
     ? monster.reaction?.ready : session.combat.turn===monster.id && session.combat.resources?.[action]));
+  const hexPicker=spellKey==="hex"&&!castNpc&&<label>Desvantagem em <select aria-label="Atributo prejudicado" value={hexed} onChange={e=>setHexed(e.target.value as AbilityId)}>{ABILITY_IDS.map(a=><option key={a} value={a}>{ABILITY_NAMES[a]}</option>)}</select></label>;
   const resolution=rule&&pendingCast&&<div className="poi-card">
     <strong>Resistência de {({str:"Força",dex:"Destreza",con:"Constituição",wis:"Sabedoria",int:"Inteligência",cha:"Carisma"})[rule.save]}</strong>
     {rule.damage&&<p>{spellDamageDice(rule,pendingCast.level,monster?1:session.features.sheet?.level??1)} · {DAMAGE_TYPE_NAMES[rule.damage.type]} · {rule.damage.half?"metade no sucesso":"sem dano no sucesso"}</p>}
@@ -129,7 +134,7 @@ function LiveTable({session}:{session:TableSession}){
     setMapAim({id:ownFighter.id, spell:pendingCast.id, name:spellPt(pendingCast).name,
       area:spellArea(pendingCast,spellRecordKey(pendingCast)),range:spellReach(pendingCast.range), automatic:!!(rule||playerMulti), deafened,
       ...(playerMulti?{multi:{profile:playerMulti,ids:[],revision:session.published.revision,round:session.combat?.round??0}}:{}),
-      player:{sourceId:source.id,...(selectedSlot?{slot:selectedSlot}:{}),...(selectedFree?{freeUse:selectedFree.key}:{})}});
+      player:{sourceId:source.id,...(spellKey==="hex"?{ability:hexed}:{}),...(selectedSlot?{slot:selectedSlot}:{}),...(selectedFree?{freeUse:selectedFree.key}:{})}});
     setPendingCast(null);
     setScreen("table");
   }
@@ -207,6 +212,11 @@ function LiveTable({session}:{session:TableSession}){
     if (!clearSpellAim(aimGrid,aimOrigin,cell,mapAim.area,mapAim.range)) return [];
     return mapAim.area ? mapSpellCells(aimGrid,aimOrigin,cell,mapAim.area) : [cell];
   } : undefined;
+  const castArea=casting?coveredArea(casting.area||(casting.resolution.damage||casting.resolution.ability||casting.source.kind!=="srd"?casting.description:""),/^(self|pessoal|você)/i.test(casting.range)):undefined;
+  const castFrom=session.view?.players[session.ownId],castGrid=session.published.scene.grid;
+  const cellsAt=(to:Cell)=>castArea&&castFrom?areaOn(castGrid,castArea,castFrom,to):[];
+  const castPreview=castArea&&!mapAim?(cell:Cell)=>cellsAt(areaAim??cell):undefined;
+  const caught=castArea&&areaAim?caughtIn(castGrid,cellsAt(areaAim),session.combat?.fighters??[]).map(f=>f.name):[];
   const aimSelections=multi?.ids.flatMap((id,i)=>{const f=fighters.find(t=>t.id===id);return f?[{cell:{x:f.x,y:f.y},ordinal:i+1}]:[];});
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
@@ -224,7 +234,11 @@ function LiveTable({session}:{session:TableSession}){
   function castAt(cell:{x:number;y:number}){
     const {width,height}=session.published.scene.grid;
     if(!casting||cell.x<0||cell.y<0||cell.x>=width||cell.y>=height)return;
-    session.features.send(SPELL_CAST,{name:spellPt(casting).name,level:casting.level,visual:casting.visual.kind,color:damageColor(casting.visual.color,casting.resolution.damage),x:cell.x,y:cell.y,...(castChoice?{spellId:casting.id,componentMode:castChoice.mode,inventoryRevision:castChoice.revision,...(castChoice.slot?{slot:castChoice.slot}:{}),...(castChoice.sourceId?{sourceId:castChoice.sourceId}:{}),...(castChoice.freeUse?{freeUse:castChoice.freeUse}:{}),...(castChoice.ritual?{ritual:true}:{})}:{})});
+    // An area is shown first; a second tap on the same square casts it.
+    if(castArea&&(areaAim?.x!==cell.x||areaAim.y!==cell.y)){setAreaAim(cell);return;}
+    const hit=castArea&&spellHit(casting.resolution,casting.description);
+    setAreaAim(null);
+    session.features.send(SPELL_CAST,{name:spellPt(casting).name,level:casting.level,visual:casting.visual.kind,color:damageColor(casting.visual.color,casting.resolution.damage),x:cell.x,y:cell.y,...(castArea?{area:castArea}:{}),...(hit?{hit}:{}),...(castChoice?{spellId:casting.id,componentMode:castChoice.mode,inventoryRevision:castChoice.revision,...(castChoice.slot?{slot:castChoice.slot}:{}),...(castChoice.sourceId?{sourceId:castChoice.sourceId}:{}),...(castChoice.freeUse?{freeUse:castChoice.freeUse}:{}),...(castChoice.ritual?{ritual:true}:{})}:{})});
     setCasting(null);setCastChoice(null);
   }
   const [editing,setEditing]=useState(false),[working,setWorking]=useState(false),[message,setMessage]=useState("");
@@ -323,10 +337,10 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
-  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setMapAim(null);setPlacing(tool);}} onMonsterGrimoire={openGrimoire} onBreath={aimBreath} aimPreview={preview} aimSelections={aimSelections} multiAim={!!multi} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:mapAim?resolveMapCast:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:multi&&mapAim?<MultiAimPanel key={mapAim.id+":"+mapAim.spell+":"+multi.revision+":"+multi.round}
+  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setMapAim(null);setPlacing(tool);}} onMonsterGrimoire={openGrimoire} onBreath={aimBreath} aimPreview={preview??castPreview} aimSelections={aimSelections} multiAim={!!multi} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:mapAim?resolveMapCast:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:multi&&mapAim?<MultiAimPanel key={mapAim.id+":"+mapAim.spell+":"+multi.revision+":"+multi.round}
       casterName={aimOrigin?.name??"Origem indisponível"} spellName={mapAim.name} profile={multi.profile} selected={multi.ids}
       fighters={fighters} targetError={targetError} select={selectTarget} remove={index=>updateTargets(multi.profile.kind==="chain"&&index===0?[]:multi.ids.filter((_,i)=>i!==index))} clear={()=>updateTargets([])}
-      confirm={()=>void confirmMulti()} cancel={()=>{setMapAim(null);setAimError("");}} error={aimError} busy={aimSubmitting} live={aimLive} invalid={invalidSelection}/>:mapAim?<div className="casting">{aimError&&<span role="status">{aimError}</span>}{aimOrigin ? <>{aimOrigin.name} · {mapAim.name}. {directional(mapAim.area)?"Toque para apontar a direção.":"Toque na casa do alvo."}</>:"A origem da magia ficou indisponível."} <button className="subtle" onClick={()=>setMapAim(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {spellPt(casting).name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+      confirm={()=>void confirmMulti()} cancel={()=>{setMapAim(null);setAimError("");}} error={aimError} busy={aimSubmitting} live={aimLive} invalid={invalidSelection}/>:mapAim?<div className="casting">{aimError&&<span role="status">{aimError}</span>}{aimOrigin ? <>{aimOrigin.name} · {mapAim.name}. {directional(mapAim.area)?"Toque para apontar a direção.":"Toque na casa do alvo."}</>:"A origem da magia ficou indisponível."} <button className="subtle" onClick={()=>setMapAim(null)}>Cancelar</button></div>:casting?<div className="casting">{areaAim?"Toque de novo na mesma casa para conjurar":"Toque no mapa para mirar"} {spellPt(casting).name}. {areaAim&&<span data-testid="caught">Na área: {caught.join(", ")||"ninguém à vista"}. </span>}<button className="subtle" onClick={()=>{setCasting(null);setAreaAim(null);}}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
     slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}><Icon name="map"/>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={next=>{setMapAim(null);setTool(next);}}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}><Icon name="pin"/>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setMapAim(null);setPlacing(null);setPlacingPoint(true);}}><Icon name="pinAdd"/>Colocar ponto no mapa</button>{tools}<h4>Backup</h4><button className="subtle prepare-button" disabled={!session.online} onClick={session.downloadBackup}><Icon name="download"/>Baixar backup</button><label className="subtle prepare-button file-button"><Icon name="upload"/>Restaurar backup<input type="file" accept=".json,application/json" disabled={!session.online} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file&&confirm("Restaurar este backup? A mesa salva nele é substituída pelo arquivo."))void session.restoreBackup(file);}}/></label></>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
@@ -378,7 +392,7 @@ function LiveTable({session}:{session:TableSession}){
       {free&&<option value={`free:${free.key}`}>Uso gratuito · {free.label??"recurso"}{free.remaining!==undefined?` (${free.remaining}/${free.maxUses})`:" · à vontade"}</option>}
       {slotChoices.map(s=><option key={`${s.pool}:${s.level}`} value={`${s.pool}:${s.level}`}>{s.level}º círculo · {s.pool==="pact"?"Pacto":"normal"} ({availableSlots?.[s.pool][s.level-1]} disponíveis)</option>)}
       </select>{!slotChoices.length&&!free&&!ritualSources.length&&<small>Não há espaço compatível disponível para registro fora do combate, ou a magia não está preparada na ficha.</small>}</label>}
-    {canResolvePlayer&&resolution}
+    {canResolvePlayer&&hexPicker}{canResolvePlayer&&resolution}
     {canResolvePlayer&&multiDetails(playerMulti)}
     {canResolvePlayer&&pendingCast.concentration&&<p>{ownFighter?.concentration&&`Substitui a concentração em ${ownFighter.concentration}. `}{!rule&&"O mestre pode vincular as condições na aba Combate."}</p>}
     {canResolvePlayer&&spellKey==="blindness-deafness"&&<label>Condição ao falhar<select value={deafened?"deafened":"blinded"} onChange={e=>setDeafened(e.target.value==="deafened")}>
@@ -395,7 +409,7 @@ function LiveTable({session}:{session:TableSession}){
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Escolha a magia e a origem. Em combate, magias com regras disponíveis oferecem resolução automática.</span></div>
     <SpellCatalog table={{spells:session.features.custom.spells,gm:session.gm,error:session.features.customError,
-      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={castNpc?undefined:myClass} sheet={castNpc?undefined:session.features.sheet} onCast={spell=>{setDeafened(false);setNpcCircle(0);setChosenSlot("auto");setChosenSource("");setPendingCast(spell);}}/>
+      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={castNpc?undefined:myClass} sheet={castNpc?undefined:session.features.sheet} onCast={spell=>{setDeafened(false);setNpcCircle(0);setChosenSlot("auto");setChosenSource("");setAreaAim(null);setPendingCast(spell);}}/>
   </main>;
   if(screen==="places")return <PlacesScreen session={session} onClose={()=>setScreen("table")} onNew={()=>{setScreen("table");prepare();setPlaceName("");setNewPlace(true);}}/>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;
