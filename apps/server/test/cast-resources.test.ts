@@ -34,7 +34,7 @@ test("server persists multiclasse, spends selected slots and materials, and sepa
     const reply=async(type:string,payload:unknown)=>{const n=notices.length;p.send(type,payload);await until(()=>notices.length>n);return notices.at(-1)!;};
     const fighter:Sheet={...emptySheet(),classId:"fighter",abilities:{str:14,dex:14,con:14,int:16,wis:14,cha:14}};
     await delay(300);assert.equal((await reply(SHEET_SAVE,fighter)).ok,true);
-    const wizard=choices(sheet!,"wizard",{book:["shield","magic-missile","mage-armor","detect-magic","sleep","burning-hands"],"spells-wizard":["shield","magic-missile","mage-armor","sleep"]});
+    const wizard=choices(sheet!,"wizard",{book:["shield","magic-missile","witch-bolt","detect-magic","sleep","burning-hands"],"spells-wizard":["shield","magic-missile","witch-bolt","sleep"]});
     assert.equal((await reply(SHEET_LEVELUP,{from:1,classId:"wizard",picks:wizard})).ok,true);
     await until(()=>sheet?.level===2);
     await delay(750);
@@ -69,5 +69,10 @@ test("server persists multiclasse, spends selected slots and materials, and sepa
     await delay(1050);
     const before=effects.length;assert.equal((await reply(SPELL_CAST,restore)).ok,false);
     assert.equal(bag!.items[0]!.qty,1);await delay(100);assert.equal(effects.length,before);
+    await delay(1050);
+    const bolt = {...cast, name:"Raio de Bruxa", spellId:"supplement-2024:witch-bolt",
+      sourceId:"class:wizard", slot:{pool:"normal", level:1}};
+    assert.equal((await reply(SPELL_CAST, bolt)).ok, true);
+    await until(() => me()?.slots?.normal[0] === 0);
   }finally{await server.gracefullyShutdown(false);}
 });

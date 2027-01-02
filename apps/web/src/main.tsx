@@ -10,7 +10,7 @@ import {CharacterEditor} from "./features/characters/CharacterEditor.tsx";
 import {DEFAULT_APPEARANCE,type Appearance} from "@gnobos/world/characters/appearance";
 import {POI_SAVE,SPELL_CAST,DOOR_TOGGLE,FOG_PAINT,emptyInventory,type SlotChoice,type SpellCastChoice} from "@gnobos/protocol";
 import {Compendium} from "./features/rules/Compendium.tsx";
-import {CLASSES,type SpellClass} from "../../../packages/rules/src/spells.ts";
+import {CLASSES,spellRecordKey,type SpellClass} from "../../../packages/rules/src/spells.ts";
 import {castingSourcesFor,ritualCastingSources} from "../../../packages/rules/src/progression/casting-sources.ts";
 import {inventoryComponentPlan} from "../../../packages/rules/src/cast-inventory.ts";
 import {spellPt} from "../../../packages/rules/src/spell-pt.ts";
@@ -40,7 +40,7 @@ function LiveTable({session}:{session:TableSession}){
   const [castChoice,setCastChoice]=useState<({mode:"inventory"|"manual";revision:number;ritual?:true}&SpellCastChoice)|null>(null);
   const [pendingCast,setPendingCast]=useState<Spell|null>(null),[chosenSlot,setChosenSlot]=useState("auto"),[chosenSource,setChosenSource]=useState("");
   const bag=session.features.bag??emptyInventory(),ownFighter=session.combat?.fighters.find(f=>f.id===session.combat?.you);
-  const spellKey=pendingCast?.source.kind==="srd"?pendingCast.source.recordKey:pendingCast?.id;
+  const spellKey=pendingCast && spellRecordKey(pendingCast);
   const ritualSources=spellKey&&session.features.sheet&&pendingCast?.ritual&&!session.combat?.active?ritualCastingSources(session.features.sheet,spellKey):[];
   const standardSources=spellKey&&session.features.sheet?castingSourcesFor(session.features.sheet,spellKey):[];
   const sources=chosenSlot==="ritual"?ritualSources:standardSources.length?standardSources:ritualSources;
@@ -197,7 +197,7 @@ function LiveTable({session}:{session:TableSession}){
       {free&&<option value={`free:${free.key}`}>Uso gratuito · {free.label??"recurso"}{free.remaining!==undefined?` (${free.remaining}/${free.maxUses})`:" · à vontade"}</option>}
       {slotChoices.map(s=><option key={`${s.pool}:${s.level}`} value={`${s.pool}:${s.level}`}>{s.level}º círculo · {s.pool==="pact"?"Pacto":"normal"} ({availableSlots?.[s.pool][s.level-1]} disponíveis)</option>)}
       </select>{!slotChoices.length&&!free&&!ritualSources.length&&<small>Não há espaço compatível disponível para registro fora do combate, ou a magia não está preparada na ficha.</small>}</label>}
-    <button className="primary" disabled={!session.online||!session.features.bag||pendingCast.source.kind!=="srd"||pendingCast.source.document!=="srd-2024"} onClick={()=>chooseCast("inventory")}>Mirar usando materiais disponíveis</button>
+    <button className="primary" disabled={!session.online||!session.features.bag||(pendingCast.source.document!=="srd-2024" && pendingCast.source.kind!=="supplement")} onClick={()=>chooseCast("inventory")}>Mirar usando materiais disponíveis</button>
     <button className="subtle" disabled={!session.online} onClick={()=>chooseCast("manual")}>Mirar e resolver materiais manualmente</button>
     <p className="muted">Componentes ausentes não impedem a conjuração livre; confirme exceções com o mestre.</p>
     </div></main>;

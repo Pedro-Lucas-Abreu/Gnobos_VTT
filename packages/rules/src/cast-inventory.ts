@@ -2,7 +2,7 @@ import type { ClassId, Inventory, Sheet } from "../../protocol/src/index.ts";
 import { castingSourcesFor, ritualCastingSources } from "./progression/casting-sources.ts";
 import { castingProgressionForClass } from "./progression/derive.ts";
 import { classLevelsOf } from "./progression/class-levels.ts";
-import type { Spell } from "./spells.ts";
+import { spellRecordKey, type Spell } from "./spells.ts";
 import { componentInventoryKey, planSpellComponents, resolveSpellComponents, type MaterialCharge } from "./spell-components.ts";
 
 const normal = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
@@ -15,7 +15,7 @@ const FOCI: readonly [readonly string[], readonly ClassId[]][] = [
 
 export function inventoryComponentPlan(spell: Spell, sheet: Sheet | null | undefined, bag: Inventory, conditions: readonly string[] = [], sourceId?:string, ritual=false) {
   const classes = Object.keys(sheet ? classLevelsOf(sheet) : {}) as ClassId[];
-  const spellId=spell.source.kind==="srd"?spell.source.recordKey:spell.id;
+  const spellId=spellRecordKey(spell);
   const sources=sheet?.hero?(ritual&&spell.ritual?ritualCastingSources(sheet,spellId):castingSourcesFor(sheet,spellId)):[];
   const resolved=sources.find(s=>s.id===sourceId);
   const relevant: ClassId[] = sourceId ? resolved?.classId?[resolved.classId]:[]:classes.filter(c => (spell.classes as readonly string[]).includes(c)||sources.some(s=>s.classId===c));

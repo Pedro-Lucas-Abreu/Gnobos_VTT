@@ -21,8 +21,8 @@ import { sheetCheckAdvantage } from "../../../packages/rules/src/progression/che
 import { applyRestPreparation, planRestPreparation } from "../../../packages/rules/src/progression/rest-preparation.ts";
 import { resolveCastingSource, ritualCastingSources } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { inventoryComponentPlan, consumeSpellMaterials } from "../../../packages/rules/src/cast-inventory.ts";
-import { validateSpell, type Spell } from "../../../packages/rules/src/spells.ts";
-import srdSpellData from "../../../packages/rules/src/data/srd-5.2-spells.ts";
+import { spellRecordKey, type Spell } from "../../../packages/rules/src/spells.ts";
+import { catalogSpells } from "../../../packages/rules/src/spell-catalog-2024.ts";
 import { materialInventoryLabel } from "../../../packages/rules/src/spell-components.ts";
 import { mayExecute } from "./access.ts";
 import { validatePublishedPng } from "./png.ts";
@@ -59,7 +59,7 @@ type StoredChat = { id: string; at: number; from: string; fromName: string; to: 
 const MAX_HISTORY = 100;
 let castCatalog: Map<string, Spell> | undefined;
 function officialSpell(id: string) {
-  castCatalog ??= new Map(srdSpellData.map(raw => { const spell = validateSpell(raw); return [spell.id, spell]; }));
+  castCatalog ??= new Map(catalogSpells.map(spell => [spell.id, spell]));
   return castCatalog.get(id);
 }
 type StoredNote = { id: string; title: string; text: string; by: string; author: string; shared: boolean; updatedAt: number };
@@ -324,7 +324,7 @@ export class TableFeatures {
       const official = spell.spellId ? officialSpell(spell.spellId) : undefined;
       let nextBag: Inventory | undefined;
       const bag = this.bags.get(member) ?? emptyInventory(), messages: string[] = [];
-      const sheet=this.sheets.get(member),spellKey=official?.source.kind==="srd"?official.source.recordKey:official?.id;
+      const sheet=this.sheets.get(member),spellKey=official && spellRecordKey(official);
       const source=sheet&&spellKey?(spell.ritual&&official?.ritual?ritualCastingSources(sheet,spellKey).find(s=>s.id===spell.sourceId):resolveCastingSource(sheet,spellKey,spell.sourceId,spell.freeUse)):undefined;
       if(spell.ritual){
         if(!official?.ritual||!sheet?.hero||!source||this.host.combat.fighting())return this.notice(client,false,"Ritual indisponível: confira o grimório, a preparação e o tempo fora de combate.");

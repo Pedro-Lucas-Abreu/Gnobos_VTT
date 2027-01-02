@@ -2,7 +2,7 @@ import {useId,useState} from "react";
 import type {Choice,Option} from "../../../../../packages/rules/src/progression/choices.ts";
 import {SPELLS,spellNamePt} from "../../../../../packages/rules/src/progression/catalog.ts";
 import type {Spell} from "../../../../../packages/rules/src/spells.ts";
-import {normalizeSearch,sourceLabel} from "../../../../../packages/rules/src/spells.ts";
+import {normalizeSpellQuery,sourceLabel} from "../../../../../packages/rules/src/spells.ts";
 
 import {spellPt,formatSpellTime,formatSpellRange,formatSpellArea,spellUpcastPt} from "../../../../../packages/rules/src/spell-pt.ts";
 import {spellMaterialPt} from "../../../../../packages/rules/src/spell-materials-pt.ts";
@@ -26,8 +26,8 @@ export function ChoicePanel({choice,spells,onPick,searchable=false,selectionChip
   const detailGroup=useId();
   const findSpell=(option:Option)=>{const key=spellOptionKey(option);return key?spells?.get(key):undefined;};
   const optionName=(option:Option)=>{const spell=findSpell(option);return spell?spellPt(spell).name:option.name;};
-  const long=options.length>LONG,wanted=normalizeSearch(query);
-  const shown=wanted?options.filter(o=>{const spell=findSpell(o);return normalizeSearch([o.name,optionName(o),o.id.replace(/[-:]/g," "),o.summary,o.group,spell?.name,spell?.aliases.join(" "),spell&&spellPt(spell).summary].filter(Boolean).join(" ")).includes(wanted);}):options;
+  const long=options.length>LONG,wanted=normalizeSpellQuery(query);
+  const shown=wanted?options.filter(o=>{const spell=findSpell(o);return normalizeSpellQuery([o.name,optionName(o),o.id.replace(/[-:]/g," "),o.summary,o.group,spell?.name,spell?.aliases.join(" "),spell&&spellPt(spell).summary].filter(Boolean).join(" ")).includes(wanted);}):options;
   const free=shown.filter(o=>!o.locked||!long),folded=long?shown.filter(o=>o.locked):[];
   const full=picked.length>=max,done=picked.length>=min&&picked.length<=max;
   const timesOf=(id:string)=>picked.filter(p=>p===id).length;
@@ -72,7 +72,7 @@ export function ChoicePanel({choice,spells,onPick,searchable=false,selectionChip
         {materialGuidance(components).map((line,i)=><p key={i}>{line}</p>)}
         {spellUpcastPt(spell)&&<p><strong>Em níveis superiores: </strong>{spellUpcastPt(spell)}</p>}
         <p><small>{sourceLabel(spell.source)} · Resumo em português, não uma tradução oficial.</small></p>
-        <details><summary>Regra integral (inglês)</summary><p lang="en">{spell.description}</p>{spell.upcast&&<p lang="en">{spell.upcast}</p>}</details>
+        {spell.source.kind==="srd" && <details><summary>Regra integral (inglês)</summary><p lang="en">{spell.description}</p>{spell.upcast&&<p lang="en">{spell.upcast}</p>}</details>}
       </details>}
     </div>;
   };

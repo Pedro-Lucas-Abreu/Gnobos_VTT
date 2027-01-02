@@ -41,3 +41,12 @@ O texto do SRD 5.2.1 foi consultado diretamente em duas transcrições públicas
 - Conjunto padrão e sugestão por classe, custo da compra de pontos, bônus do antecedente (+2/+1 ou +1 em três) e idiomas iniciais.
 - Listas de Metamagia e de Invocações Místicas, com nível e pré-requisito.
 - Humano Médio ou Pequeno; lista de Mago no talento do Sábio; Voo Dracônico e Forma Grande no nível 5; ladino sem espada longa.
+
+## Grimório e progressão de 2024
+
+Conferência em 01/01/2027 com a aba *Spells Data* da [planilha Caster Template D&D 2024e v1](https://docs.google.com/spreadsheets/d/1NKEeWUdJvxsyUl0tHpN6WBYXGyGyrLlCFozfPcia76o/htmlview#gid=32781817). A planilha serve de índice para nomes, círculos, classes, escolas, tempos, alcance, duração e componentes. O catálogo local contém os 339 registros do SRD acima mais 72 fichas de referência com resumos próprios em português. Cada ficha identifica o livro de origem.
+
+- 55 referências ao *Player’s Handbook* de 2024, 16 a *Forgotten Realms: Heroes of Faerûn* e uma a *Eberron: Forge of the Artificer*. Os nomes e os livros pertencem a seus respectivos titulares. Os dados adicionais estão em `data/supplemental-spells.ts`. O texto integral e a atribuição CC BY 4.0 são exibidos apenas nas entradas do SRD.
+- Os 17 nomes alternativos estão em `spell-lists.ts`, junto da lista de Artífice para as entradas SRD. A edição de regras é 2024. A integração mantém as chaves que as fichas usam, inclusive para magias com nomes próprios nos livros. Só há uma ficha por chave. Magias da mesa têm identificadores independentes.
+- Os materiais foram conferidos nas referências individuais indicadas pela coluna WIKIDOT da planilha. Custos compostos, proficiência em ferramentas e itens variáveis exigem conferência pela mesa. A cobrança usa apenas os itens cadastrados explicitamente em `spell-components.ts`.
+- A descrição da planilha para a Tempestade de Radiância de Jallarzi remete a outro efeito. Resumo conferido em [D&D Beyond](https://www.dndbeyond.com/posts/1762-4-key-changes-to-spells-in-the-2024-players) e [Roll20](https://roll20.net/compendium/dnd5e/Spells%3AJallarzi%27s%20Storm%20of%20Radiance?expansion=32231). Proteção contra o Mal e o Bem usa concentração conforme a duração no SRD e a planilha. Localizar Animais ou Plantas aceita ritual conforme o campo de tempo de conjuração e o SRD.
