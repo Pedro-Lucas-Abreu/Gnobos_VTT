@@ -20,3 +20,7 @@
 | 8º | Dominar Monstro, Explosão Solar |
 
 A automação cobre os efeitos descritos no painel de conjuração. O mestre decide ordens, fuga, descarte de itens, objetos, alterações de terreno e situações que exigem interpretação. A grade usa o centro das casas, com recorte por obstáculos. O tempo de duração é contado em rodadas de combate.
+
+## Correção verificada durante a regressão do mapa
+
+Ao criar um ponto pelo mapa, o editor aguarda a confirmação do ponto selecionado. Assim o mestre não edita nem revela por engano o primeiro ponto da lista enquanto a criação é confirmada.

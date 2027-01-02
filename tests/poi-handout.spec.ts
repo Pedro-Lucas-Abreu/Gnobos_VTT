@@ -60,10 +60,13 @@ test("a point holds a photo and treasure that reach a player only when examined"
     await gm.getByRole("button",{name:"Colocar ponto no mapa"}).click();
     const board=gm.getByTestId("board"),box=(await board.boundingBox())!;
     await board.click({position:{x:box.width/2,y:box.height/2}});
-    await gm.getByLabel("Nome",{exact:true}).fill("Carta rasgada");
+    const name=gm.getByLabel("Nome",{exact:true});
+    await expect(name).toHaveValue("Novo ponto");
+    await name.fill("Carta rasgada");
     await gm.getByLabel("Texto público").fill("Encontrem-me na ponte.");
-    await gm.waitForTimeout(100);
     await gm.getByRole("button",{name:"Salvar ponto"}).click();
+    await expect(gm.locator(".poi-list-item[aria-pressed=true]")).toContainText("Carta rasgada");
+    await expect(gm.locator(".poi-list-item")).toContainText(["Arca antiga","Carta rasgada"]);
     await gm.getByRole("button",{name:"Mostrar aos jogadores agora"}).click();
     await expect(p.getByRole("dialog",{name:"Carta rasgada"}).getByText("Encontrem-me na ponte.")).toBeVisible();
     expect(errors).toEqual([]);
