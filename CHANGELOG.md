@@ -31,4 +31,5 @@
 - 277 talentos/ASI deduplicados, referências especiais consultivas e cinco procedimentos adicionais automatizados; migração de mesas antigas sem perder conteúdo próprio.
 - Preparação por classe no descanso longo com autorização privada; restrições de troca, grimório e magias sempre preparadas. Conjuração de Cavaleiro Arcano e Trapaceiro Arcano revisada, sem duplicar registros.
 - Conjurador de Guerra, Tocado pelas Fadas e Tocado pelas Sombras com escolhas e efeitos revisados; teste de concentração e usos gratuitos independentes, além de melhoria dos seletores da progressão.
+- Mestre de Armas Grandes, Observador e Mente Aguçada; correções de preservação de gastos de Pacto e Arcano Místico por círculo, e recuperação de Magias Assinatura após descanso curto.
 - Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).

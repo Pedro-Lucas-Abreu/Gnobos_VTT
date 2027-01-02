@@ -92,3 +92,43 @@ test("reviewed touched feats keep four independent free casts, without spending 
   restored.apply(gm,{op:"rest"});
   for(const {key,spellId} of grants)assert.equal(restored.useFreeSpell("p",key,spellId),true);
 });
+
+test("leveling into the next Warlock spell circle does not refresh Pact slots",()=>{
+  let warlock:Sheet={...emptySheet(),classId:"warlock",level:2,hero:{...NO_HERO,lists:{spells:["hex"]}}};
+  const combat=new Combat({...host,sheetOf:()=>warlock});
+  assert.equal(combat.useSlot("p",{pool:"pact",level:1},1),"spent");
+  warlock={...warlock,level:3};
+  assert.equal(combat.viewFor("p",false).fighters[0]!.slots!.pact[1],1);
+  assert.equal(combat.useSlot("p",{pool:"pact",level:2},1),"spent");
+  assert.equal(combat.viewFor("p",false).fighters[0]!.slots!.pact[1],0);
+  assert.equal(combat.useSlot("p",{pool:"pact",level:2},1),undefined);
+  const restored=new Combat({...host,sheetOf:()=>warlock},JSON.parse(JSON.stringify(combat.snapshot())));
+  restored.apply(gm,{op:"short-rest"});
+  assert.equal(restored.viewFor("p",false).fighters[0]!.slots!.pact[1],2);
+});
+
+test("Mystic Arcanum's circle stays spent after replacing the spell; old backups migrate",()=>{
+  let warlock:Sheet={...emptySheet(),classId:"warlock",level:11,hero:{...NO_HERO,lists:{arcanum:["circle-of-death"]}}};
+  const sourceHost={...host,sheetOf:()=>warlock};
+  const combat=new Combat(sourceHost);
+  assert.equal(combat.useFreeSpell("p","arcanum:6","circle-of-death"),true);
+  warlock={...warlock,level:12,hero:{...NO_HERO,lists:{arcanum:["mass-suggestion"]}}};
+  assert.equal(combat.useFreeSpell("p","arcanum:6","mass-suggestion"),false);
+  const legacy=new Combat(sourceHost,{...combat.snapshot(),spent:[["p:arcanum:circle-of-death",1]]});
+  assert.equal(legacy.useFreeSpell("p","arcanum:6","mass-suggestion"),false);
+  legacy.apply(gm,{op:"short-rest"});
+  assert.equal(legacy.useFreeSpell("p","arcanum:6","mass-suggestion"),false);
+  legacy.apply(gm,{op:"rest"});
+  assert.equal(legacy.useFreeSpell("p","arcanum:6","mass-suggestion"),true);
+});
+
+test("a short rest recovers signature spells for temporarily disconnected members",()=>{
+  const mage:Sheet={...emptySheet(),classId:"wizard",level:20,hero:{...NO_HERO,lists:{options:["signature:fireball"],book:["fireball"]}}};
+  let connected=true;
+  const combat=new Combat({...host,heroes:()=>connected?host.heroes():[],sheetOf:id=>id==="p"?mage:undefined});
+  assert.equal(combat.useFreeSpell("p","signature:fireball","fireball"),true);
+  connected=false;
+  combat.apply(gm,{op:"short-rest"});
+  connected=true;
+  assert.equal(combat.useFreeSpell("p","signature:fireball","fireball"),true);
+});

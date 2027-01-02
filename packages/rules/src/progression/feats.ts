@@ -1,11 +1,11 @@
-import { ABILITY_IDS, ABILITY_NAMES, SKILL_IDS, type AbilityId, type ClassId } from "../../../protocol/src/index.ts";
+import { ABILITY_IDS, ABILITY_NAMES, SKILL_IDS, SKILLS, type AbilityId, type ClassId } from "../../../protocol/src/index.ts";
 import { CATALOG, FEAT_REFS, SPELLS, type FeatRef } from "./catalog.ts";
 import type { Option, Run } from "./choices.ts";
 import { FEATS } from "./features-pt.ts";
 import { TOOL_NAMES } from "./gear-pt.ts";
 import { spellOption } from "./spells.ts";
 import { castingProgressionForClass, listOf } from "./derive.ts";
-import { BOON_ABILITY_PREFIX, MENTAL_ABILITIES, TOUCHED_RULES, WAR_CASTER_FEAT, featAutomation, isTouchedFeat, reviewedFeatAbilityRecord, touchedFeatGrants, touchedFeatSpellRecord, touchedSpellEligible } from "./feat-mechanics.ts";
+import { BOON_ABILITY_PREFIX, GREAT_WEAPON_MASTER_FEAT, KEEN_MIND_FEAT, OBSERVANT_FEAT, SKILL_FEAT_RULES, MENTAL_ABILITIES, TOUCHED_RULES, WAR_CASTER_FEAT, featAutomation, isSkillFeat, isTouchedFeat, reviewedFeatAbilityRecord, reviewedFeatSkillRecord, touchedFeatGrants, touchedFeatSpellRecord, touchedSpellEligible } from "./feat-mechanics.ts";
 export { featAutomation } from "./feat-mechanics.ts";
 import { isManualFeat, manualFeatText, supplementalFeatName, type ManualFeat } from "./supplemental.ts";
 
@@ -14,6 +14,9 @@ const TYPE_NAMES: Record<FeatRef["type"], string> = { origin: "Origem", general:
 type FeatRequirement = Readonly<{ abilities?: readonly AbilityId[]; score?: number; message?: string }>;
 const REQUIREMENTS: Readonly<Record<string, FeatRequirement>> = {
   grappler: { abilities: ["str", "dex"], score: 13, message: "Exige Força ou Destreza 13" },
+  [GREAT_WEAPON_MASTER_FEAT]:{abilities:["str"],score:13,message:"Exige Força 13"},
+  [OBSERVANT_FEAT]:{abilities:["int","wis"],score:13,message:"Exige Inteligência ou Sabedoria 13"},
+  [KEEN_MIND_FEAT]:{abilities:["int"],score:13,message:"Exige Inteligência 13"},
   speedy: {abilities:["dex","con"],score:13,message:"Exige Destreza ou Constituição 13"},
 };
 const hasFeature = (run: Run, suffix: string) => {
@@ -84,6 +87,26 @@ export function takeFeat(run: Run, id: string, prefix: string, only?: string) {
     raise(ABILITY_IDS,20,1);
     run.train(run.ask({id:`${prefix}-skill`,title:"Especialista: proficiência",max:1,options:run.skillOptions()}),1);
     run.train(run.ask({id:`${prefix}-expertise`,title:"Especialista: especialização",max:1,options:run.expertiseOptions()}),2);
+  }
+  if(id===GREAT_WEAPON_MASTER_FEAT){
+    run.raise("str",1,20);run.add("options",[reviewedFeatAbilityRecord(id,"str")]);
+    return;
+  }
+  if(isSkillFeat(id)){
+    const rule=SKILL_FEAT_RULES[id], [picked]=rule.abilities.length===1?rule.abilities:run.ask({id:`${prefix}-abilities`,title:`${name}: atributos`,max:1,
+      options:rule.abilities.map(a=>({id:a,name:ABILITY_NAMES[a],summary:run.sheet.abilities[a]>=20?`Hoje ${run.sheet.abilities[a]} · sem aumento acima do limite`:`Hoje ${run.sheet.abilities[a]} · +1`}))});
+    const ability=rule.abilities.find(a=>a===picked);
+    if(!ability)return;
+    run.raise(ability,1,20);run.add("options",[reviewedFeatAbilityRecord(id,ability)]);
+    const [pickedSkill]=run.ask({id:`${prefix}-skill`,title:`${name}: perícia`,max:1,options:rule.skills.map(skill=>({
+      id:skill,name:SKILLS[skill][0],summary:run.sheet.skills[skill]===2?"Já tem especialização; mantém o valor":run.sheet.skills[skill]===1?"Ganha especialização":"Ganha proficiência",
+    }))});
+    const skill=rule.skills.find(s=>s===pickedSkill);
+    if(skill){
+      run.train([skill],run.sheet.skills[skill]?2:1);
+      run.add("options",[reviewedFeatSkillRecord(id,skill)]);
+    }
+    return;
   }
   if(id===WAR_CASTER_FEAT||isTouchedFeat(id)){
     const [picked]=run.ask({id:`${prefix}-abilities`,title:`${name}: atributos`,hint:"Escolha Inteligência, Sabedoria ou Carisma (+1 até 20).",max:1,

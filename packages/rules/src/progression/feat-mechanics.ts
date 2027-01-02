@@ -1,5 +1,5 @@
 /** The licensed talent catalogue and its implemented rules are separate. A description is not an effect. */
-import { ABILITY_IDS, type AbilityId, type DamageKind, type Sheet } from "../../../protocol/src/index.ts";
+import { ABILITY_IDS, type AbilityId, type DamageKind, type Sheet, type SkillId } from "../../../protocol/src/index.ts";
 import { SPELLS, type SpellRef } from "./catalog.ts";
 
 type Status = "automatic" | "partial" | "manual";
@@ -15,6 +15,9 @@ export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "hb-f-war-caster": automation("partial","Aplica o ponto escolhido em atributo mental (até 20). Vantagem em testes de resistência de concentração validados pelo servidor; componentes somáticos e magia em ataque de oportunidade dependem da mesa. Registros manuais antigos exigem conferência."),
   "hb-f-fey-touched": automation("partial","Aplica o ponto escolhido (até 20) e registra as duas magias sempre preparadas, com um uso gratuito independente por magia por descanso longo. Efeitos narrativos são conferidos pela mesa; registros manuais antigos não recebem magias retroativas."),
   "hb-f-shadow-touched": automation("partial","Aplica o ponto escolhido (até 20) e registra as duas magias sempre preparadas, com um uso gratuito independente por magia por descanso longo. Efeitos narrativos são conferidos pela mesa; registros manuais antigos não recebem magias retroativas."),
+  "hb-f-great-weapon-master": automation("partial","Aplica +1 em Força (até 20) e soma o bônus de proficiência ao acerto com arma Pesada na ação de Ataque do turno próprio. Ataque bônus após crítico ou derrubar alvo depende da mesa."),
+  "hb-f-observant": automation("partial","Registra +1 no atributo escolhido e proficiência ou especialização na perícia. Busca como ação bônus continua manual."),
+  "hb-f-keen-mind": automation("partial","Registra +1 em Inteligência e proficiência ou especialização na perícia de conhecimento. Estudo como ação bônus continua manual."),
   "boon-of-skill": automation("automatic","Aplica o atributo e as proficiências de perícias, preservando especializações existentes."),
   "alert": automation("partial", "A proficiência entra na iniciativa; a troca de posição com um aliado fica a critério da mesa."),
   "magic-initiate": automation("partial", "Escolhas de lista, atributo e magias ficam na ficha. A troca ao subir de nível e o uso gratuito por descanso longo são controlados para origens registradas; fichas antigas precisam de conferência. Efeitos narrativos das magias são manuais."),
@@ -87,6 +90,15 @@ export function magicInitiateGrants(sheet: Sheet): readonly MagicInitiateGrant[]
 export const WAR_CASTER_FEAT = "hb-f-war-caster";
 export const FEY_TOUCHED_FEAT = "hb-f-fey-touched";
 export const SHADOW_TOUCHED_FEAT = "hb-f-shadow-touched";
+export const GREAT_WEAPON_MASTER_FEAT = "hb-f-great-weapon-master";
+export const OBSERVANT_FEAT = "hb-f-observant";
+export const KEEN_MIND_FEAT = "hb-f-keen-mind";
+export const SKILL_FEAT_RULES = {
+  [OBSERVANT_FEAT]: {abilities:["int","wis"],skills:["insight","investigation","perception"]},
+  [KEEN_MIND_FEAT]: {abilities:["int"],skills:["arcana","history","investigation","nature","religion"]},
+} as const satisfies Readonly<Record<string,{abilities:readonly AbilityId[];skills:readonly SkillId[]}>>;
+export type SkillFeatId = keyof typeof SKILL_FEAT_RULES;
+export const isSkillFeat = (id:string):id is SkillFeatId => Object.hasOwn(SKILL_FEAT_RULES,id);
 export const MENTAL_ABILITIES = ["int","wis","cha"] as const;
 type MentalAbility = (typeof MENTAL_ABILITIES)[number];
 export const TOUCHED_RULES = {
@@ -96,16 +108,26 @@ export const TOUCHED_RULES = {
 export type TouchedFeatId = keyof typeof TOUCHED_RULES;
 export const isTouchedFeat = (id:string):id is TouchedFeatId => Object.hasOwn(TOUCHED_RULES,id);
 export const touchedSpellEligible = (id:TouchedFeatId, spell:SpellRef) => spell.level===1 && (TOUCHED_RULES[id].schools as readonly string[]).includes(spell.school);
-export const reviewedFeatAbilityRecord = (id:string, ability:MentalAbility) => `reviewed:${id}:ability:${ability}`;
+export const reviewedFeatAbilityRecord = (id:string, ability:AbilityId) => `reviewed:${id}:ability:${ability}`;
 export const touchedFeatSpellRecord = (id:TouchedFeatId, spellId:string) => `reviewed:${id}:spell:${spellId}`;
 
 /** Requires the actual acquisition record; a legacy manual feat by name/ID alone
  * does not prove a choice or an automatically applied benefit. */
-export function reviewedFeatAbility(sheet:Sheet,id:string):MentalAbility|undefined {
+function reviewedFeatAbilityFrom<T extends AbilityId>(sheet:Sheet,id:string,allowed:readonly T[]):T|undefined {
   if(!sheet.hero?.lists.feats?.includes(id))return;
   const marked=(sheet.hero.lists.options??[]).filter(o=>o.startsWith(`reviewed:${id}:ability:`));
   if(marked.length!==1)return;
-  return MENTAL_ABILITIES.find(a=>marked[0]===reviewedFeatAbilityRecord(id,a));
+  return allowed.find(a=>marked[0]===reviewedFeatAbilityRecord(id,a));
+}
+export const reviewedFeatAbility = (sheet:Sheet,id:string):MentalAbility|undefined => reviewedFeatAbilityFrom(sheet,id,MENTAL_ABILITIES);
+export const hasGreatWeaponMaster = (sheet:Sheet):boolean => !!reviewedFeatAbilityFrom(sheet,GREAT_WEAPON_MASTER_FEAT,["str"]);
+export const reviewedFeatSkillRecord = (id:SkillFeatId, skill:SkillId) => `reviewed:${id}:skill:${skill}`;
+export function reviewedFeatSkill(sheet:Sheet,id:SkillFeatId):SkillId|undefined {
+  const rule=SKILL_FEAT_RULES[id];
+  if(!reviewedFeatAbilityFrom(sheet,id,rule.abilities))return;
+  const marked=(sheet.hero?.lists.options??[]).filter(o=>o.startsWith(`reviewed:${id}:skill:`));
+  if(marked.length!==1)return;
+  return rule.skills.find(skill=>marked[0]===reviewedFeatSkillRecord(id,skill));
 }
 export const hasWarCaster = (sheet:Sheet):boolean => !!reviewedFeatAbility(sheet,WAR_CASTER_FEAT);
 export type TouchedFeatGrant = Readonly<{featId:TouchedFeatId;sourceId:string;label:string;spellId:string;level:1|2;ability:MentalAbility;freeUseKey:string}>;
@@ -127,5 +149,7 @@ export function touchedFeatGrants(sheet:Sheet):readonly TouchedFeatGrant[] {
 }
 export function reviewedFeatNeedsVerification(sheet:Sheet,id:string):boolean {
   if(!sheet.hero?.lists.feats?.includes(id))return false;
+  if(id===GREAT_WEAPON_MASTER_FEAT)return !hasGreatWeaponMaster(sheet);
+  if(isSkillFeat(id))return !reviewedFeatSkill(sheet,id);
   return id===WAR_CASTER_FEAT?!hasWarCaster(sheet):isTouchedFeat(id)&&touchedFeatGrants(sheet).filter(g=>g.featId===id).length!==2;
 }

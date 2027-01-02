@@ -1,9 +1,9 @@
 import { reach } from "../../../packages/world/src/hex.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
-import { castingSourcesFor, freeSpellGrants, resolveCastingSource } from "../../../packages/rules/src/progression/casting-sources.ts";
+import { castingSourcesFor, freeSpellGrants, resolveCastingSource, migrateFreeUseKey } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { featIsOwned } from "../../../packages/rules/src/progression/feat-mechanics.ts";
-import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
+import { attackEffects, togglesOf, heavyWeaponDamageBonus } from "../../../packages/rules/src/effects.ts";
 import type { Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
 import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
@@ -86,7 +86,11 @@ export class Combat {
     this.host = host;
     if (!saved) return;
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
-    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.slotSpent = new Map(saved.slotSpent ?? []); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map(saved.spent ?? []);
+    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.slotSpent = new Map(saved.slotSpent ?? []); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map();
+    for(const [key,count] of saved.spent??[]){
+      const sep=key.indexOf(":"),migrated=sep<0?key:key.slice(0,sep+1)+migrateFreeUseKey(key.slice(sep+1));
+      this.spent.set(migrated,(this.spent.get(migrated)??0)+count);
+    }
     this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []);
   }
   snapshot(): CombatSnapshot {
@@ -353,12 +357,14 @@ export class Combat {
         damage = Math.max(damage, damageTotal(rollExpression(expression)));
         turn.savageUsed = [...turn.savageUsed ?? [], actorId];
       }
-      const rolled = Math.max(0, damage + mine.damage + (die === 20 ? mine.naturalTwentyDamage : 0));
+      const heavyBonus = this.npcs.has(actorId) ? 0 : heavyWeaponDamageBonus(this.host.sheetOf?.(actorId), !reaction && this.active() === actorId);
+      const rolled = Math.max(0, damage + mine.damage + heavyBonus + (die === 20 ? mine.naturalTwentyDamage : 0));
+      const effects = [...mine.offence, ...(heavyBonus ? ["Mestre de Armas Grandes"] : [])];
       const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.hpOf(targetId);
       const amount = this.harm(targetId, type, rolled, mine.ignoreResistance.includes(type));
       this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
       dealt = amount;
-      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${mine.offence.length ? ` (${mine.offence.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${effects.length ? ` (${effects.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
@@ -626,7 +632,10 @@ export class Combat {
           // Legacy pooled spending was assigned normal first.
           this.used.set(id, Math.min(this.used.get(id) ?? 0, max.normal.reduce((sum, n) => sum + n, 0)));
         }
-        for(const hero of this.host.heroes())for(const grant of this.freeSpells(hero.id))if(grant.recovery==="short")this.spent.delete(this.usesKey(hero.id,grant.key));
+        // Consistent with Pact slots, the campaign rest also covers saved members
+        // who are temporarily disconnected.
+        for(const id of new Set([...this.host.heroes().map(h=>h.id),...Array.from(this.spent.keys(),key=>key.split(":",1)[0]!) ]))
+          for(const grant of this.freeSpells(id))if(grant.recovery==="short")this.spent.delete(this.usesKey(id,grant.key));
         this.record("Descanso curto: espaços de Pacto e Magias Assinatura recuperados. Outros recursos e Dados de Vida são resolvidos pelo mestre.");
         return;
       case "rest":

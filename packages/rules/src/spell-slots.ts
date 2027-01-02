@@ -5,8 +5,13 @@ export function availableSlotPools(max: SlotPools, spent: SlotPools, legacySpent
   // first, then pact, so migration cannot grant free uses.
   const left = {} as { normal: number[]; pact: number[] };
   let legacy = Math.max(0, legacySpent);
+  // Pact Magic has a single shared capacity whose circle rises with Warlock level.
+  // A level-up cannot refresh the previously expended Pact slots.
+  let pactDebt = spent.pact.reduce((sum,n)=>sum+n,0);
   for (const pool of ["normal", "pact"] as const) left[pool] = max[pool].map((n, i) => {
-    const available = Math.max(0, n - (spent[pool][i] ?? 0));
+    const used=pool==="pact"?Math.min(n,pactDebt):(spent.normal[i]??0);
+    if(pool==="pact")pactDebt-=used;
+    const available = Math.max(0, n - used);
     const historic = Math.min(available, legacy); legacy -= historic;
     return available - historic;
   });

@@ -2,6 +2,8 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {emptySheet,type Sheet} from "@gnobos/protocol";
 import {makeGrid} from "@gnobos/world/terrain";
+import {NO_HERO} from "../../../packages/rules/src/progression/choices.ts";
+import {heavyWeaponDamageBonus} from "../../../packages/rules/src/effects.ts";
 import {Combat} from "../src/combat.ts";
 
 const barbarian:Sheet={...emptySheet(),classId:"barbarian",level:1,hero:{lists:{}} as unknown as Sheet["hero"]};
@@ -19,4 +21,31 @@ test("rage is switched on by its owner, spends uses and comes back after a rest"
   assert.match(run(rage(true),"a")!,/Sem usos/);
   run({op:"rest"},"gm",true);
   assert.equal(state("a")!.left,2);
+});
+
+test("Great Weapon Master adds proficiency on Heavy Attack-action hits, not reactions or other weapons", t=>{
+  const sheet:Sheet={...emptySheet(),classId:"fighter",level:17,abilities:{...emptySheet().abilities,str:16},hero:{...NO_HERO,lists:{feats:["hb-f-great-weapon-master"],options:["reviewed:hb-f-great-weapon-master:ability:str"]}},
+    attacks:[{name:"Espada grande",ability:"str",proficient:true,bonus:0,damage:"2d6"}]};
+  assert.equal(heavyWeaponDamageBonus(sheet,true),6);
+  assert.equal(heavyWeaponDamageBonus(sheet,false),0);
+  assert.equal(heavyWeaponDamageBonus({...sheet,attacks:[{...sheet.attacks[0]!,name:"Arco longo"}]},true),6);
+  assert.equal(heavyWeaponDamageBonus({...sheet,attacks:[{...sheet.attacks[0]!,name:"Rapieira"}]},true),0);
+  assert.equal(heavyWeaponDamageBonus({...sheet,hero:{...sheet.hero!,lists:{feats:["hb-f-great-weapon-master"]}}},true),0);
+  // A fixed entropy result gives a normal hit and 2 damage on 1d4, making the
+  // exact attack-action bonus and the unmodified reaction deterministic.
+  t.mock.method(globalThis.crypto,"getRandomValues",(a:Uint32Array)=>{a.fill(9);return a;});
+  const combat=new Combat({heroes:()=>[{id:"a",name:"A",x:1,y:1}],grid:()=>makeGrid(8,6),seen:()=>true,sheetOf:id=>id==="a"?sheet:undefined});
+  const gm={id:"gm",gm:true,paused:false},a={id:"a",gm:false,paused:false};
+  const stats={hpMax:100,ac:10,attack:8,damage:"1d4",initiative:40,speed:6,range:1};
+  assert.equal(combat.apply(a,{op:"stats",stats}),undefined);
+  assert.equal(combat.apply(gm,{op:"npc:add",name:"Alvo",x:2,y:1,stats:{...stats,initiative:-20}}),undefined);
+  const target=combat.viewFor("gm",true).fighters.find(f=>f.kind==="npc")!.id;
+  const hp=()=>combat.viewFor("gm",true).fighters.find(f=>f.id===target)!.hp;
+  assert.equal(combat.apply(gm,{op:"start"}),undefined);
+  assert.equal(combat.apply(a,{op:"attack",target}),undefined);
+  assert.equal(hp(),92);
+  assert.match(combat.viewFor("gm",true).log[0]!,/Mestre de Armas Grandes/);
+  assert.equal(combat.apply(a,{op:"react",id:"a",kind:"attack",target}),undefined);
+  assert.equal(hp(),90);
+  assert.doesNotMatch(combat.viewFor("gm",true).log[0]!,/Mestre de Armas Grandes/);
 });

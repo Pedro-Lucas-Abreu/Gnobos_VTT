@@ -19,7 +19,7 @@ export function castingSourcesFor(sheet: Sheet, spellId: string): readonly Casti
     if(!ability)continue;
     const level=classLevelOf(sheet,id);
     const grant=id==="warlock"&&spell&&spell.level>=6&&level>=spell.level*2-1&&classListOf(sheet,id,"arcanum").includes(spellId)?
-      free(spellId,`arcanum:${spellId}`,1,"long","Arcano Místico"):
+      free(spellId,`arcanum:${spell.level}`,1,"long","Arcano Místico"):
       id==="wizard"&&spell&&level>=18&&[1,2].includes(spell.level)&&spell.action&&opts.includes(`mastered:${spellId}`)?
       free(spellId,`mastered:${spellId}`,0,"at-will","Maestria em Magias"):
       id==="wizard"&&spell?.level===3&&level>=20&&opts.includes(`signature:${spellId}`)?
@@ -67,4 +67,12 @@ export function ritualCastingSources(sheet:Sheet,spellId:string):readonly Castin
     found.push({id:"class:wizard",label:"Mago · Inteligência (grimório)",ability:"int",modifier:abilityMod(sheet.abilities.int),classId:"wizard",slotAllowed:false});
   }
   return found;
+}
+
+/** Previous snapshots keyed Mystic Arcanum by spell. Preserve the spent
+ * use of that circle even when its known spell is later replaced. */
+export function migrateFreeUseKey(key:string):string {
+  if(!key.startsWith("arcanum:"))return key;
+  const circle=SPELLS.get(key.slice("arcanum:".length))?.level;
+  return circle!==undefined&&circle>=6&&circle<=9?`arcanum:${circle}`:key;
 }

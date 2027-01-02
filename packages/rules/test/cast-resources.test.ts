@@ -43,3 +43,12 @@ test("casting payload accepts only valid resource selection",()=>{
   for(const bad of [{...cmd,inventoryRevision:-1},{...cmd,slot:{pool:"normal",level:0}},{...cmd,slot:{pool:"gold",level:1}},{...cmd,slot:{pool:"pact",level:1,qty:99}}])
     assert.equal(parseTableCommand(SPELL_CAST,bad),undefined);
 });
+
+test("Pact expenditure survives an increase in spell circle, and a new slot is still available",()=>{
+  const spent={normal:[1],pact:[1,1]};
+  assert.deepEqual(availableSlotPools({normal:[4,2],pact:[0,0,2]},spent),{normal:[3,2],pact:[0,0,0]});
+  assert.deepEqual(availableSlotPools({normal:[4,2],pact:[0,0,3]},spent),{normal:[3,2],pact:[0,0,1]});
+  const pools=availableSlotPools({normal:[4,2],pact:[0,0,3]},spent);
+  const next=spendSlot(pools,spent,{pool:"pact",level:3},1)!;
+  assert.deepEqual(availableSlotPools({normal:[4,2],pact:[0,0,3]},next),{normal:[3,2],pact:[0,0,0]});
+});

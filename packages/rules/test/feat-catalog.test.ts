@@ -30,7 +30,7 @@ test("multiple subclass rows share only explicit lineage ids and newest edition 
 
 test("every bundled talent has an explicit automation status and appears at level-up", () => {
   const run = new Run(character(), {});
-  assert.equal(CATALOG.feats.length, 25);
+  assert.equal(CATALOG.feats.length, 28);
   const options = featOptionsForLevel(run);
   assert.equal(options.length, CATALOG.feats.length);
   for (const feat of CATALOG.feats) {

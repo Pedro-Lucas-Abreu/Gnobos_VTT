@@ -1,6 +1,6 @@
 /** Readable lines for what a character has gathered. */
 import type { ClassId, HeroList, Sheet } from "../../../protocol/src/index.ts";
-import { ABILITY_NAMES, CLASS_NAMES, type AbilityId } from "../../../protocol/src/index.ts";
+import { ABILITY_NAMES, CLASS_NAMES, SKILLS, type AbilityId, type SkillId } from "../../../protocol/src/index.ts";
 import { BEASTS, SPELLS, spellNamePt, type TraitRef } from "./catalog.ts";
 import { alwaysPrepared, classLevelsOf, listOf, traitsOf } from "./derive.ts";
 import { FEATS, OPTIONS } from "./features-pt.ts";
@@ -23,6 +23,7 @@ function optionName(id: string): string {
   if(kind==="reviewed"){
     const [,featId,key,choice]=id.split(":"), name=FEATS[featId!]?.[0]??featId;
     if(key==="ability")return `${name}: ${ABILITY_NAMES[choice as AbilityId]??choice}`;
+    if(key==="skill")return `${name}: ${SKILLS[choice as SkillId]?.[0]??choice}`;
     if(key==="spell")return `${name}: ${spellNamePt(choice!)}`;
   }
   if (kind === "magic-initiate") return `Iniciado em Magia: lista de ${CASTERS[value]}`;

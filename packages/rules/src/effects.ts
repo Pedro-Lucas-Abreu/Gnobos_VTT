@@ -3,12 +3,12 @@
  * To add another one, add an entry to EFFECTS: the server applies whatever it declares.
  * Feats written by a table are plain text and never appear here.
  */
-import type { DamageKind, Sheet } from "../../protocol/src/index.ts";
+import { proficiencyBonus, type DamageKind, type Sheet } from "../../protocol/src/index.ts";
 import { ARMOR, CATALOG, WEAPONS } from "./progression/catalog.ts";
 import { WEAPON_NAMES } from "./progression/gear-pt.ts";
 import { listOf } from "./progression/derive.ts";
 import { classLevelOf } from "./progression/class-levels.ts";
-import { featIsOwned, featModifiers } from "./progression/feat-mechanics.ts";
+import { featIsOwned, featModifiers, hasGreatWeaponMaster } from "./progression/feat-mechanics.ts";
 import type { Resolved } from "./dice/roller.ts";
 
 /** What an effect may look at: the sheet and the main attack, the one the table rolls. */
@@ -101,4 +101,12 @@ export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> 
  * can choose the better of two damage rolls without double-counting the modifier. */
 export function weaponDamageTotal(roll: Resolved, minDie = 1): number {
   return roll.modifier + roll.dice.reduce((sum, die) => sum + die.kept.reduce((kept, i) => kept + Math.max(minDie, die.values[i]!), 0), 0);
+}
+
+/** 2024 heavy-weapon feat: only a recognized Heavy weapon during the actor's Attack action.
+ * The ability is not applied to reactions, spell attacks or an arbitrary manually typed weapon. */
+export function heavyWeaponDamageBonus(sheet: Sheet | undefined, ownAttackAction: boolean): number {
+  if (!sheet || !ownAttackAction || !hasGreatWeaponMaster(sheet)) return 0;
+  const weapon=CATALOG.weapons.find(w=>WEAPON_NAMES[w.id]===sheet.attacks[0]?.name);
+  return weapon?.properties.includes("heavy") ? proficiencyBonus(sheet.level) : 0;
 }

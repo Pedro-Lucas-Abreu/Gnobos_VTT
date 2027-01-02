@@ -42,10 +42,11 @@ test("a beginner makes a wizard step by step on a phone, goes back, and levels u
     await pick("Perícias da classe",/^Investigação/,/^Intuição/);await pick("Habilidoso: uma perícia",/^Percepção/);await pick("Idiomas",/^Élfico/,/^Dracônico/);
     await p.getByRole("button",{name:"Próxima: Talento"}).click();
     await pick("Iniciado em Magia: lista de magias",/^Mago/);await pick("Iniciado em Magia: atributo de conjuração",/^Inteligência/);
-    await pick("Iniciado em Magia: truques",/^Luz/,/^Reparar/);await pick("Iniciado em Magia: magia de nível 1",/^Encontrar Familiar/);
+    await pick("Iniciado em Magia: truques",/^Luz \(/,/^Reparar/);await pick("Iniciado em Magia: magia de nível 1",/^Encontrar Familiar/);
     await pick("Versátil: talento de origem",/^Alerta/);
     await p.getByRole("button",{name:"Próxima: Magias"}).click();
-    await expect(p.getByRole("region",{name:"Truques"}).getByRole("button",{name:/^Luz.*já tem/})).toHaveCount(1);
+    // A magia concedida por talento pode também ter uma origem de classe independente.
+    await expect(p.getByRole("region",{name:"Truques",exact:true}).getByRole("button",{name:/^Luz \(/})).toBeEnabled();
     await pick("Truques",/^Raio de Fogo/,/^Mãos Mágicas/,/^Prestidigitação/);
     await pick("Magias para o grimório",/^Mãos Flamejantes/,/^Detectar Magia/,/^Armadura Arcana/,/^Mísseis Mágicos/,/^Escudo Arcano/,/^Sono/);
     await pick("Magias preparadas",/^Armadura Arcana/,/^Mísseis Mágicos/,/^Escudo Arcano/,/^Sono/);await shot("3-magias");

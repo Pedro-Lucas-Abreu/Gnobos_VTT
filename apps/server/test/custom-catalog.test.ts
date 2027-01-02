@@ -25,9 +25,9 @@ test("catalog import is atomic, newest-only on repeat imports and survives backu
 test("new and migrated tables include unique reference feats; deletion stays deleted after backup",()=>{
   const content=new CustomContent();
   const view=content.view(), projection=buildSupplementalCatalog(view);
-  assert.equal(projection.feats.length,252);
+  assert.equal(projection.feats.length,249);
   assert.equal(projection.feats.filter(f=>f.referenceOnly).length,81);
-  assert.equal(new Set(projection.feats.map(f=>f.id)).size,252);
+  assert.equal(new Set(projection.feats.map(f=>f.id)).size,249);
   assert.ok(!projection.feats.some(f=>f.name==="Tough"||f.name.includes("Durão")));
   const chosen=projection.feats.find(f=>f.referenceOnly)!;
   assert.ok(chosen);
