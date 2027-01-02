@@ -223,4 +223,5 @@ Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). 
 - Salvaguardas de monstros vêm dos atributos do bestiário, sem proficiência em salvaguardas.
 - Limites: não confere alcance nem linha de visão até o ponto alvo.
 - Próximo passo: testar numa mesa real com jogadores; áudios quando o usuário pedir.
-- Atualização: magia conjurada pelo grimório por um jogador gasta ação/ação bônus/reação (em combate) e o menor espaço livre do nível da magia ou acima; nível e tempo vêm do servidor. O mestre não é cobrado. Falta: escolher o nível do espaço (e somar o dano extra), magias desconhecidas do servidor (Open5e) usam o nível informado pelo cliente e contam como ação.
+- Atualização: magia conjurada pelo grimório por um jogador gasta ação/ação bônus/reação (em combate) e o menor espaço livre do nível da magia ou acima; nível e tempo vêm do servidor. O mestre não é cobrado. Falta: magias desconhecidas do servidor (Open5e) usam o nível informado pelo cliente e contam como ação.
+- Nível do espaço: escolhido na barra de mira; o servidor soma o dado extra lendo o texto de `upcast` (`upcastDice`, PT e EN) quando o tamanho do dado é o mesmo. Raios/alvos extras (Chain Lightning, Scorching Ray) não são automáticos. Os botões de magia rápida do painel não têm escolha de nível.

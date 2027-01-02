@@ -158,7 +158,7 @@ export const POI_VIEW = "poi:view", POI_GM = "poi:gm", NOTICE = "table:notice";
 export const SPRITE_ID = /^sprite:[0-9a-f]{32}$/;
 export const SPELL_VISUALS = ["none", "projectile", "beam", "circle", "burst"] as const;
 /** Cosmetic announcement only: no damage, resources or turns are resolved. */
-export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; area?: SpellArea; hit?: SpellHit };
+export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; area?: SpellArea; hit?: SpellHit; /** Level of the slot spent, when higher than the spell's. */ slot?: number };
 export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number } };
 export type Notice = { ok: boolean; text: string };
 
@@ -303,7 +303,7 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (d && typeof d.id === "string" && SPRITE_ID.test(d.id)) return { type, id: d.id };
   }
   if (type === "spell:cast") {
-    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["area", "hit"]);
+    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["area", "hit", "slot"]);
     if (!d || typeof d.name !== "string" || d.name.length > 120 || !uint(d.level, 9) || !uint(d.x, 65535) || !uint(d.y, 65535)) return;
     const name = d.name.replace(/[\u0000-\u001F\u007F]/g, "").trim();
     const visual = SPELL_VISUALS.find(v => v === d.visual);
@@ -321,7 +321,8 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
       if (!h || typeof h.dice !== "string" || !BLAST_DICE.test(h.dice) || !type || save === undefined || typeof h.half !== "boolean") return;
       hit = { dice: h.dice, type, save, half: h.half };
     }
-    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(area ? { area } : {}), ...(hit ? { hit } : {}) } };
+    if (d.slot !== undefined && (!uint(d.slot, 9) || !d.slot)) return;
+    return { type, spell: { ...(d.slot === undefined ? {} : { slot: d.slot as number }), name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(area ? { area } : {}), ...(hit ? { hit } : {}) } };
   }
   if (type === "poi:interact") {
     const d = exact(payload, ["poiId", "expectedRevision"], ["answer"]);

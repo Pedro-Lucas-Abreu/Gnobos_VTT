@@ -442,12 +442,15 @@ export class Combat {
    * What a player pays to cast from the grimoire: the action, bonus action or reaction of its
    * casting time while fighting, and a slot when it is not a cantrip.
    */
-  pay(actor: Actor, spell: { name: string; level: number; castingTime: string }): { refused: string } | { spent: string } {
+  pay(actor: Actor, spell: { name: string; level: number; castingTime: string }, wanted?: number): { refused: string } | { spent: string; slot?: number } {
     const id = actor.id, time = spell.castingTime.toLowerCase();
     const cost = /^(1 )?rea/.test(time) ? "reaction" : /bonus|bônus/.test(time) ? "bonus" : "action";
     const fighting = !!this.encounter?.combatants.some(c => c.id === id);
     if (actor.paused) return { refused: "A mesa está pausada." };
-    if (spell.level && !this.slotFor(id, spell.level)) return { refused: `Sem espaço de magia de nível ${spell.level} ou maior.` };
+    // The chosen slot, or the lowest free one that holds the spell.
+    const slot = !spell.level ? undefined : wanted === undefined ? this.slotFor(id, spell.level)
+      : wanted >= spell.level && this.slotFor(id, wanted) === (this.pools(id).shared ? 1 : wanted) ? wanted : undefined;
+    if (spell.level && !slot) return { refused: wanted === undefined ? `Sem espaço de magia de nível ${spell.level} ou maior.` : `Sem espaço de magia de nível ${wanted}.` };
     const spent: string[] = [];
     if (fighting) {
       if (/minut|hour|hora/.test(time)) return { refused: "Essa magia leva tempo demais para conjurar em combate." };
@@ -460,13 +463,17 @@ export class Combat {
       if (turn) turn.cast = true;
       spent.push({ action: "a ação", bonus: "a ação bônus", reaction: "a reação" }[cost]);
     }
-    if (spell.level) spent.push(`um espaço de nível ${this.useSlot(id, spell.level)}`);
+    if (slot) {
+      // A shared pool has no levels of its own: the slot is whatever level was asked for.
+      const taken = this.useSlot(id, this.pools(id).shared ? 1 : slot);
+      spent.push(`um espaço de nível ${this.pools(id).shared ? slot : taken}`);
+    }
     const text = spent.join(" e ");
     if (text && fighting) {
       for (const hero of this.host.heroes()) this.names.set(hero.id, hero.name);
       this.record(`${this.nameOf(id)} gastou ${text} (${spell.name}).`);
     }
-    return { spent: text };
+    return { spent: text, ...(slot ? { slot } : {}) };
   }
   private canShield(id: string) { return ["sorcerer", "wizard"].includes(this.builds.get(id)?.classId ?? ""); }
   private canDodge(id: string) { const build = this.builds.get(id); return build?.classId === "rogue" && build.level >= 5; }

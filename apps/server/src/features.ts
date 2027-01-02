@@ -4,7 +4,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, spellHit, upcastDice, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -17,6 +17,7 @@ import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/
 import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
 import { mayExecute } from "./access.ts";
+import type { Spell } from "../../../packages/rules/src/spells.ts";
 import { validatePublishedPng } from "./png.ts";
 
 type Actor = { name: string; role: string; x: number; y: number; connected: boolean; appearanceId: string };
@@ -33,7 +34,9 @@ type Host = {
   fighters: (sessionId: string) => readonly { id: string; kind: string }[];
   players: () => readonly string[];
   /** Charges a player for a grimoire spell: why not, or what was spent. */
-  pay: (sessionId: string, name: string, level: number) => { refused: string } | { spent: string };
+  pay: (sessionId: string, spell: { name: string; level: number; castingTime: string }, slot?: number) => { refused: string } | { spent: string; slot?: number };
+  /** The table's own record of a spell, which is trusted over what the caster says about it. */
+  spell: (name: string) => Spell | undefined;
   /** Uploaded sounds live in their own files, too large to rewrite with every step. */
   audio: { put: (id: string, data: string) => void; get: (id: string) => string | undefined; remove: (id: string) => void };
   /** Combat numbers move along with the sheet. */
@@ -278,13 +281,26 @@ export class TableFeatures {
       const { spell } = command, grid = this.host.grid();
       if (this.host.state().paused && client.sessionId !== this.host.hostId()) return this.notice(client, false, "A mesa está pausada.");
       if (spell.x >= grid.width || spell.y >= grid.height) return this.notice(client, false, "Alvo fora do mapa.");
+      const known = this.host.spell(spell.name), level = known?.level ?? spell.level;
+      let slot = level && spell.slot ? Math.max(level, spell.slot) : undefined, spent = "";
       if (client.sessionId !== this.host.hostId()) {
-        const paid = this.host.pay(client.sessionId, spell.name, spell.level);
+        const paid = this.host.pay(client.sessionId, { name: spell.name, level, castingTime: known?.castingTime ?? "1 ação" }, slot);
         if ("refused" in paid) return this.notice(client, false, paid.refused);
-        if (paid.spent) this.notice(client, true, `Você gastou ${paid.spent}.`);
+        spent = paid.spent; slot = paid.slot;
         this.host.changed();
       }
-      const effect: SpellEffect = { ...spell, caster: actor.name, from: { x: actor.x, y: actor.y } };
+      // The dice grow with the slot, for whoever is caught in an area and as a reminder to the caster.
+      let hit = spell.hit, grown = "";
+      if (known && slot && slot > level) {
+        const own = spellHit(known.resolution, known.description);
+        if (own) hit = { ...own, dice: upcastDice(own.dice, known.upcast, level, slot) };
+        const healing = !known.resolution.damage;
+        const base = /\d{1,2}d\d{1,2}(?:\s*[+-]\s*\d{1,3})?/.exec(healing ? known.resolution.healing : known.resolution.damage)?.[0].replace(/\s/g, "");
+        const more = base && upcastDice(base, known.upcast, level, slot);
+        if (more && more !== base) grown = ` ${healing ? "Cura" : "Dano"} no nível ${slot}: ${more}.`;
+      }
+      if (spent || grown) this.notice(client, true, `${spent ? `Você gastou ${spent}.` : ""}${grown}`.trim());
+      const effect: SpellEffect = { ...spell, ...(hit ? { hit } : {}), ...(slot ? { slot } : {}), caster: actor.name, from: { x: actor.x, y: actor.y } };
       this.room.broadcast(SPELL_EFFECT, effect);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(POI_GET, 200, client => { this.sendPoi(client); this.sendOffers(client); });

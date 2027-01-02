@@ -90,3 +90,18 @@ export function spellHit(resolution: { kind: string; ability?: string | null; da
   const save = resolution.kind === "save" ? ABILITY_IDS.find(a => resolution.ability?.startsWith(a)) ?? "dex" : null;
   return { dice, type, save, half: /half as much|half damage|metade/i.test(text) };
 }
+
+/**
+ * Dice of a spell cast with a higher slot, read from wording such as "The damage increases by 1d6
+ * for each spell slot level above 3" or "O dano aumenta em 1d6 por nível de espaço acima do 3º".
+ * Dice of another size cannot be added to the roll, so the base dice come back unchanged.
+ */
+export function upcastDice(dice: string, upcast: string, level: number, slot: number): string {
+  const t = upcast.toLowerCase();
+  const extra = /(?:damage|healing|dano|cura)[^.]*?(?:increases? by|aumentam? em)\s+(\d{1,2})d(\d{1,3})/.exec(t);
+  const per = /(?:each|every)( two)?\s+(?:spell )?(?:slot )?level|(?:por|para cada|a cada)( dois)?\s+(?:n[ií]ve(?:l|is)|c[ií]rculos?)/.exec(t);
+  const base = /^(\d{1,2})d(\d{1,3})(.*)$/.exec(dice);
+  if (!extra || !per || !base || base[2] !== extra[2]) return dice;
+  const steps = Math.floor(Math.max(0, slot - level) / (per[1] || per[2] ? 2 : 1));
+  return `${Math.min(64, Number(base[1]) + steps * Number(extra[1]))}d${base[2]}${base[3]}`;
+}

@@ -119,9 +119,9 @@ test("a grimoire spell costs its action and a slot of its level or higher",()=>{
   until("b");
   assert.deepEqual(pay(3),{refused:"Aguarde o seu turno."});
   until("a");
-  assert.deepEqual(pay(3),{spent:"a ação e um espaço de nível 3"});
+  assert.deepEqual(pay(3),{spent:"a ação e um espaço de nível 3",slot:3});
   assert.deepEqual(pay(1),{refused:"Sem ação disponível."});
-  assert.deepEqual(pay(1,"Reaction, which you take when you are hit"),{spent:"a reação e um espaço de nível 1"});
+  assert.deepEqual(pay(1,"Reaction, which you take when you are hit"),{spent:"a reação e um espaço de nível 1",slot:1});
   until("b");until("a");
   // A wizard of level 5 has two level 3 slots.
   assert.ok("spent" in pay(3));
@@ -129,4 +129,13 @@ test("a grimoire spell costs its action and a slot of its level or higher",()=>{
   assert.deepEqual(pay(3),{refused:"Sem espaço de magia de nível 3 ou maior."});
   assert.deepEqual(pay(0),{spent:"a ação"});
   assert.match(view().log.join(),/gastou a ação/);
+});
+
+test("a player may choose a higher slot, but only one they have free",()=>{
+  const {combat,until}=table({a:sheet("wizard",5)});
+  const pay=(slot:number)=>combat.pay({id:"a",gm:false,paused:false},{name:"Mãos Flamejantes",level:1,castingTime:"1 ação"},slot);
+  until("a");
+  assert.deepEqual(pay(3),{spent:"a ação e um espaço de nível 3",slot:3});
+  until("b");until("a");
+  assert.deepEqual(pay(4),{refused:"Sem espaço de magia de nível 4."});
 });

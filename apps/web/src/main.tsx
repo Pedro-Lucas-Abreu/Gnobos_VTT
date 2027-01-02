@@ -1,5 +1,6 @@
 import {spellArea,spellHit} from "@gnobos/protocol";
 import {areaOn,caughtIn} from "./core/area.ts";
+import {topSlot} from "../../../packages/rules/src/progression/derive.ts";
 import {useJukebox} from "./core/jukebox.ts";
 import {PlacesScreen} from "./core/places-screen.tsx";
 import {AlbumScreen} from "./core/album-screen.tsx";
@@ -34,7 +35,7 @@ import {Icon} from "./core/icons.tsx";
 
 function LiveTable({session}:{session:TableSession}){
   const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album"|"places">("table");
-  const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null),[aim,setAim]=useState<{x:number;y:number}|null>(null);
+  const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null),[aim,setAim]=useState<{x:number;y:number}|null>(null),[slot,setSlot]=useState(0);
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
     const error=await session.sendAppearance(look.current);
@@ -50,6 +51,9 @@ function LiveTable({session}:{session:TableSession}){
     <button className="subtle prepare-button" onClick={()=>setScreen("dice")}><Icon name="die"/>Dados</button></>;
   const area=casting?spellArea(casting.area||(casting.resolution.damage||casting.resolution.ability||casting.source.kind!=="srd"?casting.description:""),/^(self|pessoal|você)/i.test(casting.range)):undefined;
   const caster=session.view?.players[session.ownId];
+  // Slots the caster may choose: up to the highest their sheet has, or any level without one.
+  const sheet=session.features.sheet,top=sheet?.classId?topSlot(sheet):9;
+  const slots=casting?.level?Array.from({length:Math.max(0,top-casting.level+1)},(_,i)=>casting.level+i):[];
   const preview=area&&aim&&caster?areaOn(session.published.scene.grid,area,caster,aim):undefined;
   const caught=preview?caughtIn(session.published.scene.grid,preview,session.combat?.fighters??[]).map(f=>f.name):[];
   function castAt(cell:{x:number;y:number}){
@@ -58,7 +62,7 @@ function LiveTable({session}:{session:TableSession}){
     // An area is shown first; a second tap on the same square casts it.
     if(area&&(aim?.x!==cell.x||aim.y!==cell.y)){setAim(cell);return;}
     const hit=area&&spellHit(casting.resolution,casting.description);
-    session.features.send(SPELL_CAST,{name:casting.aliases[0]??casting.name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(area?{area}:{}),...(hit?{hit}:{})});
+    session.features.send(SPELL_CAST,{name:casting.aliases[0]??casting.name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(area?{area}:{}),...(hit?{hit}:{}),...(slot>casting.level?{slot}:{})});
     setCasting(null);setAim(null);
   }
   const [editing,setEditing]=useState(false),[working,setWorking]=useState(false),[message,setMessage]=useState("");
@@ -147,7 +151,7 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
-  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} preview={preview} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">{preview?"Toque de novo na mesma casa para conjurar":"Toque no mapa para mirar"} {casting.aliases[0]??casting.name}. {preview&&<span data-testid="caught">Na área: {caught.join(", ")||"ninguém à vista"}.</span>} <button className="subtle" onClick={()=>{setCasting(null);setAim(null);}}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} preview={preview} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">{preview?"Toque de novo na mesma casa para conjurar":"Toque no mapa para mirar"} {casting.aliases[0]??casting.name}. {slots.length>1&&<label>Espaço <select aria-label="Nível do espaço" value={slot||casting.level} onChange={e=>setSlot(Number(e.target.value))}>{slots.map(n=><option key={n} value={n}>nível {n}</option>)}</select></label>} {preview&&<span data-testid="caught">Na área: {caught.join(", ")||"ninguém à vista"}.</span>} <button className="subtle" onClick={()=>{setCasting(null);setAim(null);}}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
     slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}><Icon name="map"/>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}><Icon name="pin"/>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}><Icon name="pinAdd"/>Colocar ponto no mapa</button>{tools}<h4>Backup</h4><button className="subtle prepare-button" disabled={!session.online} onClick={session.downloadBackup}><Icon name="download"/>Baixar backup</button><label className="subtle prepare-button file-button"><Icon name="upload"/>Restaurar backup<input type="file" accept=".json,application/json" disabled={!session.online} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file&&confirm("Restaurar este backup? A mesa salva nele é substituída pelo arquivo."))void session.restoreBackup(file);}}/></label></>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
@@ -169,7 +173,7 @@ function LiveTable({session}:{session:TableSession}){
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
     <SpellCatalog table={{spells:session.features.custom.spells,gm:session.gm,error:session.features.customError,
-      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} onCast={spell=>{setAim(null);setCasting(spell);setScreen("table");}}/>
+      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} onCast={spell=>{setAim(null);setSlot(0);setCasting(spell);setScreen("table");}}/>
   </main>;
   if(screen==="places")return <PlacesScreen session={session} onClose={()=>setScreen("table")} onNew={()=>{setScreen("table");prepare();setPlaceName("");setNewPlace(true);}}/>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;

@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {spellArea,spellCells,spellHit,parseTableCommand,parseCombatOp} from "../../protocol/src/index.ts";
+import {spellArea,spellCells,spellHit,upcastDice,parseTableCommand,parseCombatOp} from "../../protocol/src/index.ts";
 import {makeGrid} from "../../world/src/terrain.ts";
 import {reachedCells} from "../../world/src/maps/lighting.ts";
 
@@ -57,4 +57,12 @@ test("the blast command is parsed strictly",()=>{
   assert.equal(parseCombatOp({...blast,dice:"999d6"}),undefined);
   assert.equal(parseCombatOp({...blast,targets:[{id:"a",outcome:"roll"},{id:"a",outcome:"fail"}]}),undefined);
   assert.equal(parseCombatOp({...blast,targets:[]}),undefined);
+});
+
+test("a higher slot adds the dice the text promises",()=>{
+  assert.equal(upcastDice("8d6","The damage increases by 1d6 for each spell slot level above 3.",3,5),"10d6");
+  assert.equal(upcastDice("2d8+3","O dano aumenta em 1d8 por nível de espaço acima do 1º.",1,3),"4d8+3");
+  assert.equal(upcastDice("3d8","The damage increases by 1d8 for every two slot levels above 2.",2,5),"4d8");
+  assert.equal(upcastDice("8d6","One additional bolt for each spell slot level above 6.",6,8),"8d6");
+  assert.equal(upcastDice("8d6","The damage increases by 1d10 for each slot level above 3.",3,5),"8d6");
 });

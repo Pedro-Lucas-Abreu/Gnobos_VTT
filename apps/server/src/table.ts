@@ -77,13 +77,14 @@ export class TableRoom extends Room {
       get: id => this.store ? this.store.getAudio(id) : this.sounds.get(id),
       remove: id => this.store ? this.store.removeAudio(id) : void this.sounds.delete(id),
     },
-    pay: (sessionId, name, level) => {
+    spell: name => {
+      const key = normalizeSearch(name);
+      return [...this.custom.view().spells as readonly Spell[], ...this.spellbook].find(s => [s.name, ...s.aliases].some(n => normalizeSearch(n) === key));
+    },
+    pay: (sessionId, spell, slot) => {
       const seat = this.seats.get(sessionId);
       if (!seat) return { spent: "" };
-      // The level and casting time come from the server's own books, not from whoever is casting.
-      const key = normalizeSearch(name);
-      const known = [...this.custom.view().spells as readonly Spell[], ...this.spellbook].find(s => [s.name, ...s.aliases].some(n => normalizeSearch(n) === key));
-      const paid = this.combat.pay({ id: seat.memberId, gm: false, paused: this.state.paused }, { name, level: known?.level ?? level, castingTime: known?.castingTime ?? "1 ação" });
+      const paid = this.combat.pay({ id: seat.memberId, gm: false, paused: this.state.paused }, spell, slot);
       if ("spent" in paid) this.look();
       return paid;
     },
