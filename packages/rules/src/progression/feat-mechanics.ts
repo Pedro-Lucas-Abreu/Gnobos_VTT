@@ -1,6 +1,6 @@
 /** The licensed talent catalogue and its implemented rules are separate. A description is not an effect. */
 import { ABILITY_IDS, type AbilityId, type DamageKind, type Sheet } from "../../../protocol/src/index.ts";
-import { SPELLS } from "./catalog.ts";
+import { SPELLS, type SpellRef } from "./catalog.ts";
 
 type Status = "automatic" | "partial" | "manual";
 export type FeatAutomation = Readonly<{ status: Status; label: string; detail: string }>;
@@ -12,6 +12,9 @@ export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "resilient": automation("automatic","Aplica o ponto e a proficiência de resistência escolhidos; a rolagem usa o novo modificador."),
   "skill-expert": automation("automatic","A escolha de atributo, proficiência e especialização altera todas as rolagens aplicáveis."),
   "speedy": automation("partial","A ficha e o combate recalculam o deslocamento. Terreno difícil durante Disparada e ataques de oportunidade são conferidos pela mesa."),
+  "hb-f-war-caster": automation("partial","Aplica o ponto escolhido em atributo mental (até 20). Vantagem em testes de resistência de concentração validados pelo servidor; componentes somáticos e magia em ataque de oportunidade dependem da mesa. Registros manuais antigos exigem conferência."),
+  "hb-f-fey-touched": automation("partial","Aplica o ponto escolhido (até 20) e registra as duas magias sempre preparadas, com um uso gratuito independente por magia por descanso longo. Efeitos narrativos são conferidos pela mesa; registros manuais antigos não recebem magias retroativas."),
+  "hb-f-shadow-touched": automation("partial","Aplica o ponto escolhido (até 20) e registra as duas magias sempre preparadas, com um uso gratuito independente por magia por descanso longo. Efeitos narrativos são conferidos pela mesa; registros manuais antigos não recebem magias retroativas."),
   "boon-of-skill": automation("automatic","Aplica o atributo e as proficiências de perícias, preservando especializações existentes."),
   "alert": automation("partial", "A proficiência entra na iniciativa; a troca de posição com um aliado fica a critério da mesa."),
   "magic-initiate": automation("partial", "Escolhas de lista, atributo e magias ficam na ficha. A troca ao subir de nível e o uso gratuito por descanso longo são controlados para origens registradas; fichas antigas precisam de conferência. Efeitos narrativos das magias são manuais."),
@@ -27,7 +30,7 @@ export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "boon-of-dimensional-travel": automation("partial", "Aplica +1 ao atributo (até 30). Escolha de teleportar e destino ficam a critério da mesa."),
   "boon-of-fate": automation("partial", "Aplica +1 ao atributo (até 30). O ajuste de 2d4 e seu limite de uso são manuais."),
   "boon-of-irresistible-offense": automation("partial", "Aplica +1 ao atributo (até 30), ignora resistência a dano físico no ataque com arma e registra o atributo para o dano adicional no 20 natural. Outros tipos de ataque exigem conferência."),
-  "boon-of-spell-recall": automation("partial", "Aplica +1 ao atributo (até 30). Ao conjurar pela ficha ou no combate, rola 1d4 para tentar conservar o espaço de nível 1 a 4. Usos fora desse fluxo precisam de conferência."),
+  "boon-of-spell-recall": automation("partial", "Aplica +1 ao atributo mental escolhido (até 30). Ao conjurar pela ficha ou no combate, rola 1d4 para tentar conservar o espaço de nível 1 a 4. Usos fora desse fluxo precisam de conferência."),
   "boon-of-the-night-spirit": automation("partial", "Aplica +1 ao atributo (até 30). Invisibilidade e resistências dependem da iluminação e são manuais."),
   "boon-of-truesight": automation("partial", "Aplica +1 ao atributo (até 30). A mesa controla o benefício de visão verdadeira (18 m / 60 pés)."),
 };
@@ -76,4 +79,53 @@ export function magicInitiateGrants(sheet: Sheet): readonly MagicInitiateGrant[]
     }
   }
   return found;
+}
+
+
+/** These feats previously existed as manual metadata with exactly these IDs.
+ * Never infer past choices or reapply a historical ability increase. */
+export const WAR_CASTER_FEAT = "hb-f-war-caster";
+export const FEY_TOUCHED_FEAT = "hb-f-fey-touched";
+export const SHADOW_TOUCHED_FEAT = "hb-f-shadow-touched";
+export const MENTAL_ABILITIES = ["int","wis","cha"] as const;
+type MentalAbility = (typeof MENTAL_ABILITIES)[number];
+export const TOUCHED_RULES = {
+  [FEY_TOUCHED_FEAT]:{fixed:"misty-step",schools:["divination","enchantment"],label:"Tocado pelas Fadas"},
+  [SHADOW_TOUCHED_FEAT]:{fixed:"invisibility",schools:["illusion","necromancy"],label:"Tocado pelas Sombras"},
+} as const;
+export type TouchedFeatId = keyof typeof TOUCHED_RULES;
+export const isTouchedFeat = (id:string):id is TouchedFeatId => Object.hasOwn(TOUCHED_RULES,id);
+export const touchedSpellEligible = (id:TouchedFeatId, spell:SpellRef) => spell.level===1 && (TOUCHED_RULES[id].schools as readonly string[]).includes(spell.school);
+export const reviewedFeatAbilityRecord = (id:string, ability:MentalAbility) => `reviewed:${id}:ability:${ability}`;
+export const touchedFeatSpellRecord = (id:TouchedFeatId, spellId:string) => `reviewed:${id}:spell:${spellId}`;
+
+/** Requires the actual acquisition record; a legacy manual feat by name/ID alone
+ * does not prove a choice or an automatically applied benefit. */
+export function reviewedFeatAbility(sheet:Sheet,id:string):MentalAbility|undefined {
+  if(!sheet.hero?.lists.feats?.includes(id))return;
+  const marked=(sheet.hero.lists.options??[]).filter(o=>o.startsWith(`reviewed:${id}:ability:`));
+  if(marked.length!==1)return;
+  return MENTAL_ABILITIES.find(a=>marked[0]===reviewedFeatAbilityRecord(id,a));
+}
+export const hasWarCaster = (sheet:Sheet):boolean => !!reviewedFeatAbility(sheet,WAR_CASTER_FEAT);
+export type TouchedFeatGrant = Readonly<{featId:TouchedFeatId;sourceId:string;label:string;spellId:string;level:1|2;ability:MentalAbility;freeUseKey:string}>;
+/** A validated first-circle choice plus the fixed second-circle spell. Their free uses are separate. */
+export function touchedFeatGrants(sheet:Sheet):readonly TouchedFeatGrant[] {
+  const options=sheet.hero?.lists.options??[], found:TouchedFeatGrant[]=[];
+  for(const featId of [FEY_TOUCHED_FEAT,SHADOW_TOUCHED_FEAT] as const){
+    const ability=reviewedFeatAbility(sheet,featId);
+    if(!ability)continue;
+    const prefix=`reviewed:${featId}:spell:`, marked=options.filter(o=>o.startsWith(prefix));
+    if(marked.length!==1)continue;
+    const chosen=SPELLS.get(marked[0]!.slice(prefix.length)), rule=TOUCHED_RULES[featId], fixed=SPELLS.get(rule.fixed);
+    if(!chosen||!touchedSpellEligible(featId,chosen)||fixed?.level!==2)continue;
+    for(const [spellId,level] of [[rule.fixed,2],[chosen.id,1]] as const)found.push({
+      featId,sourceId:`feat:${featId}`,label:rule.label,spellId,level,ability,freeUseKey:`${featId}:${spellId}`,
+    });
+  }
+  return found;
+}
+export function reviewedFeatNeedsVerification(sheet:Sheet,id:string):boolean {
+  if(!sheet.hero?.lists.feats?.includes(id))return false;
+  return id===WAR_CASTER_FEAT?!hasWarCaster(sheet):isTouchedFeat(id)&&touchedFeatGrants(sheet).filter(g=>g.featId===id).length!==2;
 }

@@ -5,7 +5,7 @@ import { FEATS } from "./features-pt.ts";
 import { TOOL_NAMES } from "./gear-pt.ts";
 import { spellOption } from "./spells.ts";
 import { castingProgressionForClass, listOf } from "./derive.ts";
-import { BOON_ABILITY_PREFIX, featAutomation } from "./feat-mechanics.ts";
+import { BOON_ABILITY_PREFIX, MENTAL_ABILITIES, TOUCHED_RULES, WAR_CASTER_FEAT, featAutomation, isTouchedFeat, reviewedFeatAbilityRecord, touchedFeatGrants, touchedFeatSpellRecord, touchedSpellEligible } from "./feat-mechanics.ts";
 export { featAutomation } from "./feat-mechanics.ts";
 import { isManualFeat, manualFeatText, supplementalFeatName, type ManualFeat } from "./supplemental.ts";
 
@@ -38,6 +38,7 @@ export function featOption(run: Run, feat: FeatRef | ManualFeat): Option {
     : level < feat.level ? `Exige nível ${feat.level}`
     : feat.feature === "Fighting Style" && !hasFeature(run, "fighting-style") ? "Exige o traço Estilo de Luta"
     : feat.feature === "Spellcasting" && !hasFeature(run, "spellcasting") ? "Exige o traço Conjuração"
+    : feat.feature === "Spellcasting or Pact Magic" && !hasFeature(run,"spellcasting") && !hasFeature(run,"pact-magic") ? "Exige Conjuração ou Magia de Pacto"
     : requirement?.abilities && !requirement.abilities.some(a => abilities[a] >= requirement.score!) ? requirement.message!
     : feat.id === "magic-initiate" && LISTS.every(([id]) => run.has("options", `magic-initiate:${id}`)) ? "Você já escolheu as três listas" : "";
   const auto = featAutomation(feat.id);
@@ -84,8 +85,24 @@ export function takeFeat(run: Run, id: string, prefix: string, only?: string) {
     run.train(run.ask({id:`${prefix}-skill`,title:"Especialista: proficiência",max:1,options:run.skillOptions()}),1);
     run.train(run.ask({id:`${prefix}-expertise`,title:"Especialista: especialização",max:1,options:run.expertiseOptions()}),2);
   }
+  if(id===WAR_CASTER_FEAT||isTouchedFeat(id)){
+    const [picked]=run.ask({id:`${prefix}-abilities`,title:`${name}: atributos`,hint:"Escolha Inteligência, Sabedoria ou Carisma (+1 até 20).",max:1,
+      options:MENTAL_ABILITIES.map(a=>({id:a,name:ABILITY_NAMES[a],summary:run.sheet.abilities[a]>=20?`Hoje ${run.sheet.abilities[a]} · sem aumento acima do limite`:`Hoje ${run.sheet.abilities[a]} · +1`}))});
+    const ability=MENTAL_ABILITIES.find(a=>a===picked);
+    if(!ability)return;
+    run.raise(ability,1,20);run.add("options",[reviewedFeatAbilityRecord(id,ability)]);
+    if(isTouchedFeat(id)){
+      const rule=TOUCHED_RULES[id];
+      const [chosen]=run.ask({id:`${prefix}-spell`,title:`${name}: magia de nível 1`,hint:`Sempre preparada. ${rule.fixed==="misty-step"?"Passo Nebuloso":"Invisibilidade"} também é concedida automaticamente; cada magia tem uso gratuito independente por descanso longo.`,max:1,
+        options:[...SPELLS.values()].filter(spell=>touchedSpellEligible(id,spell)).map(spell=>spellOption(run,spell,1,new Set()))});
+      if(!chosen)return;
+      run.add("options",[touchedFeatSpellRecord(id,chosen)]);
+      run.add("extraSpells",[rule.fixed,chosen].filter(spell=>!run.has("extraSpells",spell)));
+    }
+    return;
+  }
   if (feat.type === "epic-boon") {
-    const [ability] = raise(ABILITY_IDS, 30, 1);
+    const [ability] = raise(id==="boon-of-spell-recall"?MENTAL_ABILITIES:ABILITY_IDS, 30, 1);
     if (id === "boon-of-irresistible-offense" && ability) run.add("options", [BOON_ABILITY_PREFIX + ability]);
   }
   if(id==="boon-of-skill"){
@@ -113,7 +130,7 @@ export function takeFeat(run: Run, id: string, prefix: string, only?: string) {
     const cantrips = run.ask({ id: `${prefix}-cantrips-${list}`, title: `${name}: truques`, max: 2, options: from(0) });
     const spells = run.ask({ id: `${prefix}-spell-${list}`, title: `${name}: magia de nível 1`, hint: "Sempre preparada, e grátis uma vez por descanso longo.", max: 1, options: from(1) });
     const legacy = [...cantrips.filter(s => run.has("extraCantrips", s)), ...spells.filter(s => run.has("extraSpells", s))]
-      .filter(s => !listOf(run.sheet, "options").some(o => (o.startsWith("magic-initiate-cantrip:") || o.startsWith("magic-initiate-spell:") || o.startsWith("lore-discovery:") || o.startsWith("legacy-extra:")) && o.endsWith(`:${s}`)));
+      .filter(s => !touchedFeatGrants(run.sheet).some(g=>g.spellId===s) && !listOf(run.sheet, "options").some(o => (o.startsWith("magic-initiate-cantrip:") || o.startsWith("magic-initiate-spell:") || o.startsWith("lore-discovery:") || o.startsWith("legacy-extra:")) && o.endsWith(`:${s}`)));
     run.add("options", legacy.map(s => `legacy-extra:${s}`));
     run.add("extraCantrips", cantrips.filter(s => !run.has("extraCantrips", s)));
     run.add("extraSpells", spells.filter(s => !run.has("extraSpells", s)));
@@ -145,7 +162,7 @@ export function magicInitiateSwap(run: Run) {
   const listName = old.level ? "extraSpells" : "extraCantrips";
   const previous = listOf(run.sheet, listName);
   // Keep an old spell when another feat list or class feature also grants it.
-  const keep = records.some(record => record !== out && record.endsWith(`:${id}`))
+  const keep = touchedFeatGrants(run.sheet).some(g=>g.spellId===id) || records.some(record => record !== out && record.endsWith(`:${id}`))
     || listOf(run.sheet, "options").some(record => record === `lore-discovery:${id}` || record === `legacy-extra:${id}`);
   run.set(listName, [...new Set([...previous.filter(s => keep || s !== id), next])]);
   run.set("options", listOf(run.sheet, "options").map(record => record === out ? prefix + next : record));

@@ -1,15 +1,14 @@
 import { type ClassId } from "../../../protocol/src/index.ts";
 import { CATALOG, SPELLS, spellNamePt, type SpellRef } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
-import { alwaysPrepared, alwaysPreparedForClass, castingProgressionForClass, classSlotsOf, listOf, slotsOf, topSlot, type ClassCastingProgression } from "./derive.ts";
+import { alwaysPreparedForClass, castingProgressionForClass, classSlotsOf, listOf, slotsOf, topSlot, type ClassCastingProgression } from "./derive.ts";
 import { SCHOOL_NAMES } from "./gear-pt.ts";
 
-const KNOWN = ["cantrips", "spells", "extraCantrips", "extraSpells", "arcanum"] as const;
 const scopeKnown = ["cantrips", "spells", "arcanum"] as const;
-const classAlways = (run: Run) => Object.keys(run.classLevels).length > 1 && run.sheet.classId
-  ? alwaysPreparedForClass(run.sheet, run.sheet.classId) : alwaysPrepared(run.sheet);
+// A spell independently granted by a feat or species does not erase a class source.
+const classAlways = (run: Run) => run.sheet.classId?alwaysPreparedForClass(run.sheet,run.sheet.classId):[];
 export const knownSpells = (run: Run): Set<string> =>
-  new Set([...(Object.keys(run.classLevels).length > 1 ? scopeKnown : KNOWN).flatMap(list => listOf(run.sheet, list)), ...classAlways(run)]);
+  new Set([...scopeKnown.flatMap(list => listOf(run.sheet, list)), ...classAlways(run)]);
 
 export function spellOption(run: Run, spell: SpellRef, top = 9, known = knownSpells(run)): Option {
   const locked = known.has(spell.id) ? "Você já tem esta magia" : spell.level > top ? `Exige espaço de nível ${spell.level}` : "";

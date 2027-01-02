@@ -66,3 +66,29 @@ test("lineage charges use proficiency, mastery is unlimited and signature rechar
   assert.equal(combat.useFreeSpell("p","signature:fireball","fireball"),false);
   combat.apply(gm,{op:"short-rest"});assert.equal(combat.useFreeSpell("p","signature:fireball","fireball"),true);
 });
+
+test("reviewed touched feats keep four independent free casts, without spending normal slots",()=>{
+  const caster:Sheet={...emptySheet(),classId:"wizard",level:8,hero:{...NO_HERO,lists:{
+    feats:["hb-f-fey-touched","hb-f-shadow-touched"],
+    options:["reviewed:hb-f-fey-touched:ability:int","reviewed:hb-f-fey-touched:spell:detect-magic",
+      "reviewed:hb-f-shadow-touched:ability:wis","reviewed:hb-f-shadow-touched:spell:false-life"],
+    spells:["misty-step","detect-magic","invisibility","false-life"],
+  }}};
+  const combat=new Combat({...host,sheetOf:()=>caster});
+  const view=()=>combat.viewFor("p",false).fighters.find(f=>f.id==="p")!;
+  const slots=view().slots;
+  assert.equal(view().freeSpells!.length,4);
+  const grants=view().freeSpells!.map(g=>({key:g.key,spellId:g.spellId}));
+  for(const {key,spellId} of grants){
+    assert.equal(combat.useFreeSpell("p",key,"shield"),false);
+    assert.equal(combat.useFreeSpell("p",key,spellId),true);
+    assert.equal(combat.useFreeSpell("p",key,spellId),false);
+  }
+  assert.deepEqual(view().slots,slots);
+  assert.ok(view().freeSpells!.every(g=>!g.available));
+  const restored=new Combat({...host,sheetOf:()=>caster},JSON.parse(JSON.stringify(combat.snapshot())));
+  restored.apply(gm,{op:"short-rest"});
+  for(const {key,spellId} of grants)assert.equal(restored.useFreeSpell("p",key,spellId),false);
+  restored.apply(gm,{op:"rest"});
+  for(const {key,spellId} of grants)assert.equal(restored.useFreeSpell("p",key,spellId),true);
+});

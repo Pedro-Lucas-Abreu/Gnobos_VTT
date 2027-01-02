@@ -123,3 +123,16 @@ test("casting source, feat prerequisite, and arcane focus depend on reviewed sub
   assert.ok(inventoryComponentPlan(spell,fighter,bag,[],"class:fighter").satisfied.some(s=>s.via==="focus"));
   assert.ok(inventoryComponentPlan(spell,normal,bag,[],"class:fighter").warnings.length);
 });
+
+test("third-caster advancement ignores higher multiclass slots and shares the Spellcasting prerequisite across classes",()=>{
+  const high:Sheet={...start("wizard",13),hero:{...NO_HERO,classHistory:[...Array<ClassId>(10).fill("wizard"),...Array<ClassId>(3).fill("fighter")],classProgress:{
+    wizard:{subclass:"evoker",lists:{spells:["fireball"],book:["fireball"]}},fighter:{subclass:EK,lists:{spells:["shield","mage-armor","magic-missile"],cantrips:["light","fire-bolt"]}},
+  }}};
+  assert.ok(slotsOf(high)[5]);
+  const next=planLevelUp(high,{"spell-fighter-out":["shield"]},"fighter");
+  assert.ok(next.choices.find(c=>c.id==="spell-fighter-in")?.options.every(o=>SPELLS.get(o.id)!.level===1));
+  assert.ok(next.choices.find(c=>c.id==="spells-fighter")?.options.every(o=>SPELLS.get(o.id)!.level===1));
+  const multiclass:Sheet={...start("fighter",18,EK),hero:{...NO_HERO,subclass:EK,classHistory:[...Array<ClassId>(15).fill("fighter"),...Array<ClassId>(3).fill("barbarian")],classProgress:{fighter:{subclass:EK,lists:{}},barbarian:{subclass:"berserker",lists:{}}}}};
+  const feat=planLevelUp(multiclass,{},"barbarian").choices.find(c=>c.id==="feat")?.options.find(o=>o.id==="boon-of-spell-recall");
+  assert.ok(feat);assert.equal(feat.locked,undefined);
+});

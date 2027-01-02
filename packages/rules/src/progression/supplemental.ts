@@ -79,7 +79,7 @@ function hashId(s: string): string {
 const compact = (prefix: string, longPrefix: string, lineage: string, limit = 60) => prefix.length + lineage.length <= limit ? prefix + lineage : longPrefix + hashId(lineage);
 export const manualFeatId = (record: TableFeat) => compact("hb-f-", "hb-fx-", lineageOf(record));
 export const manualSubclassId = (record: TableSubclass) => compact(`hb-s-${record.classId}-`, `hb-sx-${record.classId}-`, lineageOf(record));
-export const isManualFeat = (id: string) => /^hb-fx?-/.test(id);
+export const isManualFeat = (id: string) => /^hb-fx?-/.test(id) && !FEAT_REFS.has(id);
 export const isManualSubclass = (id: string) => /^hb-sx?-/.test(id);
 
 type ManualSource = Readonly<{ manual: true; recordId: string; edition: number; source: string; sourceUrl?: string; requires: string }>;
@@ -106,7 +106,7 @@ export function supplementalFeatName(id: string, supplemental: SupplementalCatal
  * lineage and exact known English/PT titles are useful here (e.g. metadata aliases). */
 export function builtinFeat(record: TableFeat): boolean {
   const lineage = normal(lineageOf(record)), name = normal(record.name);
-  return [...FEAT_REFS.values()].some(f => f.id === lineage || normal(f.name) === name || normal(FEATS[f.id]?.[0] ?? "") === name);
+  return [...FEAT_REFS.values()].some(f => f.id === lineage || f.id===manualFeatId(record) || normal(f.name) === name || normal(FEATS[f.id]?.[0] ?? "") === name);
 }
 export function builtinSubclass(record: TableSubclass): boolean {
   const lineage = normal(lineageOf(record)), name = normal(record.name);

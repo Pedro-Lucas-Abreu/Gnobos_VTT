@@ -73,7 +73,7 @@ export type Sheet = Readonly<{
   hero?: Hero;
 }>;
 
-export const CHECK_KINDS = ["ability", "save", "skill", "initiative", "attack", "damage", "critical"] as const;
+export const CHECK_KINDS = ["ability", "save", "skill", "initiative", "concentration", "attack", "damage", "critical"] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 /** key is an ability, a skill or an attack index, according to kind. */
 export type Check = Readonly<{ kind: CheckKind; key: string }>;
@@ -105,6 +105,7 @@ export function resolveCheck(sheet: Sheet, check: Check, penalty = 0):
   const ability = ABILITY_IDS.find(a => a === check.key);
   if (check.kind === "ability") return ability && { expression: d20(abilityMod(sheet.abilities[ability])), label: `Teste de ${ABILITY_NAMES[ability]}`, purpose: "skill" };
   if (check.kind === "save") return ability && { expression: d20(saveMod(sheet, ability)), label: `Resistência de ${ABILITY_NAMES[ability]}`, purpose: "save" };
+  if (check.kind === "concentration") return check.key === "con" ? { expression: d20(saveMod(sheet, "con")), label: "Concentração", purpose: "save" } : undefined;
   if (check.kind === "skill") {
     const skill = SKILL_IDS.find(s => s === check.key);
     return skill && { expression: d20(skillMod(sheet, skill)), label: SKILLS[skill][0], purpose: "skill" };

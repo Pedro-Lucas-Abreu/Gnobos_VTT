@@ -1,7 +1,7 @@
 import { ABILITY_NAMES, CLASS_NAMES, abilityMod, proficiencyBonus, type AbilityId, type ClassId, type Sheet } from "../../../protocol/src/index.ts";
 import { castingAbilityForClass, spellCastingClasses, spellcastingAbilityFor, traitSpells } from "./derive.ts";
 import { classLevelOf, classListOf } from "./class-levels.ts";
-import { magicInitiateGrants } from "./feat-mechanics.ts";
+import { magicInitiateGrants, touchedFeatGrants } from "./feat-mechanics.ts";
 import { SPELLS } from "./catalog.ts";
 
 /** A known spell may come independently from different classes, species or feats. */
@@ -29,6 +29,8 @@ export function castingSourcesFor(sheet: Sheet, spellId: string): readonly Casti
   for(const grant of magicInitiateGrants(sheet).filter(g=>g.spellId===spellId))
     found.push(source(`feat:magic-initiate:${grant.list}`,`Iniciado em Magia (${CLASS_NAMES[grant.list]})`,grant.ability,
       grantFields(grant.freeUseKey?free(spellId,grant.freeUseKey,1,"long","Iniciado em Magia"):undefined)));
+  for(const grant of touchedFeatGrants(sheet).filter(g=>g.spellId===spellId))
+    found.push(source(grant.sourceId,grant.label,grant.ability,grantFields(free(spellId,grant.freeUseKey,1,"long",grant.label))));
   if(traitSpells(sheet).includes(spellId)){
     const picked=opts.find(o=>o.startsWith("species-casting:"))?.split(":")[1] as AbilityId|undefined;
     const ability=picked&&Object.hasOwn(ABILITY_NAMES,picked)?picked:(!found.length?spellcastingAbilityFor(sheet,spellId):undefined);
@@ -50,7 +52,7 @@ export function resolveCastingSource(sheet: Sheet, spellId:string, sourceId?:str
 export function freeSpellGrants(sheet:Sheet):readonly FreeGrant[]{
   if(!sheet.hero)return [];
   const candidates=new Set([
-    ...traitSpells(sheet),...magicInitiateGrants(sheet).map(g=>g.spellId),
+    ...traitSpells(sheet),...magicInitiateGrants(sheet).map(g=>g.spellId),...touchedFeatGrants(sheet).map(g=>g.spellId),
     ...classListOf(sheet,"warlock","arcanum"),
     ...(sheet.hero.lists.options??[]).flatMap(o=>/^(mastered|signature):/.test(o)?[o.slice(o.indexOf(":")+1)]:[]),
   ]);

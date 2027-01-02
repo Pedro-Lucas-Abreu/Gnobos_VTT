@@ -220,6 +220,9 @@ export const FEATS: Readonly<Record<string, Text>> = {
   "resilient": ["Resiliente", "Um atributo escolhido recebe +1 e proficiência em seu teste de resistência."],
   "skill-expert": ["Especialista em Perícias", "Escolha um atributo (+1), uma nova proficiência e uma especialização."],
   "speedy": ["Veloz", "Fornece +10 pés (3 m) de deslocamento e +1 em Destreza ou Constituição; benefícios de fuga situacionais."],
+  "hb-f-war-caster": ["Conjurador de Guerra", "+1 em Inteligência, Sabedoria ou Carisma (limite 20); vantagem para manter concentração. Gestos com as mãos ocupadas e reação em ataque de oportunidade dependem da mesa."],
+  "hb-f-fey-touched": ["Tocado pelas Fadas", "+1 em atributo mental; Passo Nebuloso e uma magia de adivinhação ou encantamento de nível 1."],
+  "hb-f-shadow-touched": ["Tocado pelas Sombras", "+1 em atributo mental; Invisibilidade e uma magia de ilusão ou necromancia de nível 1."],
   "boon-of-skill": ["Dádiva da Perícia", "Um atributo recebe +1 (limite 30), todas as perícias recebem proficiência e uma pode receber especialização."],
   "alert": ["Alerta", "Some a proficiência na iniciativa e troque de lugar na ordem com um aliado."],
   "magic-initiate": ["Iniciado em Magia", "Dois truques e uma magia de nível 1 de clérigo, druida ou mago."],
@@ -235,7 +238,7 @@ export const FEATS: Readonly<Record<string, Text>> = {
   "boon-of-dimensional-travel": ["Dádiva da Viagem Dimensional", "+1 em um atributo; teleporte-se 9 m depois de Atacar ou usar Magia."],
   "boon-of-fate": ["Dádiva do Destino", "+1 em um atributo; mude um teste próximo em 2d4, para mais ou para menos."],
   "boon-of-irresistible-offense": ["Dádiva da Ofensiva Irresistível", "+1 em um atributo; dano físico ignora resistência e o 20 no d20 machuca mais."],
-  "boon-of-spell-recall": ["Dádiva da Recordação de Magia", "+1 em um atributo; chance de não gastar espaços de nível 1 a 4."],
+  "boon-of-spell-recall": ["Dádiva da Recordação de Magia", "+1 em Inteligência, Sabedoria ou Carisma; chance de não gastar espaços de nível 1 a 4."],
   "boon-of-the-night-spirit": ["Dádiva do Espírito da Noite", "+1 em um atributo; nas sombras, fique invisível e resista a quase todo dano."],
   "boon-of-truesight": ["Dádiva da Visão Verdadeira", "+1 em um atributo; visão verdadeira de 18 m."],
 };

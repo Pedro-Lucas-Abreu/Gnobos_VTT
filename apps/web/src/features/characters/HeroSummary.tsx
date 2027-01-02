@@ -5,7 +5,7 @@ import {classLevelsOf,subclassOf} from "../../../../../packages/rules/src/progre
 import {entryName,heroLines,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
 import {buildSupplementalCatalog,manualFeatText,supplementalSubclassName} from "../../../../../packages/rules/src/progression/supplemental.ts";
 import {FEATS,SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
-import {featAutomation} from "../../../../../packages/rules/src/progression/feat-mechanics.ts";
+import {featAutomation,reviewedFeatNeedsVerification} from "../../../../../packages/rules/src/progression/feat-mechanics.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
 import "./guided.css";
 
@@ -31,7 +31,7 @@ export default function HeroSummary({sheet,custom}:{sheet:Sheet;custom?:CustomVi
     {talents.length>0&&<details className="feat-reminders"><summary>Lembrete de talentos e estilos</summary>{talents.map(id=>{
       const manual=supplemental.feats.find(f=>f.id===id),auto=featAutomation(id),summary=FEATS[id]?.[1];
       return <article key={id}><h4>{entryName("feats",id,supplemental)}</h4>{manual?<p>{manualFeatText(manual)}</p>:<>
-        {summary&&<p>{summary}</p>}<p><strong>{auto.label}:</strong> {auto.detail}</p></>}</article>;
+        {summary&&<p>{summary}</p>}{reviewedFeatNeedsVerification(sheet,id)?<p role="status"><strong>Registro anterior:</strong> este talento ainda não tem suas escolhas de automação registradas. Confira os benefícios com o mestre; nenhum ponto ou uso é concedido retroativamente.</p>:<p><strong>{auto.label}:</strong> {auto.detail}</p>}</>}</article>;
     })}</details>}
     <h3>Traços</h3>{speciesTraits(sheet).map(([id,name,summary])=><p key={id}><strong>{name}</strong> <small>espécie</small><br/>{summary}</p>)}{features.map(f=><p key={`${f.classId}-${f.id}-${f.level}`}><strong>{f.name}</strong> <small>{CLASS_NAMES[f.classId]} · nível {f.level}</small><br/>{f.summary}</p>)}
   </details>;

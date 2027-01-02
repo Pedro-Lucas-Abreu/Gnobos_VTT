@@ -4,6 +4,7 @@ import { BEASTS, CATALOG, SPELLS, spellNamePt } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
 import { listOf, topSlot } from "./derive.ts";
 import { existingFeatOption, featOptions } from "./feats.ts";
+import { touchedFeatGrants } from "./feat-mechanics.ts";
 import { OPTIONS } from "./features-pt.ts";
 import { LANGUAGE_NAMES } from "./gear-pt.ts";
 import { METAMAGIC } from "./options-pt.ts";
@@ -55,7 +56,7 @@ export function classChoices(run: Run, before: number) {
         const [out] = run.ask({ id: "discovery-out", title: "Descobertas Mágicas: trocar uma", hint: "Opcional, a cada nível.", min: 0, max: 1, options: extra.map(id => ({ id, name: spellNamePt(id), summary: "" })) });
         const [next] = out ? run.ask({ id: "discovery-in", title: "Descobertas Mágicas: a nova", max: 1, options: discoveries() }) : [];
         if (out && next) {
-          const retained = listOf(run.sheet, "options").some(o => (/^(magic-initiate-spell|magic-initiate-cantrip):/.test(o) && o.endsWith(`:${out}`)) || o === `legacy-extra:${out}`);
+          const retained = touchedFeatGrants(run.sheet).some(g=>g.spellId===out)||listOf(run.sheet, "options").some(o => (/^(magic-initiate-spell|magic-initiate-cantrip):/.test(o) && o.endsWith(`:${out}`)) || o === `legacy-extra:${out}`);
           for (const list of ["extraCantrips", "extraSpells"] as const) {
             const previous = listOf(run.sheet, list).filter(id => retained || id !== out);
             run.set(list, [...new Set([...previous, ...(!!SPELLS.get(next)!.level === (list === "extraSpells") ? [next] : [])])]);

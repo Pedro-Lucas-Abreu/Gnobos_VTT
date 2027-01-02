@@ -20,6 +20,11 @@ function optionName(id: string): string {
   const found = OPTIONS[id];
   if (found) return found[0];
   const [kind, value] = id.split(":") as [string, string];
+  if(kind==="reviewed"){
+    const [,featId,key,choice]=id.split(":"), name=FEATS[featId!]?.[0]??featId;
+    if(key==="ability")return `${name}: ${ABILITY_NAMES[choice as AbilityId]??choice}`;
+    if(key==="spell")return `${name}: ${spellNamePt(choice!)}`;
+  }
   if (kind === "magic-initiate") return `Iniciado em Magia: lista de ${CASTERS[value]}`;
   if (kind === "magic-initiate-spell" || kind === "magic-initiate-cantrip") return `Iniciado em Magia: ${spellNamePt(id.split(":")[2]!)}`;
   if (kind.startsWith("magic-initiate-")) return `Magias de ${CASTERS[kind.slice(15)]} usam ${ABILITY_NAMES[value as AbilityId]}`;

@@ -42,6 +42,10 @@ export const REVIEWED_FEATS: readonly FeatRef[] = [
   {id:"skill-expert",name:"Skill Expert",type:"general",level:4,feature:"",repeatable:false},
   {id:"speedy",name:"Speedy",type:"general",level:4,feature:"",repeatable:false},
   {id:"boon-of-skill",name:"Boon of Skill",type:"epic-boon",level:19,feature:"",repeatable:false},
+  // These reviewed records keep their existing table-reference lineage IDs.
+  {id:"hb-f-war-caster",name:"War Caster",type:"general",level:4,feature:"Spellcasting or Pact Magic",repeatable:false},
+  {id:"hb-f-fey-touched",name:"Fey-Touched",type:"general",level:4,feature:"",repeatable:false},
+  {id:"hb-f-shadow-touched",name:"Shadow-Touched",type:"general",level:4,feature:"",repeatable:false},
 ];
 const SRD_CATALOG = data as Readonly<{
   classes: Readonly<Record<ClassId, ClassTable>>;

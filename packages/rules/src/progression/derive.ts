@@ -5,7 +5,7 @@ import {
 } from "../../../protocol/src/index.ts";
 import { ARMOR, CATALOG, SPECIES, reviewedCastingSubclass, subclassFor, type ClassTable, type TraitRef, type WeaponRef } from "./catalog.ts";
 
-import { magicInitiateGrants } from "./feat-mechanics.ts";
+import { magicInitiateGrants, touchedFeatGrants } from "./feat-mechanics.ts";
 import { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
 export { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
 
@@ -109,7 +109,7 @@ export function alwaysPreparedForClass(sheet: Sheet, classId: ClassId): string[]
   return [...new Set(found)];
 }
 export function alwaysPrepared(sheet: Sheet): string[] {
-  return [...new Set([...Object.keys(classLevelsOf(sheet)).flatMap(id => alwaysPreparedForClass(sheet, id as ClassId)), ...traitSpells(sheet)])];
+  return [...new Set([...Object.keys(classLevelsOf(sheet)).flatMap(id => alwaysPreparedForClass(sheet, id as ClassId)), ...traitSpells(sheet), ...touchedFeatGrants(sheet).map(g=>g.spellId)])];
 }
 /** Classes that grant the ability to cast this spell; a spell can legitimately have more than one source. */
 export function spellCastingClasses(sheet: Sheet, spellId: string): ClassId[] {
@@ -121,7 +121,7 @@ export function spellcastingAbilityFor(sheet: Sheet, spellId: string, id?: Class
   if (id) return classes.includes(id) ? castingAbilityForClass(sheet,id) : undefined;
   if (classes.length) return castingAbilityForClass(sheet,classes[0]!);
   const options = listOf(sheet, "options");
-  const featGrant = magicInitiateGrants(sheet).find(g => g.spellId === spellId);
+  const featGrant = [...magicInitiateGrants(sheet),...touchedFeatGrants(sheet)].find(g => g.spellId === spellId);
   if (featGrant) return featGrant.ability;
   const ability = options.find(o => traitSpells(sheet).includes(spellId) && o.startsWith("species-casting:"))?.split(":")[1];
   return ABILITY_IDS.find(a => a === ability);

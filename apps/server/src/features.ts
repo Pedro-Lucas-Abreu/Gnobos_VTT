@@ -17,6 +17,7 @@ import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/
 import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
 import { buildSupplementalCatalog } from "../../../packages/rules/src/progression/supplemental.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
+import { sheetCheckAdvantage } from "../../../packages/rules/src/progression/checks.ts";
 import { applyRestPreparation, planRestPreparation } from "../../../packages/rules/src/progression/rest-preparation.ts";
 import { resolveCastingSource, ritualCastingSources } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { inventoryComponentPlan, consumeSpellMaterials } from "../../../packages/rules/src/cast-inventory.ts";
@@ -281,10 +282,11 @@ export class TableFeatures {
         const check = kind && resolveCheck(sheet, { kind: kind as CheckKind, key: command.key }, exhaustionPenalty(tired));
         if (!check) throw new Error("Teste desconhecido.");
         const damage = check.purpose === "damage";
+        const mode=sheetCheckAdvantage(sheet,kind as CheckKind,command.advantage);
         const record = this.ledger.resolve({
           id: `${memberId}_${command.id}`, actorId: memberId, expression: check.expression,
           // Advantage only ever applies to the d20.
-          advantage: damage ? "normal" : command.advantage, purpose: check.purpose, visibility: command.visibility,
+          advantage: damage ? "normal" : mode, purpose: check.purpose, visibility: command.visibility,
         } as RollRequest);
         this.rollers.set(record.id, actor.name);
         this.labels.set(record.id, tired && !damage ? `${check.label} (exaustão −${exhaustionPenalty(tired)})` : check.label);

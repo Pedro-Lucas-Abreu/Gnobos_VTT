@@ -1,7 +1,7 @@
 import { CLASS_NAMES, type ClassId, type HeroList, type Sheet } from "../../../../../../packages/protocol/src/index.ts";
 import { classLevelsOf, classListOf } from "../../../../../../packages/rules/src/progression/class-levels.ts";
 import { alwaysPreparedForClass, traitSpells } from "../../../../../../packages/rules/src/progression/derive.ts";
-import { magicInitiateGrants } from "../../../../../../packages/rules/src/progression/feat-mechanics.ts";
+import { magicInitiateGrants, touchedFeatGrants } from "../../../../../../packages/rules/src/progression/feat-mechanics.ts";
 
 export type PersonalOrigin = Readonly<{
   classId?: ClassId;
@@ -36,7 +36,9 @@ export function personalSpells(sheet?:Sheet|null):ReadOnlyPersonal {
   for (const spellId of traitSpells(sheet)) add(spellId,{origin:"Espécie",status:"granted"});
   const grants=magicInitiateGrants(sheet);
   for(const grant of grants)add(grant.spellId,{origin:`Iniciado em Magia (${CLASS_NAMES[grant.list]})`,status:"granted"});
-  const explicit=new Set([...grants.map(g=>g.spellId),...traitSpells(sheet)]);
+  const touched=touchedFeatGrants(sheet);
+  for(const grant of touched)add(grant.spellId,{origin:grant.label,status:"always"});
+  const explicit=new Set([...grants.map(g=>g.spellId),...touched.map(g=>g.spellId),...traitSpells(sheet)]);
   const extra=(["extraCantrips","extraSpells"] as const satisfies readonly HeroList[]).flatMap(id=>sheet.hero?.lists[id]??[]);
   for(const spellId of extra)if(!explicit.has(spellId)&&!found.has(spellId))add(spellId,{origin:"Escolha adicional",status:"granted"});
   return found;

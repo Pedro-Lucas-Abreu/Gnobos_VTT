@@ -82,8 +82,21 @@ test("a wizard finds, reads and prepares spells while levelling up",async({brows
     await gift.getByRole("button",{name:/Mãos Flamejantes/}).click();await gift.getByRole("button",{name:/Despedaçar/}).click();
     // The big list is searched, and what is out of reach is folded with its reason.
     await expect(book.getByText(/Bloqueadas agora/)).toBeVisible();
-    await book.getByRole("searchbox").fill("magic missile");await book.getByRole("button",{name:/^Mísseis Mágicos/}).click();
+    await book.getByRole("searchbox").fill("magic missile");
+    const missile=book.getByRole("button",{name:/^Mísseis Mágicos/});
+    await missile.click();await expect(missile).toHaveAttribute("aria-pressed","true");
+    await missile.hover();
+    // Hovering a selected dark card must not inherit the global opaque gold button background.
+    await expect(missile).toHaveCSS("background-color","rgba(240, 180, 90, 0.09)");
     await book.getByText("Detalhes da magia").first().click();await expect(book.getByText(/projéteis de energia/).first()).toBeVisible();
+    await book.getByRole("searchbox").fill("shield");
+    await expect(missile).toHaveCount(0);
+    // Search hides the card, but its chip remains accessible and removes it from the draft.
+    const chip=book.getByRole("button",{name:"Retirar Mísseis Mágicos de Magias para o grimório"});
+    await expect(chip).toBeVisible();await chip.click();await expect(chip).toHaveCount(0);
+    await expect(ready.locator(".choice-card")).toHaveCount(2);
+    await book.getByRole("searchbox").fill("magic missile");
+    await missile.click();await expect(chip).toBeVisible();
     await book.getByRole("searchbox").fill("shield");await book.getByRole("button",{name:/^Escudo Arcano/}).click();
     // Only what is in the spellbook can be prepared, including what was just added.
     await expect(ready.locator(".choice-card")).toHaveCount(4);

@@ -3,6 +3,7 @@ import {ABILITY_IDS,ABILITY_NAMES,CLASS_IDS,CLASS_SAVES,MAX_ATTACKS,SHEET_GET,SH
   abilityMod,attackMod,emptySheet,initiativeMod,parseSheet,proficiencyBonus,resolveCheck,saveMod,signed,skillMod,
   type Check,type ClassId,type CustomView,type PartySheet,type Sheet,type SheetAttack,exhaustionText} from "@gnobos/protocol";
 import type {Advantage} from "../../../../packages/rules/src/dice/roller.ts";
+import {hasWarCaster} from "../../../../packages/rules/src/progression/feat-mechanics.ts";
 import {classLevelsOf} from "../../../../packages/rules/src/progression/class-levels.ts";
 import {CLASS_NAMES} from "./character-sheet.tsx";
 import type {TableSession} from "./session.ts";
@@ -90,6 +91,10 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
       <h2>Perícias</h2><div className="check-grid">{SKILL_IDS.map(s=>button({kind:"skill",key:s},SKILLS[s][0],skillMod(sheet,s),["","●","◆"][sheet.skills[s]??0]))}</div>
       <h2>Testes de atributo</h2><div className="check-grid">{ABILITY_IDS.map(a=>button({kind:"ability",key:a},ABILITY_NAMES[a],abilityMod(sheet.abilities[a])))}</div>
       <h2>Testes de resistência</h2><div className="check-grid">{ABILITY_IDS.map(a=>button({kind:"save",key:a},`Resist. ${ABILITY_NAMES[a]}`,saveMod(sheet,a),sheet.saves.includes(a)?"●":""))}</div>
+      <section className="concentration-check"><h2>Concentração</h2>
+        {button({kind:"concentration",key:"con"},"Testar concentração",saveMod(sheet,"con"))}
+        <p className="muted"><small>{hasWarCaster(sheet)?"Conjurador de Guerra: vantagem automática neste teste. Desvantagem selecionada cancela a vantagem. ":""}O mestre determina a CD e se a concentração se mantém.</small></p>
+      </section>
       {rolls.length>0&&<><h2>Últimas rolagens da mesa</h2><ul className="roll-feed">{rolls.slice(0,8).map(r=><li key={r.id}><span>{r.actorName} · {r.label??r.result.canonical}</span><b>{r.result.total}</b></li>)}</ul></>}
       <p className="muted"><small>● proficiente · ◆ especialização. Condições e bônus de itens não entram sozinhos.</small></p>
     </div>}
