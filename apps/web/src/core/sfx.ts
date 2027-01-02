@@ -1,0 +1,212 @@
+// Spell and table sounds, synthesised in layers: no audio files and no licences to track.
+// Each is rendered once, with a little room reverb, and replayed from memory. Spells follow the
+// animation: something gathers and flies until HIT, then it lands and dies away.
+
+const RATE = 44100;
+/** Seconds until the hit, as in the animations. */
+export const HIT = .35;
+
+/** The same noise every time, so a spell always sounds like itself. */
+const random = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+type Kit = {
+  /** A gliding note; `vibrato` is [times per second, depth in hertz]. */
+  tone(wave: OscillatorType, from: number, to: number, at: number, seconds: number, level: number, attack?: number, vibrato?: readonly [number, number]): void;
+  /** Filtered noise sweeping from one frequency to another. */
+  hiss(type: BiquadFilterType, from: number, to: number, at: number, seconds: number, level: number, attack?: number, q?: number): void;
+  /** A scatter of tiny clicks: embers, sparks, bubbles. */
+  crackle(at: number, seconds: number, count: number, low: number, high: number, level: number): void;
+  next(): number;
+};
+
+function kit(c: BaseAudioContext, out: AudioNode): Kit {
+  const next = random(977);
+  const shape = (at: number, seconds: number, level: number, attack: number) => {
+    const g = c.createGain();
+    g.gain.setValueAtTime(.0001, at);
+    g.gain.exponentialRampToValueAtTime(level, at + Math.min(attack, seconds * .8));
+    g.gain.exponentialRampToValueAtTime(.0001, at + seconds);
+    g.connect(out);
+    return g;
+  };
+  const noise = c.createBuffer(1, RATE * 3, RATE), data = noise.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = next() * 2 - 1;
+  const hiss: Kit["hiss"] = (type, from, to, at, seconds, level, attack = .008, q = 1) => {
+    const source = c.createBufferSource(), filter = c.createBiquadFilter();
+    source.buffer = noise;
+    filter.type = type; filter.Q.value = q;
+    filter.frequency.setValueAtTime(from, at); filter.frequency.exponentialRampToValueAtTime(to, at + seconds);
+    source.connect(filter); filter.connect(shape(at, seconds, level, attack));
+    source.start(at, next() * (3 - seconds)); source.stop(at + seconds);
+  };
+  return {
+    next, hiss,
+    tone(wave, from, to, at, seconds, level, attack = .008, vibrato) {
+      const o = c.createOscillator();
+      o.type = wave;
+      o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + seconds);
+      if (vibrato) {
+        const wobble = c.createOscillator(), depth = c.createGain();
+        wobble.frequency.value = vibrato[0]; depth.gain.value = vibrato[1];
+        wobble.connect(depth); depth.connect(o.frequency); wobble.start(at); wobble.stop(at + seconds);
+      }
+      o.connect(shape(at, seconds, level, attack)); o.start(at); o.stop(at + seconds);
+    },
+    crackle(at, seconds, count, low, high, level) {
+      for (let i = 0; i < count; i++) {
+        const when = next(), length = .006 + next() * .03;
+        // Denser at the start, thinning out as it dies.
+        hiss("bandpass", low + next() * (high - low), low, at + when * when * seconds, length, level * (1 - when * .6), .002, 4);
+      }
+    },
+  };
+}
+
+/** [seconds, how much room, the layers] */
+type Recipe = readonly [number, number, (k: Kit) => void];
+const chime = (k: Kit, notes: readonly number[], at: number, gap: number, seconds: number, level: number) =>
+  notes.forEach((f, i) => {
+    k.tone("sine", f, f, at + i * gap, seconds, level, .02);
+    // A slightly detuned partner and an octave make it ring rather than beep.
+    k.tone("sine", f * 1.004, f * 1.004, at + i * gap, seconds, level * .6, .02);
+    k.tone("sine", f * 2.01, f * 2.01, at + i * gap, seconds * .5, level * .25, .01);
+  });
+
+const SOUNDS = {
+  // A rushing whoosh, a deep boom and burning embers.
+  fire: [2, .22, k => {
+    k.hiss("bandpass", 300, 1800, 0, HIT + .05, .5, .3, .8);
+    k.hiss("lowpass", 3000, 90, HIT, 1.1, 1, .01);
+    k.tone("sine", 120, 34, HIT, .9, 1, .005);
+    k.tone("sawtooth", 80, 40, HIT, .35, .25);
+    k.hiss("lowpass", 700, 250, HIT + .15, 1.2, .35, .15);
+    k.crackle(HIT + .05, 1.2, 70, 900, 5000, .6);
+  }],
+  // A cold wind, then ice breaking into glassy shards.
+  cold: [2, .35, k => {
+    k.hiss("bandpass", 1500, 5000, 0, HIT + .3, .35, .25, 3);
+    k.hiss("highpass", 5000, 3000, HIT, .25, .6);
+    k.tone("sine", 160, 70, HIT, .3, .4);
+    for (let i = 0; i < 18; i++) {
+      const f = 1800 + k.next() * 3800, at = HIT + k.next() * .55;
+      k.tone("sine", f, f * .98, at, .12 + k.next() * .4, .1 + k.next() * .1, .002);
+    }
+    k.hiss("bandpass", 2500, 900, HIT + .2, 1, .2, .2, 2);
+  }],
+  // A short charge, a sharp crack and rolling thunder.
+  lightning: [2.2, .3, k => {
+    k.tone("sawtooth", 90, 900, .05, HIT - .05, .15, .25, [55, 60]);
+    k.crackle(0, HIT, 25, 3000, 9000, .5);
+    k.hiss("highpass", 1500, 2500, HIT, .09, 1, .001);
+    k.hiss("highpass", 2000, 3000, HIT + .07, .12, .7, .001);
+    k.tone("sawtooth", 2000, 60, HIT, .18, .45, .001);
+    k.hiss("lowpass", 900, 60, HIT + .05, 1.5, .9, .03);
+    k.hiss("lowpass", 300, 50, HIT + .45, 1.1, .55, .2);
+    k.tone("sine", 70, 38, HIT, 1, .6);
+  }],
+  // A rising swell into a bright choir-like chord.
+  radiant: [2.2, .55, k => {
+    k.hiss("bandpass", 800, 6000, 0, HIT, .2, .3, 2);
+    chime(k, [523.25, 659.25, 783.99, 1046.5], HIT, .035, 1.4, .18);
+    for (const f of [261.6, 392]) k.tone("triangle", f, f, HIT, 1.3, .14, .15, [5, 3]);
+    k.hiss("highpass", 7000, 9000, HIT, .8, .08, .05);
+  }],
+  // A sinking, uneasy drone with a breath drawn out of it.
+  necrotic: [2.2, .45, k => {
+    k.hiss("bandpass", 200, 900, 0, HIT + .1, .4, .35, 5);
+    k.tone("sawtooth", 110, 41, HIT, 1.3, .22, .06, [6, 5]);
+    k.tone("sawtooth", 116, 44, HIT, 1.3, .22, .06, [5, 4]);
+    k.tone("sine", 55, 30, HIT, 1.4, .6, .02);
+    k.hiss("bandpass", 1200, 250, HIT + .1, 1.2, .35, .4, 8);
+  }],
+  // A wet splash and then fizzing, bubbling corrosion.
+  acid: [1.8, .18, k => {
+    k.hiss("bandpass", 600, 1400, 0, HIT, .25, .25, 2);
+    k.hiss("lowpass", 2500, 300, HIT, .3, .8, .004);
+    k.hiss("highpass", 4000, 6000, HIT + .05, 1, .18, .08);
+    for (let i = 0; i < 40; i++) {
+      const when = k.next(), at = HIT + .05 + when * when * 1.1, f = 250 + k.next() * 700;
+      k.tone("sine", f, f * 2.2, at, .03 + k.next() * .05, .22 * (1 - when * .6), .004);
+    }
+  }],
+  // Three quick darts, each landing with a glassy thump.
+  force: [1.5, .3, k => {
+    for (let i = 0; i < 3; i++) {
+      const at = i * .09;
+      k.tone("triangle", 420 + i * 90, 1500 + i * 120, at, HIT, .16, .05);
+      k.tone("sine", 900 + i * 110, 180, HIT + at, .25, .35, .003);
+      k.tone("square", 1760 + i * 220, 880, HIT + at, .09, .07, .002);
+      k.hiss("bandpass", 3000, 1200, HIT + at, .12, .3, .002, 2);
+    }
+  }],
+  // Soft notes climbing, with a shimmer.
+  heal: [2.2, .55, k => {
+    chime(k, [440, 554.37, 659.25, 880], .08, .14, 1.1, .2);
+    k.tone("triangle", 220, 220, .05, 1.5, .12, .4);
+    for (let i = 0; i < 12; i++) { const f = 2200 + k.next() * 2600; k.tone("sine", f, f, HIT + k.next() * .8, .18, .04, .02); }
+  }],
+  // Spells with no element keep the sound of their shape.
+  projectile: [1.4, .2, k => {
+    k.hiss("bandpass", 500, 2600, 0, HIT + .03, .6, .25, 1.5);
+    k.tone("sine", 190, 55, HIT, .35, .7, .003);
+    k.hiss("lowpass", 1800, 200, HIT, .35, .5, .003);
+  }],
+  beam: [1.5, .25, k => {
+    k.tone("sawtooth", 220, 660, 0, .9, .12, .12, [28, 18]);
+    k.tone("sine", 440, 1320, 0, .9, .2, .12, [28, 30]);
+    k.hiss("bandpass", 1500, 3500, 0, .9, .18, .15, 4);
+    k.tone("sine", 150, 60, HIT, .3, .4, .003);
+  }],
+  circle: [2, .55, k => {
+    chime(k, [329.63, 493.88, 659.25], 0, .12, 1.2, .18);
+    k.hiss("bandpass", 400, 2000, 0, 1.1, .2, .5, 3);
+  }],
+  burst: [1.8, .25, k => {
+    k.hiss("bandpass", 300, 1500, 0, HIT, .35, .3, 1);
+    k.hiss("lowpass", 2500, 100, HIT, .9, .9, .005);
+    k.tone("sine", 110, 35, HIT, .8, .9, .005);
+    k.crackle(HIT + .05, .7, 25, 600, 3000, .35);
+  }],
+  none: [1.2, .45, k => { chime(k, [523.25, 783.99], 0, .1, .7, .22); }],
+  // A blade landing: steel ring over a dull blow.
+  hit: [.7, .15, k => {
+    k.hiss("bandpass", 2500, 1200, 0, .1, .7, .001, 1.5);
+    k.tone("sine", 170, 55, 0, .2, .9, .002);
+    for (const f of [2210, 3140, 4380]) k.tone("sine", f, f * .995, .004, .35, .07, .001);
+  }],
+  // Air cut and nothing met.
+  miss: [.5, .12, k => { k.hiss("bandpass", 500, 2800, 0, .26, .8, .13, 3); }],
+  door: [1.2, .3, k => {
+    // A creak, then the thud of wood.
+    k.tone("sawtooth", 130, 190, 0, .45, .12, .15, [31, 40]);
+    k.hiss("bandpass", 700, 1100, 0, .45, .25, .15, 9);
+    k.tone("sine", 110, 55, .5, .25, .8, .003);
+    k.hiss("lowpass", 900, 150, .5, .18, .7, .002);
+  }],
+  turn: [1, .4, k => { chime(k, [659.25, 987.77], 0, .11, .6, .25); }],
+} satisfies Record<string, Recipe>;
+export type SoundName = keyof typeof SOUNDS;
+export const SOUND_NAMES = Object.keys(SOUNDS) as SoundName[];
+
+/** A small stone room: noise that dies away. */
+function room(c: BaseAudioContext): AudioBuffer {
+  const length = Math.round(RATE * 1.1), buffer = c.createBuffer(1, length, RATE), data = buffer.getChannelData(0), next = random(53);
+  for (let i = 0; i < length; i++) data[i] = (next() * 2 - 1) * (1 - i / length) ** 3;
+  return buffer;
+}
+
+export async function renderSound(name: SoundName): Promise<AudioBuffer> {
+  const [seconds, wet, layers]: Recipe = SOUNDS[name];
+  const c = new OfflineAudioContext(1, Math.round(RATE * seconds), RATE);
+  const bus = c.createGain(), reverb = c.createConvolver(), send = c.createGain();
+  reverb.buffer = room(c); send.gain.value = wet;
+  bus.connect(c.destination); bus.connect(send); send.connect(reverb); reverb.connect(c.destination);
+  layers(kit(c, bus));
+  const buffer = await c.startRendering(), data = buffer.getChannelData(0);
+  // Every sound peaks at the same height, so none startles and none clips; the end fades out.
+  let peak = 0;
+  for (const v of data) peak = Math.max(peak, Math.abs(v));
+  const gain = .8 / (peak || 1), fade = Math.round(RATE * .08);
+  for (let i = 0; i < data.length; i++) data[i] = data[i]! * gain * Math.min(1, (data.length - i) / fade);
+  return buffer;
+}

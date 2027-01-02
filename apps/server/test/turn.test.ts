@@ -152,7 +152,7 @@ test("Hex adds its die to attacks on the marked foe and rides on concentration",
   assert.equal(view().fighters.find(f=>f.id==="a")!.focus,"Hex");
   // A natural 1 misses, so try until the blow lands.
   let line="";
-  for(let i=0;i<5&&!line.includes("de Hex");i++){until("a");run({op:"attack",target:foeId},"a");line=view().log[0]!;}
+  for(let i=0;i<40&&!line.includes("de Hex");i++){until("a");run({op:"attack",target:foeId},"a");line=view().log[0]!;}
   assert.match(line,/\+\d de Hex/);
   // Moving the mark from a fallen foe costs no slot.
   run({op:"hp",id:foeId,delta:-999});

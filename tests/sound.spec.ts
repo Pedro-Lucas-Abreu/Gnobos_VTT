@@ -45,3 +45,24 @@ test("the master drives music and soundpad, including an uploaded file",async({b
     expect(errors).toEqual([]);
   }finally{await gm.context().close();await p.context().close();}
 });
+
+test("every table and spell sound renders audible and without clipping", async ({ page }) => {
+  await page.goto("/");
+  const sounds = await page.evaluate(async () => {
+    const path = "/src/core/sfx.ts";
+    const { renderSound, SOUND_NAMES } = await import(/* @vite-ignore */ path);
+    const out: { name: string; peak: number; loudness: number }[] = [];
+    for (const name of SOUND_NAMES as string[]) {
+      const data: Float32Array = (await renderSound(name)).getChannelData(0);
+      let peak = 0, sum = 0;
+      for (const v of data) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+      out.push({ name, peak, loudness: Math.sqrt(sum / data.length) });
+    }
+    return out;
+  });
+  for (const { name, peak, loudness } of sounds) {
+    expect(peak, name).toBeGreaterThan(.7);
+    expect(peak, name).toBeLessThanOrEqual(.81);
+    expect(loudness, name).toBeGreaterThan(.02);
+  }
+});
