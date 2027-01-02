@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {COMBAT_CONDITIONS,CONDITION_INFO,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,type DamageKind,MAX_EXHAUSTION,exhaustionText,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock,type CombatSpell,type SpellCastChoice,type SlotChoice} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
+import {ClassResourceControls} from "./class-resource-controls.tsx";
 import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
 import type {Monster} from "../../../../packages/rules/src/monsters2024.ts";
@@ -77,6 +78,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   const actor=combat.turn?byId.get(combat.turn):undefined;
   const target=byId.get(selected),delta=Math.abs(Math.trunc(Number(amount)))||0;
   // Whoever is selected reacts for the master; a player always reacts with their own character.
+  const resourceOwner=gm?(combat.active?actor:target):me;
   const reactor=gm?target:me,off=!!reactor&&reactor.id!==combat.turn,ready=reactor?.reaction;
   return <section className="combat-panel" aria-label="Combate">
     <div className="rule"/><h3>{combat.active?`Combate · rodada ${combat.round}`:"Combate"}</h3>
@@ -87,6 +89,8 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     {reactor&&ready&&<details className="poi-card" open={off}><summary>Reação{gm?` de ${reactor.name}`:""}: {ready.ready?"disponível":"usada"}{ready.shielded?" · Escudo erguido (+5 CA)":""}</summary>
       {ready.shield&&<button className="primary" disabled={!online||!ready.ready||ready.shielded||(!ready.freeShield&&(!ready.slots||reactor.slotUsedThisTurn))} onClick={()=>session.fight({op:"react",id:reactor.id,kind:"shield"})}>Escudo <small>+5 CA · {ready.freeShield?"uso gratuito":`gasta espaço (${ready.slots})`}</small></button>}
       {ready.dodge&&<button className="subtle" disabled={!online||!ready.ready} onClick={()=>session.fight({op:"react",id:reactor.id,kind:"dodge"})}>Esquiva Sobrenatural <small>metade do dano</small></button>}
+      {ready.parry&&<button className="subtle" disabled={!online||!ready.ready} onClick={()=>session.fight({op:"react",id:reactor.id,kind:"parry"})}>Aparar · dado de superioridade</button>}
+      {ready.parryFree&&<button className="subtle" disabled={!online||!ready.ready} onClick={()=>session.fight({op:"react",id:reactor.id,kind:"parry",free:true})}>Aparar · d8 grátis (Implacável)</button>}
       <label>Outra reação<input value={reacting} maxLength={60} placeholder="ex.: Contramágica, ataque de oportunidade" onChange={e=>setReacting(e.target.value)}/></label>
       {ready.slots>0&&!reactor.slotUsedThisTurn&&<label><input type="checkbox" checked={reactionSlot} onChange={e=>setReactionSlot(e.target.checked)}/> Gasta um espaço de magia</label>}
       <button className="subtle" disabled={!online||!ready.ready||!reacting.trim()} onClick={()=>{session.fight({op:"react",id:reactor.id,kind:"other",text:reacting.trim(),slot:reactionSlot&&ready.slots>0&&!reactor.slotUsedThisTurn});setReacting("");setReactionSlot(false);}}>Usar reação</button>
@@ -94,6 +98,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
     </details>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
       {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
+    {resourceOwner&&<ClassResourceControls key={resourceOwner.id} owner={resourceOwner} target={target} combat={combat} online={online} send={cmd=>session.fight(cmd)}/>}
     {target&&<div className="poi-card">
       <TokenPicker key={target.id} session={session} fighter={target.id} name={target.name} editable={gm||target.id===combat.you}/>
       {target.conditions.map(c=><p className="muted" key={c}><strong>{CONDITION_INFO[c][0]}:</strong> {CONDITION_INFO[c][1]}</p>)}

@@ -79,6 +79,7 @@ export class TableRoom extends Room {
       return seat ? this.combat.viewFor(seat.memberId, sessionId === this.hostId).fighters : [];
     },
     combat: {
+      refresh: () => this.sendCombat(),
       fighting: () => this.combat.fighting, known: id => this.combat.hasStats(id),
       exhaustion: id => this.combat.exhaustion(id),
       useSlot: (id, slot, min) => { const ok = this.combat.useSlot(id, slot, min); if (ok) { this.sendCombat(); this.touch(); } return ok; },

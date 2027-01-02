@@ -45,6 +45,7 @@ type Host = {
   audio: { put: (id: string, data: string) => void; get: (id: string) => string | undefined; remove: (id: string) => void };
   /** Combat numbers move along with the sheet. */
   combat: {
+    refresh: () => void;
     fighting: () => boolean;
     known: (memberId: string) => boolean;
     exhaustion: (memberId: string) => number;
@@ -226,12 +227,15 @@ export class TableFeatures {
         return this.notice(client, false, "Use a progressão guiada para alterar classe ou nível.");
       }
       // Guided choices only originate from server-validated creation/level-up.
+      if(this.host.combat.fighting()&&(!previous||previous.level!==sheet.level||previous.classId!==sheet.classId))
+        return this.notice(client,false,"Altere classe e nível fora do combate.");
       const { hero: _untrusted, ...manual } = sheet;
       const next = hero ? { ...manual, hero } : manual;
       this.storeSheet(client, next);
       if (hero && previous && client.sessionId !== this.host.hostId() && !this.host.combat.fighting()) {
         this.host.combat.follow(memberId, buildOf(next), stats => this.host.combat.known(memberId) ? advanceStats(stats, previous, next) : combatStats(next, attackRange(next)));
       }
+      this.host.combat.refresh();
       this.notice(client, true, "Ficha salva.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
     this.on(SHEET_CREATE, 700, (client, _actor, command) => {

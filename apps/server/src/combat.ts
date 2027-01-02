@@ -1,6 +1,8 @@
 import { reach } from "../../../packages/world/src/hex.ts";
 import {championCriticalThreshold,assassinFirstRoundAdvantage} from "../../../packages/rules/src/progression/subclass-combat.ts";
 import {sheetCheckAdvantage} from "../../../packages/rules/src/progression/checks.ts";
+import { classResourceMax, classResourceDie, monkMartialDie, monkUnarmed, RESOURCE_KEYS, sorcerySlotCost, type ResourceKey } from "../../../packages/rules/src/progression/class-resources.ts";
+import { superiorityDice } from "../../../packages/rules/src/progression/reviewed-martials.ts";
 import { classLevelOf, subclassOf } from "../../../packages/rules/src/progression/class-levels.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
@@ -9,7 +11,7 @@ import { featIsOwned } from "../../../packages/rules/src/progression/feat-mechan
 import { attackEffects, togglesOf, heavyWeaponDamageBonus, EFFECTS } from "../../../packages/rules/src/effects.ts";
 import type { Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, abilityMod, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, abilityMod, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type ClassResourceOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -33,12 +35,12 @@ export type CombatSnapshot = {
   turnState?: TurnState; legendary?: [string, number][];
 };
 /** The last blow a fighter took, which a reaction may still soften. */
-type Blow = { lost: number; total: number | null; critical: boolean; missile: boolean };
+type Blow = { lost: number; total: number | null; critical: boolean; missile: boolean; melee?:boolean };
 /** What lasts until a turn ends or begins. */
 type TurnState = {
   /** Attacks left from an action already spent, and once-per-turn marks, for the active fighter. */
   turn: string; swings: number; surged: boolean; surgeLeft?:boolean; cast: boolean;
-  savageUsed?: string[]; slotUsers?: string[]; shielded: string[]; blows: [string, Blow][];
+  savageUsed?: string[]; slotUsers?: string[]; monkSwings?:number; dodging?:string[]; psiStrikeTarget?:string; psiStruck?:boolean; relentlessUsed?:string[]; shielded: string[]; blows: [string, Blow][];
 };
 const freshTurn = (): TurnState => ({ turn: "", swings: 0, surged: false, surgeLeft:false, cast: false, savageUsed: [], slotUsers: [], shielded: [], blows: [] });
 /** Foes left waiting in a place the party walked out of. */
@@ -199,12 +201,13 @@ export class Combat {
   private acOf(id: string) { return this.statsOf(id).ac + (this.state.shielded.includes(id) ? 5 : 0); }
   private unguard(id: string) {
     this.state.shielded = this.state.shielded.filter(s => s !== id);
+    this.state.dodging = this.state.dodging?.filter(s => s !== id);
     this.state.blows = this.state.blows.filter(([who]) => who !== id);
   }
   /** The marks of the turn being played; a new turn starts with none. */
   private now(): TurnState {
     const turn = this.encounter ? `${this.encounter.round}:${active(this.encounter).id}` : "";
-    if (this.state.turn !== turn) this.state = { ...this.state, turn, swings: 0, surged: false, surgeLeft:false, cast: false, savageUsed: [], slotUsers: [] };
+    if (this.state.turn !== turn) this.state = { ...this.state, turn, swings: 0, surged: false, surgeLeft:false, cast: false, savageUsed: [], slotUsers: [], monkSwings:0, psiStrikeTarget:undefined, psiStruck:false, relentlessUsed:[] };
     return this.state;
   }
   /** Start-of-turn regeneration, never triggered by viewing or reconnecting. */
@@ -277,13 +280,18 @@ export class Combat {
     return true;
   }
 
+  private dodgeActive(id:string):boolean {
+    return !!this.state.dodging?.includes(id)&&this.canAct(id)&&this.speedOf(id)>0
+      && !this.conditionsOf(id).some(c=>c==="grappled"||c==="restrained");
+  }
   private odds(actorId: string, targetId: string) {
     const from = this.position(actorId)!, to = this.position(targetId)!;
     const adjacent = reach(this.host.grid().hex, from, to) <= 1;
     const held = this.conditions.get(targetId) ?? [];
     const encounter=this.encounter;
     const ambush=!!encounter&&assassinFirstRoundAdvantage(this.npcs.has(actorId)?undefined:this.host.sheetOf?.(actorId),encounter.round,encounter.turn,encounter.combatants.findIndex(c=>c.id===targetId));
-    return { mode: attackMode(this.conditions.get(actorId) ?? [], held, adjacent,ambush), adjacent, held };
+    const dodge=this.dodgeActive(targetId)&&!held.includes("blinded")&&!this.conditionsOf(actorId).includes("invisible");
+    return { mode: attackMode(this.conditions.get(actorId) ?? [], held, adjacent,ambush,dodge), adjacent, held };
   }
   /** Saying "with advantage" would give away a condition the master is hiding. */
   private open(...ids: string[]) { return ids.every(id => !this.secrets.get(id)?.includes("conditions")); }
@@ -303,6 +311,12 @@ export class Combat {
       const total = Math.max(-100, Math.min(100, rollExpression("1d20",mode).total + this.statsOf(id).initiative - this.penalty(id)));
       return { id, total };
     }).sort((a, b) => b.total - a.total);
+    this.state=freshTurn();
+    for(const id of ids){
+      const sheet=this.host.sheetOf?.(id);
+      if(sheet&&classLevelOf(sheet,"monk")>=15&&this.resourceLeft(id,"focus")<4)
+        this.spendClassResource(id,"focus",this.resourceLeft(id,"focus")-4);
+    }
     this.encounter = { schemaVersion: 1, round: 1, turn: 0, combatants: rolled.map(r => this.combatant(r.id, r.total)) };
     this.record("Combate iniciado.");
     this.beginTurn();
@@ -351,25 +365,32 @@ export class Combat {
     if (level >= MAX_EXHAUSTION) this.kill(id);
   }
 
-  private attack(actorId: string, targetId: string, reaction = false): string | undefined {
+  private attack(actorId: string, targetId: string, reaction = false, monkStrike = false): string | undefined {
     const encounter = this.encounter;
     if (!encounter) return "Não há combate.";
-    const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
+    const from = this.position(actorId), to = this.position(targetId), baseStats = this.statsOf(actorId);
+    const unarmed = monkStrike ? this.host.sheetOf?.(actorId) && monkUnarmed(this.host.sheetOf!(actorId)!) : undefined;
+    if(monkStrike&&!unarmed)return "Artes Marciais indisponíveis.";
+    const stats = unarmed ? {...baseStats,...unarmed,range:1,damageType:"bludgeoning" as const} : baseStats;
     // One message for unknown and unseen targets, so ids cannot be probed.
     if (actorId === targetId || !from || !to || (this.npcs.has(targetId) && this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
     if (reach(this.host.grid().hex, from, to) > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
     const turn = this.now();
-    if (!reaction && turn.swings > 0 && this.canAct(actorId)) turn.swings--;
+    if (monkStrike) {
+      if(this.active()!==actorId||!this.canAct(actorId)||!(turn.monkSwings??0))return "Sem ataques desarmados disponíveis.";
+      turn.monkSwings!--;
+    } else if (!reaction && turn.swings > 0 && this.canAct(actorId)) turn.swings--;
     else {
       try { this.encounter = spend(encounter, actorId, reaction ? "reaction" : "action"); }
       catch { return reaction ? "Sem reação disponível." : "Você não pode atacar agora."; }
       if (!reaction) {turn.swings = this.attacksOf(actorId) - 1; if(turn.surgeLeft)turn.surgeLeft=false;}
     }
     const { mode, adjacent, held } = this.odds(actorId, targetId);
-    const mine = this.effects(actorId);
+    const mine = monkStrike ? attackEffects(undefined) : this.effects(actorId);
     const die = rollExpression("1d20", mode).total, total = die + stats.attack + mine.attack - this.penalty(actorId);
     const threshold=championCriticalThreshold(this.npcs.has(actorId)?undefined:this.host.sheetOf?.(actorId));
     const hit = die >= threshold || (die !== 1 && total >= this.acOf(targetId)), critical = hit && (die >= threshold || autoCritical(held, adjacent));
+    if(!reaction&&this.active()===actorId)turn.psiStrikeTarget=undefined;
     let outcome = "errou", dealt = 0;
     if (hit) {
       const [, count, rest] = /^(\d+)(d.*)$/.exec(stats.damage)!;
@@ -381,18 +402,22 @@ export class Combat {
         damage = Math.max(damage, damageTotal(rollExpression(expression)));
         turn.savageUsed = [...turn.savageUsed ?? [], actorId];
       }
-      const heavyBonus = this.npcs.has(actorId) ? 0 : heavyWeaponDamageBonus(this.host.sheetOf?.(actorId), !reaction && this.active() === actorId);
+      const heavyBonus = monkStrike || this.npcs.has(actorId) ? 0 : heavyWeaponDamageBonus(this.host.sheetOf?.(actorId), !reaction && this.active() === actorId);
       const rolled = Math.max(0, damage + mine.damage + heavyBonus + (die === 20 ? mine.naturalTwentyDamage : 0));
       const effects = [...mine.offence, ...(heavyBonus ? ["Mestre de Armas Grandes"] : [])];
       const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.hpOf(targetId);
       const amount = this.harm(targetId, type, rolled, mine.ignoreResistance.includes(type));
-      this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
+      // Only a recognized weapon hit qualifies for the optional psi strike.
+      if(!reaction&&!monkStrike&&mine.damageType&&this.active()===actorId&&!turn.psiStruck&&
+        classResourceMax(this.host.sheetOf?.(actorId),"psi-fighter")&& reach(this.host.grid().hex,from,to)<=6)
+        turn.psiStrikeTarget=targetId;
+      this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false, melee:stats.range===1 });
       dealt = amount;
       outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${effects.length ? ` (${effects.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
-    const verb = reaction ? "reagiu atacando" : "atacou";
+    const verb = monkStrike ? "golpeou desarmado" : reaction ? "reagiu atacando" : "atacou";
     this.record(`${a} ${verb} ${t} (${total}${NOTE[mode]}): ${outcome}.`,
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} ${verb} ${unseen(targetId, t)}${this.open(actorId, targetId) ? NOTE[mode] : ""}: ${outcome}.`);
     this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical });
@@ -442,7 +467,7 @@ export class Combat {
         critical = hit && (die === 20 || autoCritical(held, adjacent));
       } else if (spell.kind === "save") {
         // The initiative bonus stands in for the Dexterity saving throw.
-        hit = failsDexSave(held) || rollExpression("1d20", slowsDexSave(held) ? "disadvantage" : "normal").total + this.statsOf(targetId).initiative - this.penalty(targetId) < 8 + magic;
+        hit = failsDexSave(held) || rollExpression("1d20", slowsDexSave(held) ? this.dodgeActive(targetId)?"normal":"disadvantage" : this.dodgeActive(targetId)?"advantage":"normal").total + this.statsOf(targetId).initiative - this.penalty(targetId) < 8 + magic;
       }
       const left = this.npcs.has(targetId) ? (this.statsOf(targetId).legendary ?? 0) - (this.resisted.get(targetId) ?? 0) : 0;
       if (spell.kind === "save" && hit && left > 0) {
@@ -478,7 +503,11 @@ export class Combat {
   }
   private buildFor(id: string): Build | undefined {
     const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id);
-    return sheet?.hero ? buildOf(sheet) : this.builds.get(id);
+    const build=sheet?.hero ? buildOf(sheet) : this.builds.get(id);
+    if(!build?.slotPools||!sheet||classLevelOf(sheet,"sorcerer")<2)return build;
+    const normal=Array.from({length:Math.max(5,build.slotPools.normal.length)},(_,i)=>
+      (build.slotPools!.normal[i]??0)+(this.spent.get(this.usesKey(id,`created-slot-${i+1}`))??0));
+    return {...build,slotPools:{...build.slotPools,normal},slotCount:normal.reduce((a,b)=>a+b,0)+build.slotPools.pact.reduce((a,b)=>a+b,0)};
   }
   availableSlots(id: string): SlotPools | undefined {
     const max = this.buildFor(id)?.slotPools;
@@ -518,6 +547,15 @@ export class Combat {
   private canShield(id: string) { const build = this.buildFor(id); return build?.spellcasting ? Object.hasOwn(build.spellcasting, "shield") : ["sorcerer", "wizard"].includes(build?.classId ?? ""); }
   private canDodge(id: string) { const build = this.buildFor(id); return (build?.classLevels?.rogue ?? (build?.classId === "rogue" ? build.level : 0)) >= 5; }
 
+  private canParry(id:string):boolean {
+    const sheet=this.host.sheetOf?.(id);
+    return !!sheet&&classLevelOf(sheet,"fighter")>=3&&subclassOf(sheet,"fighter")==="hb-s-fighter-battle-master"
+      && !!sheet.hero?.lists.options?.includes("bm-maneuver:parry");
+  }
+  private parryFree(id:string):boolean {
+    const sheet=this.host.sheetOf?.(id);
+    return !!sheet&&classLevelOf(sheet,"fighter")>=15&&!(this.now().relentlessUsed??[]).includes(id);
+  }
   private react(command: Reaction): string | undefined {
     const id = command.id;
     if (!this.encounter?.combatants.some(c => c.id === id)) return "Reações só valem durante o combate.";
@@ -525,7 +563,7 @@ export class Combat {
     if (command.kind === "cast") return this.cast(id, command.spell, command.target, true,command);
     const blow = this.state.blows.find(([who]) => who === id)?.[1];
     // A blow that is taken back is undone before asking whether its target can still act.
-    let back = 0, slot = false, done: string;
+    let back = 0, slot = false, done: string, parrySpend=false, parryFree=false;
     if (command.kind === "shield") {
       if (!this.canShield(id)) return "A sua classe não tem Escudo.";
       if (this.state.shielded.includes(id)) return "O Escudo já está erguido.";
@@ -538,6 +576,16 @@ export class Combat {
       if (!blow || !blow.lost || blow.total === null) return "Não há ataque para esquivar.";
       back = Math.ceil(blow.lost / 2);
       done = "usou Esquiva Sobrenatural e levou metade do dano";
+    } else if(command.kind==="parry"){
+      const sheet=this.host.sheetOf?.(id);
+      if(!sheet||!this.canParry(id)||!blow?.melee||!blow.lost)return "Aparar exige a manobra conhecida e um golpe corpo a corpo recebido.";
+      const dice=superiorityDice(classLevelOf(sheet,"fighter")),key=this.usesKey(id,"superiority-die");
+      parryFree=!!command.free;
+      if(parryFree?!this.parryFree(id):(this.spent.get(key)??0)>=dice.count)return "Dado de superioridade indisponível.";
+      const rolled=rollExpression(`1d${parryFree?8:dice.faces}`).total;
+      back=Math.min(blow.lost,Math.max(0,rolled+Math.max(abilityMod(sheet.abilities.str),abilityMod(sheet.abilities.dex))));
+      parrySpend=!parryFree;
+      done=`usou Aparar, reduziu ${back} de dano${parryFree?" (d8 de Implacável)":""}`;
     } else {
       slot = command.slot;
       done = `usou a reação: ${command.text}`;
@@ -561,10 +609,136 @@ export class Combat {
     }
     if (chosenSlot&&this.useSlot(id,chosenSlot,1)==="retained")done+=" · espaço preservado";
     if(free){this.useFreeSpell(id,free,"shield");done+=" · conjuração sem espaço";}
+    if(parrySpend){const key=this.usesKey(id,"superiority-die");this.spent.set(key,(this.spent.get(key)??0)+1);}
+    if(parryFree)this.now().relentlessUsed=[...(this.now().relentlessUsed??[]),id];
     if (command.kind === "shield") this.state.shielded = [...this.state.shielded, id];
-    if (back) this.state.blows = this.state.blows.filter(([who]) => who !== id);
+    if (back||command.kind==="parry") this.state.blows = this.state.blows.filter(([who]) => who !== id);
     const name = this.nameOf(id);
     this.record(`${name} ${done}.`, this.hidden(id) ? null : `${name} ${done}.`);
+  }
+
+  private resourceLeft(id:string,key:ResourceKey):number {
+    const max=classResourceMax(this.host.sheetOf?.(id),key);
+    return Math.max(0,max-(this.spent.get(this.usesKey(id,key))??0));
+  }
+  private spendClassResource(id:string,key:ResourceKey,amount:number) {
+    const ledger=this.usesKey(id,key);
+    const next=Math.max(0,(this.spent.get(ledger)??0)+amount);
+    if(next)this.spent.set(ledger,next);else this.spent.delete(ledger);
+  }
+  private classResource(actor:Actor,cmd:ClassResourceOp):string|undefined {
+    const id=cmd.id, sheet=this.host.sheetOf?.(id), from=this.position(id);
+    if(!actor.gm&&actor.id!==id)return "Só o mestre faz isso por outra pessoa.";
+    if(!sheet||!from||this.npcs.has(id)||!this.canAct(id))return "Habilidade indisponível.";
+    const key:ResourceKey=cmd.kind.startsWith("lay-")?"lay-on-hands":cmd.kind.startsWith("sorcery-")?"sorcery":
+      cmd.kind==="psi-fighter-die"||cmd.kind==="psi-strike"?"psi-fighter":cmd.kind==="psi-rogue-die"?"psi-rogue":cmd.kind==="zealot-heal"?"zealot-healing":"focus";
+    if(!classResourceMax(sheet,key))return "Esta classe não tem esse recurso.";
+    const left=this.resourceLeft(id,key);
+    const ownTurn=!this.encounter||this.active()===id;
+    const bonus=()=>{if(!ownTurn)return false;if(!this.encounter)return true;
+      try{this.encounter=spend(this.encounter,id,"bonus");return true;}catch{return false;}};
+    const note=(msg:string)=>this.record(`${this.nameOf(id)}: ${msg}`);
+    if(cmd.kind==="lay-heal"||cmd.kind==="lay-poison"){
+      const target=cmd.target, to=this.position(target);
+      if(!to||this.hidden(target)||(!actor.gm&&this.npcs.has(target)&&this.secrets.get(target)?.length))return "Alvo indisponível.";
+      if(reach(this.host.grid().hex,from,to)>1||!lineOfSight(this.host.grid(),from,to))return "Alvo fora de alcance de toque.";
+      if(this.exhaustion(target)>=MAX_EXHAUSTION)return "Alvo indisponível.";
+      const missing=this.statsOf(target).hpMax-this.hpOf(target);
+      const amount=cmd.kind==="lay-heal"?Math.min(cmd.amount,missing):5;
+      if(cmd.kind==="lay-poison"&&!this.conditionsOf(target).includes("poisoned"))return "Alvo não está envenenado.";
+      if(amount<=0)return "Os PV já estão completos.";
+      if(amount>left)return "Reserva insuficiente.";
+      if(!bonus())return "Ação bônus indisponível.";
+      this.spendClassResource(id,key,amount);
+      if(cmd.kind==="lay-heal"){this.update(target,c=>heal(c,amount));this.host.impact?.({x:to.x,y:to.y,kind:"heal",amount,critical:false});}
+      else this.apply({id,gm:true,paused:false},{op:"condition",id:target,kind:"poisoned",on:false});
+      const message=cmd.kind==="lay-heal"?`Cura pelas Mãos em ${this.nameOf(target)} (+${amount} PV).`:`Cura pelas Mãos removeu Envenenado de ${this.nameOf(target)}.`;
+      this.record(`${this.nameOf(id)}: ${message}`,this.npcs.has(target)&&this.secrets.get(target)?.length?null:`${this.nameOf(id)}: ${message}`);
+      return;
+    }
+    if(cmd.kind==="zealot-heal"){
+      if(cmd.amount>left)return "Reserva insuficiente.";
+      if(this.hpOf(id)>=this.statsOf(id).hpMax)return "Os PV já estão completos.";
+      if(!bonus())return "Ação bônus indisponível.";
+      const before=this.hpOf(id),rolled=rollExpression(`${cmd.amount}d12`).total;
+      this.update(id,c=>heal(c,rolled));
+      this.spendClassResource(id,key,cmd.amount);
+      note(`Guerreiro dos Deuses: ${cmd.amount}d12 = ${rolled}; recuperou ${this.hpOf(id)-before} PV.`);return;
+    }
+    if(cmd.kind==="psi-fighter-die"||cmd.kind==="psi-rogue-die"){
+      if(!left)return "Reserva psiônica esgotada.";
+      const faces=classResourceDie(sheet,key)!;
+      this.spendClassResource(id,key,1);
+      note(cmd.roll?`Dado psiônico d${faces} = ${rollExpression(`1d${faces}`).total}; resolução manual.`:"Gasto de dado psiônico confirmado pela mesa.");
+      return;
+    }
+    if(cmd.kind==="psi-strike"){
+      const state=this.now(),to=this.position(cmd.target);
+      if(!left||!this.encounter||!ownTurn||state.psiStruck||state.psiStrikeTarget!==cmd.target||!to||this.hidden(cmd.target)||
+        reach(this.host.grid().hex,from,to)>6||!lineOfSight(this.host.grid(),from,to))return "Golpe Psiônico indisponível para este alvo.";
+      const amount=Math.max(0,rollExpression(`1d${classResourceDie(sheet,key)}`).total+abilityMod(sheet.abilities.int));
+      this.spendClassResource(id,key,1);state.psiStruck=true;state.psiStrikeTarget=undefined;
+      const dealt=this.harm(cmd.target,"force",amount);
+      note(`Golpe Psiônico em ${this.nameOf(cmd.target)}: ${dealt} de dano de força.`);
+      this.host.impact?.({x:to.x,y:to.y,kind:"damage",amount:dealt,critical:false});
+      return;
+    }
+    if(cmd.kind==="focus-spend"||cmd.kind==="sorcery-spend"){
+      if(cmd.amount>left)return "Reserva insuficiente.";
+      this.spendClassResource(id,key,cmd.amount);
+      note(`gastou ${cmd.amount} ${key==="focus"?"Foco":"Pontos de Feitiçaria"}; resolução manual pela mesa.`);return;
+    }
+    if(cmd.kind==="sorcery-create"||cmd.kind==="sorcery-convert"){
+      if(!this.availableSlots(id))return "Use a ficha guiada para converter espaços.";
+      if(cmd.kind==="sorcery-create"){
+        const cost=sorcerySlotCost(classLevelOf(sheet,"sorcerer"),cmd.level);
+        if(!cost||cost>left)return "Círculo indisponível ou reserva insuficiente.";
+        if(!bonus())return "Ação bônus indisponível.";
+        this.spendClassResource(id,key,cost);
+        const slotKey=this.usesKey(id,`created-slot-${cmd.level}`);
+        this.spent.set(slotKey,(this.spent.get(slotKey)??0)+1);
+        note(`criou um espaço normal de ${cmd.level}º círculo (${cost} pontos).`);
+      }else{
+        const debt=classResourceMax(sheet,key)-left;
+        if(debt<=0)return "A reserva já está completa.";
+        if(!ownTurn)return "Aguarde o seu turno.";
+        const next=spendSlot(this.availableSlots(id)!,this.slotSpent.get(id)??emptySlotPools(),cmd.slot,1);
+        if(!next)return "Espaço indisponível.";
+        this.slotSpent.set(id,next);
+        const gain=Math.min(debt,cmd.slot.level);
+        this.spendClassResource(id,key,-gain);
+        note(`converteu espaço de ${cmd.slot.level}º círculo em ${gain} pontos.`);
+      }
+      return;
+    }
+    if(!this.encounter||!ownTurn)return "Aguarde o seu turno em combate.";
+    if(cmd.kind==="monk-strike")return this.attack(id,cmd.target,false,true);
+    if(cmd.kind==="monk-metabolism"){
+      const stamp=this.usesKey(id,"monk-metabolism");
+      if(!this.metabolismAvailable(id))return "Metabolismo Incomum indisponível.";
+      const level=classLevelOf(sheet,"monk"), hp=this.hpOf(id);
+      this.spent.set(stamp,1);this.spent.delete(this.usesKey(id,key));
+      // The initiation window is represented by the first own turn.
+      const d=monkMartialDie(sheet);
+      this.update(id,c=>heal(c,level+rollExpression(`1d${d}`).total));
+      note(`Metabolismo Incomum: Foco recuperado e +${this.hpOf(id)-hp} PV.`);return;
+    }
+    const cost=cmd.kind==="monk-dash"?0:1;
+    if(left<cost)return "Foco insuficiente.";
+    if(cmd.kind==="monk-flurry"&&!monkUnarmed(sheet))return "Artes Marciais indisponíveis com armadura ou escudo.";
+    if(cmd.kind==="monk-dash"||cmd.kind==="monk-wind"){
+      try{this.encounter=dash(this.encounter,id,"bonus");}catch{return "Ação bônus indisponível.";}
+      note(cmd.kind==="monk-wind"?"Passo do Vento: Disparada; desengajar e salto são manuais.":"Passo do Vento: Disparada.");
+    }else if(cmd.kind==="monk-patient"){
+      if(!bonus())return "Ação bônus indisponível.";
+      this.state.dodging=[...new Set([...(this.state.dodging??[]),id])];
+      note("Defesa Paciente: Esquivar; desengajar e benefícios situacionais são manuais.");
+    }else if(cmd.kind==="monk-flurry"){
+      if(!bonus())return "Ação bônus indisponível.";
+      this.now().monkSwings=classLevelOf(sheet,"monk")>=10?3:2;
+      note("Rajada de Golpes: ataques desarmados disponíveis.");
+    }else return "Habilidade indisponível.";
+    this.spendClassResource(id,key,cost);
   }
 
   /** Applies a command already parsed. Returns a message when it is refused. */
@@ -575,6 +749,7 @@ export class Combat {
     const mine = turn !== undefined && (turn === actor.id || actor.gm);
     if (!actor.gm && actor.paused) return "A mesa está pausada.";
     switch (command.op) {
+      case "class-resource": return this.classResource(actor,command);
       case "attack": return mine ? this.attack(turn!, command.target) : "Aguarde o seu turno.";
       case "cast": return mine ? this.cast(turn!, command.spell, command.target,false,command) : "Aguarde o seu turno.";
       case "react": return actor.gm || command.id === actor.id ? this.react(command) : "Só o mestre faz isso por outra pessoa.";
@@ -687,10 +862,18 @@ export class Combat {
               if (left) this.spent.set(key, left); else this.spent.delete(key);
             }
           }
+          // Focus fully recharges; Sorcerous Restoration is once per long rest.
+          this.spent.delete(this.usesKey(id,"focus"));
+          for(const key of ["psi-fighter","psi-rogue"] as const)this.spendClassResource(id,key,-1);
+          const sheet=this.host.sheetOf?.(id), sorcerer=sheet?classLevelOf(sheet,"sorcerer"):0;
+          const restoration=this.usesKey(id,"sorcery-restoration"), debt=this.spent.get(this.usesKey(id,"sorcery"))??0;
+          if(sorcerer>=5&&debt>0&&!this.spent.has(restoration)){
+            this.spendClassResource(id,"sorcery",-Math.min(debt,Math.floor(sorcerer/2)));this.spent.set(restoration,1);
+          }
           // A short rest exceeds the maximum duration of Rage.
           this.on.delete(id);
         }
-        this.record("Descanso curto: Pacto, Magias Assinatura, Surto de Ação e dados de superioridade recuperados; +1 uso de Fúria e Retomar o Fôlego. Demais recursos e Dados de Vida são resolvidos pelo mestre.");
+        this.record("Descanso curto: Pacto, Magias Assinatura, Surto de Ação e dados de superioridade recuperados; +1 uso de Fúria e Retomar o Fôlego. Foco recuperado; +1 dado psiônico por reserva; Restauração Feiticeira quando disponível. Demais recursos e Dados de Vida são resolvidos pelo mestre.");
         return;
       case "rest":
         if (this.encounter) return "Encerre o combate antes de descansar.";
@@ -756,6 +939,16 @@ export class Combat {
     return canWalk(this.host.grid(), cell) && !this.blocks(cell) && !this.host.heroes().some(h => h.x === cell.x && h.y === cell.y);
   }
 
+  private metabolismAvailable(id:string):boolean {
+    if(!this.encounter||this.active()!==id||this.encounter.round!==1||this.spent.has(this.usesKey(id,"monk-metabolism")))return false;
+    const c=active(this.encounter);
+    return c.resources.action===1&&c.resources.bonus===1&&c.resources.movement===c.speed&&!this.now().swings&&!this.now().monkSwings;
+  }
+  private classResourcesFor(id:string) {
+    const sheet=this.host.sheetOf?.(id);
+    const classResources=RESOURCE_KEYS.flatMap(key=>{const max=classResourceMax(sheet,key);const die=classResourceDie(sheet,key);return max?[{id:key,max,left:this.resourceLeft(id,key),...(die?{die}:{})}]:[];});
+    return {classResources, ...(this.active()===id&&this.encounter?{monkStrikes:this.now().monkSwings??0,monkMetabolism:this.metabolismAvailable(id),...(this.now().psiStrikeTarget?{psiStrikeTarget:this.now().psiStrikeTarget}:{})}:{})};
+  }
   private togglesFor(id: string) {
     const sheet = this.host.sheetOf?.(id), found = sheet ? togglesOf(sheet) : [];
     return found.length ? { toggles: found.map(e => ({ id: e.id, name: e.name, on: !!this.on.get(id)?.includes(e.id) && this.hpOf(id) > 0, left: Math.max(0, e.uses - (this.spent.get(this.usesKey(id, e.id)) ?? 0)), ...(e.toggle?.instant ? { instant: true } : {}), ...(e.toggle?.mode ? { mode: e.toggle.mode } : {}), ...(e.toggle?.die && sheet ? { die: e.toggle.die(sheet) } : {}) })) } : {};
@@ -767,7 +960,10 @@ export class Combat {
   }
   private reactionOf(id: string) {
     const c = this.encounter!.combatants.find(x => x.id === id);
-    return { ready: !!c?.resources.reaction, shield: this.canShield(id), dodge: this.canDodge(id), slots: this.slotsLeft(id), shielded: this.state.shielded.includes(id),freeShield:this.freeSpells(id).some(g=>g.spellId==="shield"&&g.available) };
+    const blow=this.state.blows.find(([who])=>who===id)?.[1],sheet=this.host.sheetOf?.(id);
+    const eligible=this.canParry(id)&&!!blow?.melee&&!!blow.lost;
+    const parry=eligible&&!!sheet&&(this.spent.get(this.usesKey(id,"superiority-die"))??0)<superiorityDice(classLevelOf(sheet,"fighter")).count;
+    return { ready: !!c?.resources.reaction, parry, parryFree:eligible&&this.parryFree(id), shield: this.canShield(id), dodge: this.canDodge(id), slots: this.slotsLeft(id), shielded: this.state.shielded.includes(id),freeShield:this.freeSpells(id).some(g=>g.spellId==="shield"&&g.available) };
   }
 
   viewFor(memberId: string, gm: boolean): CombatViewV1 {
@@ -784,7 +980,7 @@ export class Combat {
         exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),
         ...(gm || !npc ? { hp, stats } : {}),
-        ...(!npc && (gm || id === memberId) ? this.togglesFor(id) : {}),
+        ...(!npc && (gm || id === memberId) ? {...this.togglesFor(id),...this.classResourcesFor(id)} : {}),
         ...(this.encounter && (gm || id === memberId) ? { reaction: this.reactionOf(id),slotUsedThisTurn:this.slotUsedThisTurn(id) } : {}),
         ...(!npc&&(gm||id===memberId)?{freeSpells:this.freeSpells(id),castingSources:this.combatCastingSources(id)}:{}),
         ...((gm || id === memberId) && this.availableSlots(id) ? { slots: this.availableSlots(id) } : {}),

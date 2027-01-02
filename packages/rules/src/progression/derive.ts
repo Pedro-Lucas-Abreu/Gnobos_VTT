@@ -212,8 +212,8 @@ export function resourcesOf(sheet: Sheet): [label: string, value: string][] {
     }
     const sub=subclassOf(sheet,id);
     if(sub==="hb-s-fighter-battle-master"&&level>=3){const d=superiorityDice(level);found.push(["Dados de superioridade (capacidade máxima)",`${d.count}d${d.faces}`]);}
-    if((sub==="hb-s-fighter-psi-warrior"||sub==="hb-s-rogue-soulknife")&&level>=3){const d=psionicDice(level);found.push(["Dados de energia psiônica (controle manual)",`${d.count}d${d.faces}`]);}
-    if(sub==="hb-s-barbarian-zealot"&&level>=3)found.push(["Reserva de cura do Fanático (controle manual)",`${zealotHealingDice(level)}d12`]);
+    if((sub==="hb-s-fighter-psi-warrior"||sub==="hb-s-rogue-soulknife")&&level>=3){const d=psionicDice(level);found.push([`Dados de energia psiônica (${CLASS_NAMES[id]})`,`${d.count}d${d.faces}`]);}
+    if(sub==="hb-s-barbarian-zealot"&&level>=3)found.push(["Reserva de cura do Fanático (capacidade máxima)",`${zealotHealingDice(level)}d12`]);
     if(sub==="hb-s-fighter-sorrow-knight"&&level>=3)found.push(["Dados de desespero (controle manual)",level>=15?"5d12":level>=10?"4d10":"3d8"]);
     if(sub==="hb-s-fighter-arcane-archer"&&level>=3)found.push(["Disparos arcanos (controle manual)",`${Math.max(1,abilityMod(sheet.abilities.int))}d${level>=18?12:level>=15?10:level>=10?8:6}`]);
     if (id === "paladin") found.push(["Reserva de Cura pelas Mãos", `${level * 5} PV`]);

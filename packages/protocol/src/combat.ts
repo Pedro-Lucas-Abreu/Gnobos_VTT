@@ -74,7 +74,20 @@ export type StatBlock = Readonly<{
   /** Failed saving throws that can be turned into successes between rests. */
   legendary?: number;
 }>;
+export type ClassResourceOp = { op:"class-resource"; id:string } & (
+  | { kind:"lay-heal"; target:string; amount:number }
+  | { kind:"lay-poison"; target:string }
+  | { kind:"focus-spend"|"sorcery-spend"; amount:number }
+  | { kind:"monk-dash"|"monk-wind"|"monk-flurry"|"monk-patient"|"monk-metabolism" }
+  | { kind:"monk-strike"; target:string }
+  | { kind:"sorcery-create"; level:number }
+  | { kind:"sorcery-convert"; slot:SlotChoice }
+  | { kind:"psi-fighter-die"|"psi-rogue-die"; roll:boolean }
+  | { kind:"psi-strike"; target:string }
+  | { kind:"zealot-heal"; amount:number });
+export type ClassResourceView = Readonly<{ id:"lay-on-hands"|"focus"|"sorcery"|"psi-fighter"|"psi-rogue"|"zealot-healing"; left:number; max:number; die?:number }>;
 export type CombatOp =
+  | ClassResourceOp
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
   | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock; art?: string }
   | { op: "npc:move"; id: string; x: number; y: number }
@@ -94,6 +107,7 @@ export type CombatOp =
 export type Reaction = { op: "react"; id: string } & (
   | ({ kind: "shield" } & SpellCastChoice)
   | { kind: "dodge" }
+  | { kind: "parry"; free?:boolean }
   | { kind: "attack"; target: string }
   | ({ kind: "cast"; spell: CombatSpell["id"]; target: string } & SpellCastChoice)
   /** Anything the table has no button for; `slot` also spends a spell slot. */
@@ -115,10 +129,12 @@ export type FighterViewV1 = Readonly<{
   hides?: readonly Secret[];
   /** Exact numbers: the master sees all, players see only the party's. */
   hp?: number; stats?: StatBlock; build?: Build; slots?: SlotPools; castingSources?: Readonly<Record<string,readonly CastingSourceView[]>>; freeSpells?: readonly FreeSpellView[]; slotUsedThisTurn?: boolean;
+  classResources?: readonly ClassResourceView[];
+  monkStrikes?: number; monkMetabolism?: boolean; psiStrikeTarget?:string;
   /** Abilities to switch on, sent to the master and to the character's own player. */
   toggles?: readonly { id: string; name: string; on: boolean; left: number; instant?: boolean; mode?: "heal" | "manual-die"; die?: number }[];
   /** What can be done with the reaction right now; for the master and the character's own player. */
-  reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean; freeShield?: boolean }>;
+  reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean; freeShield?: boolean; parry?:boolean; parryFree?:boolean }>;
 }>;
 export type CombatViewV1 = Readonly<{
   active: boolean; round: number;
@@ -175,6 +191,20 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
   const o = payload as Record<string, unknown>, op = o.op;
   if (op === "start" || op === "end" || op === "next" || op === "dash" || op === "rest" || op === "short-rest") return exact(o, ["op"]) ? { op } : undefined;
+  if (op === "class-resource") {
+    const {id,kind}=o;
+    if(!ident(id))return;
+    if(kind==="lay-heal"&&exact(o,["op","id","kind","target","amount"])&&ident(o.target)&&int(o.amount,1,100))return {op,id,kind,target:o.target,amount:o.amount as number};
+    if((kind==="lay-poison"||kind==="monk-strike")&&exact(o,["op","id","kind","target"])&&ident(o.target))return {op,id,kind,target:o.target};
+    if((kind==="focus-spend"||kind==="sorcery-spend")&&exact(o,["op","id","kind","amount"])&&int(o.amount,1,20))return {op,id,kind,amount:o.amount as number};
+    if((kind==="monk-dash"||kind==="monk-wind"||kind==="monk-flurry"||kind==="monk-patient"||kind==="monk-metabolism")&&exact(o,["op","id","kind"]))return {op,id,kind};
+    if(kind==="sorcery-create"&&exact(o,["op","id","kind","level"])&&int(o.level,1,5))return {op,id,kind,level:o.level as number};
+    if(kind==="sorcery-convert"&&exact(o,["op","id","kind","slot"])){const parsed=parseCastChoice(o);if(parsed?.slot)return {op,id,kind,slot:parsed.slot};}
+    if((kind==="psi-fighter-die"||kind==="psi-rogue-die")&&exact(o,["op","id","kind","roll"])&&typeof o.roll==="boolean")return {op,id,kind,roll:o.roll};
+    if(kind==="psi-strike"&&exact(o,["op","id","kind","target"])&&ident(o.target))return {op,id,kind,target:o.target};
+    if(kind==="zealot-heal"&&exact(o,["op","id","kind","amount"])&&int(o.amount,1,7))return {op,id,kind,amount:o.amount as number};
+    return;
+  }
   if (op === "cast") {
     const spell = COMBAT_SPELLS.find(s => s.id === o.spell);
     const cast=parseCastChoice(o);
@@ -192,6 +222,7 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
     const { id, kind } = o;
     if (!ident(id)) return;
     if(kind==="dodge")return exact(o,["op","id","kind"])?{op,id,kind}:undefined;
+    if(kind==="parry"){const free=o.free;return exact(o,["op","id","kind",...(free!==undefined?["free"]:[])])&&(free===undefined||typeof free==="boolean")?{op,id,kind,...(typeof free==="boolean"?{free}:{})}:undefined;}
     if(kind==="shield"){const cast=parseCastChoice(o);return cast&&exact(o,["op","id","kind",...castKeys(o)])?{op,id,kind,...cast}:undefined;}
     if (kind === "attack") return exact(o, ["op", "id", "kind", "target"]) && ident(o.target) ? { op, id, kind, target: o.target } : undefined;
     if (kind === "cast") {

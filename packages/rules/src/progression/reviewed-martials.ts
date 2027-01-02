@@ -24,7 +24,7 @@ export function registerMartialSubclasses(reviewed:ReviewedBuilder):Partial<Reco
     ]),
     reviewed("barbarian","zealot","Caminho do Fanático (Path of the Zealot)",2024,roll20("Path of the Zealot"),[
       [3,"divine-fury","Fúria divina",manual+"dano radiante ou necrótico no primeiro acerto de cada turno em Fúria, com escala de nível de Bárbaro."],
-      [3,"warrior-gods","Guerreiro dos deuses","A ficha exibe a capacidade de dados d12 para autocura conforme nível de Bárbaro. Cura, gasto e recuperação no descanso longo: manuais."],
+      [3,"warrior-gods","Guerreiro dos deuses","Reserva de dados d12 de autocura pelo botão de ação bônus; gasto e recuperação no descanso longo controlados pelo servidor."],
       [6,"fanatical-focus","Foco fanático",manual+"repetição de uma resistência mal sucedida por Fúria, somando bônus de dano da Fúria."],
       [10,"presence","Presença fanática",manual+"brado fortalece temporariamente ataques e resistências de aliados, com uso limitado ou recarga por Fúria."],
       [14,"rage-gods","Fúria dos deuses",manual+"transformação temporária na ativação da Fúria, com voo, resistências específicas e proteção reativa contra queda a 0 PV."],
@@ -52,7 +52,7 @@ export function registerMartialSubclasses(reviewed:ReviewedBuilder):Partial<Reco
       [18,"ultimate-superiority","Superioridade suprema","Dados de superioridade passam a d12."],
     ]),
     reviewed("fighter","psi-warrior","Guerreiro Psiônico (Psi Warrior)",2024,roll20("Psi Warrior"),[
-      [3,"psionic-power","Poder psiônico","A ficha exibe capacidade de dados exclusiva para proteção, dano e movimento telecinético. Gasto, recuperação e resolução manuais."],
+      [3,"psionic-power","Poder psiônico","Reserva exclusiva com gasto, rolagem e recuperação automática. Golpe Psiônico opcional após acerto de arma; proteção e movimento telecinético manuais."],
       [7,"adept","Adepto telecinético",manual+"salto com deslocamento aéreo temporário e controle adicional após golpe psiônico."],
       [10,"guarded-mind","Mente protegida","Resistência psíquica permanente; gasto de dado psiônico para encerrar medo ou encanto permanece manual."],
       [15,"bulwark","Baluarte de energia",manual+"proteção telecinética fornece meia cobertura temporária a criaturas escolhidas."],
@@ -131,7 +131,7 @@ export function registerMartialSubclasses(reviewed:ReviewedBuilder):Partial<Reco
       [17,"death-strike","Golpe mortal",manual+"ataque furtivo na primeira rodada pode dobrar dano se alvo falhar na resistência de Constituição."],
     ]),
     reviewed("rogue","soulknife","Lâmina da Alma (Soulknife)",2024,roll20("Soulknife"),[
-      [3,"psionic-power","Poder psiônico","A ficha exibe capacidade de dados própria para testes proficientes e conexão telepática. Gasto, recuperação e resolução manuais."],
+      [3,"psionic-power","Poder psiônico","Reserva própria com gasto, rolagem e recuperação automática. Testes condicionais e conexão telepática ficam manuais; registre o gasto apenas quando aplicável."],
       [3,"psychic-blades","Lâminas psíquicas",manual+"armas manifestadas de energia psíquica com propriedades próprias e opção de segundo ataque por ação bônus."],
       [9,"soul-blades","Lâminas da alma",manual+"dado psiônico pode corrigir ataque errado ou alimentar teleporte."],
       [13,"veil","Véu psíquico",manual+"invisibilidade temporária; gasto de dado psiônico pode recuperar o uso."],
