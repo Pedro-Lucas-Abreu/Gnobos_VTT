@@ -51,6 +51,31 @@ function bolt(g: Brush, from: Point, to: Point, seed: number, width: number, col
 /** What travels from the caster to the target; `p` goes from 0 to 1 until the hit. */
 function travel(g: Brush, element: Element, shape: string, from: Point, to: Point, p: number, seed: number, color: number) {
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
+  if (element === "thunder") {
+    // Ripples of pressure rolling forward, each a widening arc.
+    for (let i = 0; i < 4; i++) {
+      const q = clamp(p * 1.35 - i * .14);
+      if (!q || q >= 1) continue;
+      const centre = mix(from, to, q), reach = 9 + q * 13;
+      let last = polar(centre, angle - 1.1, reach);
+      for (let step = 1; step <= 8; step++) {
+        const next = polar(centre, angle - 1.1 + step * .275, reach);
+        g.lineStyle(4 - i * .7, i % 2 ? 0xffffff : color, 1 - i * .18); g.lineBetween(last.x, last.y, next.x, next.y);
+        last = next;
+      }
+    }
+    return;
+  }
+  if (element === "psychic") {
+    // Two thoughts twisting around each other on the way.
+    for (const side of [-1, 1]) for (let tail = 0; tail < 14; tail++) {
+      const q = p - tail * .035;
+      if (q < 0) break;
+      const on = mix(from, to, q), sway = Math.sin(q * Math.PI * 4) * 16 * side;
+      glow(g, { x: on.x - Math.sin(angle) * sway, y: on.y + Math.cos(angle) * sway }, 4.5 - tail * .28, side > 0 ? color : 0x9a5cff, 1 - tail / 15);
+    }
+    return;
+  }
   if (element === "lightning") { bolt(g, from, mix(from, to, clamp(p * 1.5)), seed + Math.floor(p * 8), 2, color, 1); return; }
   if (element === "force") {
     // Three darts on their own curves, one after the other.
@@ -137,6 +162,37 @@ function burst(g: Brush, element: Element, at: Point, p: number, seed: number, c
       particles(16, (i, _a, _f, q) => glow(g, { x: q.x, y: q.y + p * p * 22 }, (2 + noise(seed + 7, i) * 3) * fade + .5, color, fade), 34);
       for (let i = 0; i < 6; i++) ring(g, { x: at.x + (noise(seed, i) - .5) * 34, y: at.y + 10 - p * 18 * noise(seed + 1, i) }, 2 + noise(seed + 2, i) * 4, 1.5, color, fade);
       break;
+    case "thunder":
+      // Shock rings one after another and cracks in the ground.
+      for (let i = 0; i < 4; i++) { const q = clamp(p * 1.5 - i * .17); if (q > 0) ring(g, at, 4 + ease(q) * 46, 6 * (1 - q) + 1, i % 2 ? 0xffffff : color, 1 - q); }
+      for (let i = 0; i < 7; i++) bolt(g, polar(at, i * .9, 5), polar(at, i * .9 + noise(seed, i) * .5, 14 + out * 26), seed + i, 1.6 * fade + .4, color, fade * fade);
+      particles(14, (_i, angle, _f, q) => diamond(g, q, angle, 4 * fade + 1, 2 * fade, 0xc9d0ff, fade), 50, 10);
+      break;
+    case "poison":
+      // A murky cloud that swells, churns and drifts up.
+      for (let i = 0; i < 16; i++) {
+        const angle = noise(seed, i) * Math.PI * 2 + p * (i % 2 ? 1.6 : -1.6), far = (6 + noise(seed + 1, i) * 22) * (.4 + out * .8);
+        const on = polar(at, angle, far);
+        glow(g, { x: on.x, y: on.y - p * 20 * noise(seed + 2, i) }, 4 + noise(seed + 3, i) * 6 * (.5 + out), [color, 0x4c8f3a, 0x7a4fa0][i % 3]!, fade * .42);
+      }
+      for (let i = 0; i < 8; i++) { const q = (p * 1.7 + noise(seed + 4, i)) % 1; ring(g, { x: at.x + (noise(seed + 5, i) - .5) * 38, y: at.y + 12 - q * 36 }, 1.5 + q * 3, 1.5, 0xc4f5a6, fade * (1 - q)); }
+      break;
+    case "psychic": {
+      // Wavering halos closing in on the mind, then a pulse from inside it.
+      const head = { x: at.x, y: at.y - 8 };
+      for (let i = 0; i < 3; i++) {
+        const radius = (34 - i * 8) * (1 - clamp(p * 1.6)) + 8 + i * 4;
+        let last = polar(head, p * 6, radius);
+        for (let step = 1; step <= 20; step++) {
+          const angle = p * 6 + step * Math.PI / 10, next = polar(head, angle, radius + Math.sin(angle * 5 + p * 30 + i) * 3);
+          g.lineStyle(2, i === 1 ? 0x9a5cff : color, fade); g.lineBetween(last.x, last.y, next.x, next.y);
+          last = next;
+        }
+      }
+      if (p > .45) ring(g, head, (p - .45) * 70, 3 * fade + 1, 0xffffff, fade * 1.6);
+      for (let i = 0; i < 6; i++) { const angle = i * Math.PI / 3 - p * 7; diamond(g, polar(head, angle, 18 + out * 10), angle + Math.PI / 2, 6 * fade, 2 * fade, 0xffd3ee, fade); }
+      break;
+    }
     case "heal":
       ring(g, { x: at.x, y: at.y + 10 - out * 26 }, 18, 2, color, fade);
       ring(g, { x: at.x, y: at.y + 10 - ease(clamp(p * 1.6 - .5)) * 26 }, 14, 2, color, fade);
@@ -173,6 +229,9 @@ function blast(g: Brush, element: Element, area: Area, origin: Point, p: number,
       if (element === "fire") glow(g, { x, y: y - q * 22 }, (2 + noise(own + 3, k) * 5) * (1 - q), [0xffd04a, 0xff8c3b, 0xe0401c][k]!, fade);
       else if (element === "cold") diamond(g, { x: x + q * (cell.x - origin.x) / far * 14, y: y + q * (cell.y - origin.y) / far * 14 }, Math.atan2(cell.y - origin.y, cell.x - origin.x), 7 * (1 - q) + 2, 2, 0xcff4ff, fade);
       else if (element === "lightning") bolt(g, { x, y }, { x: cell.x + (noise(own + 4, k) - .5) * 30, y: cell.y + (noise(own + 5, k) - .5) * 30 }, own + k + Math.floor(p * 16), 1, color, fade * flare);
+      else if (element === "thunder") ring(g, { x: cell.x, y: cell.y }, 3 + flare * 11, 2.5, k % 2 ? 0xffffff : color, flare * fade * .7);
+      else if (element === "poison") glow(g, { x: x + Math.sin(q * 6 + k) * 5, y: y - q * 14 }, 3 + noise(own + 3, k) * 6, [color, 0x4c8f3a, 0x7a4fa0][k]!, a * .45);
+      else if (element === "psychic") diamond(g, { x: x + Math.sin(p * 20 + own) * 4, y: y - q * 10 }, p * 12 + k, 5 * (1 - q) + 1, 1.5, k % 2 ? 0x9a5cff : color, a);
       else glow(g, { x, y: y - q * 12 }, 1.5 + noise(own + 3, k) * 3, color, a);
     }
   });

@@ -139,6 +139,36 @@ const SOUNDS = {
       k.hiss("bandpass", 3000, 1200, HIT + at, .12, .3, .002, 2);
     }
   }],
+  // Air gathering, then a slam of pressure that shakes the room: no spark, all weight.
+  thunder: [2.2, .4, k => {
+    k.hiss("lowpass", 150, 900, 0, HIT, .35, .33);
+    k.tone("sine", 95, 28, HIT, 1.2, 1, .004);
+    k.tone("triangle", 140, 42, HIT, .5, .6, .003);
+    k.hiss("lowpass", 1400, 70, HIT, .5, 1, .002);
+    for (const [at, level] of [[.22, .5], [.48, .32], [.8, .18]] as const) {
+      k.tone("sine", 70, 34, HIT + at, .35, level, .01);
+      k.hiss("lowpass", 500, 80, HIT + at, .4, level, .02);
+    }
+  }],
+  // Gas escaping and a sick, gurgling churn.
+  poison: [2, .22, k => {
+    k.hiss("highpass", 2500, 4500, 0, HIT + .5, .3, .3);
+    k.hiss("bandpass", 1300, 500, HIT, 1.2, .55, .12, 2);
+    k.tone("sawtooth", 98, 62, HIT, 1.1, .12, .1, [9, 14]);
+    for (let i = 0; i < 30; i++) {
+      const at = HIT + k.next() * 1.1, f = 90 + k.next() * 220;
+      k.tone("sine", f, f * 1.7, at, .05 + k.next() * .08, .28, .01);
+    }
+  }],
+  // A swell played backwards and a warbling ring inside the head.
+  psychic: [2.2, .5, k => {
+    k.tone("sine", 300, 900, 0, HIT, .25, HIT, [14, 40]);
+    k.hiss("bandpass", 600, 4000, 0, HIT, .25, HIT * .8, 6);
+    k.tone("sine", 880, 830, HIT, 1.2, .3, .01, [7, 90]);
+    k.tone("sine", 933, 990, HIT, 1.2, .24, .01, [11, 70]);
+    k.tone("triangle", 220, 207, HIT, 1.3, .22, .05, [5, 12]);
+    k.tone("sine", 60, 45, HIT, .5, .5, .005);
+  }],
   // Soft notes climbing, with a shimmer.
   heal: [2.2, .55, k => {
     chime(k, [440, 554.37, 659.25, 880], .08, .14, 1.1, .2);

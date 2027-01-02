@@ -11,7 +11,7 @@ PT = {"fire-bolt": "Raio de Fogo", "ray-of-frost": "Raio de Gelo", "sacred-flame
       "shield": "Escudo Arcano", "light": "Luz", "mage-hand": "Mãos Mágicas", "bless": "Bênção",
       "lightning-bolt": "Relâmpago", "invisibility": "Invisibilidade", "counterspell": "Contrafeitiço"}
 COLORS = {"Fire": "#ff8c3b", "Cold": "#8fd8ff", "Lightning": "#bfe4ff", "Radiant": "#ffe9a3",
-          "Necrotic": "#9b7bb5", "Acid": "#b6e35a", "Poison": "#7ccf6b", "Force": "#c79bff"}
+          "Necrotic": "#9b7bb5", "Acid": "#b6e35a", "Poison": "#7ccf6b", "Force": "#c79bff", "Thunder": "#7d8cff", "Psychic": "#ff6ec7"}
 ACTIONS = {"Action": "1 ação", "Bonus Action": "1 ação bônus", "Reaction": "Reação"}
 
 spells = []

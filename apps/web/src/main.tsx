@@ -1,3 +1,4 @@
+import {damageColor} from "./core/spell-sound.ts";
 import {ABILITY_IDS,ABILITY_NAMES,type AbilityId,spellArea,spellHit} from "@gnobos/protocol";
 import {areaOn,caughtIn} from "./core/area.ts";
 import {topSlot} from "../../../packages/rules/src/progression/derive.ts";
@@ -62,7 +63,7 @@ function LiveTable({session}:{session:TableSession}){
     // An area is shown first; a second tap on the same square casts it.
     if(area&&(aim?.x!==cell.x||aim.y!==cell.y)){setAim(cell);return;}
     const hit=area&&spellHit(casting.resolution,casting.description);
-    session.features.send(SPELL_CAST,{name:casting.aliases[0]??casting.name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(area?{area}:{}),...(hit?{hit}:{}),...(slot>casting.level?{slot}:{}),...(casting.id==="srd-2024:hex"?{ability:hexed}:{})});
+    session.features.send(SPELL_CAST,{name:casting.aliases[0]??casting.name,level:casting.level,visual:casting.visual.kind,color:damageColor(casting.visual.color,casting.resolution.damage),x:cell.x,y:cell.y,...(area?{area}:{}),...(hit?{hit}:{}),...(slot>casting.level?{slot}:{}),...(casting.id==="srd-2024:hex"?{ability:hexed}:{})});
     setCasting(null);setAim(null);
   }
   const [editing,setEditing]=useState(false),[working,setWorking]=useState(false),[message,setMessage]=useState("");
