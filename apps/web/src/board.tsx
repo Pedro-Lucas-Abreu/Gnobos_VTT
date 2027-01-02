@@ -3,6 +3,7 @@ import * as Phaser from "phaser";
 import { spriteFrame } from "@gnobos/world/characters/appearance";
 import type { FogImage } from "./core/map-memory.ts";
 import {areaCells,distanceText,spellCells,squares} from "@gnobos/protocol";
+import {areaOn} from "./core/area.ts";
 import type { ActiveEffect,ActiveImpact,ActiveMark, LoadedSprite } from "./core/use-features.ts";
 import type { PublicPoi } from "@gnobos/world/interactions/model";
 import { decodeAppearanceId } from "@gnobos/world/characters/ref";
@@ -245,8 +246,8 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         // Aimed at a token, a spell goes to where it is drawn, which for a big one is its middle.
         const spot=(cell:Cell)=>{const found=Object.entries(view.players).find(([,a])=>a.x===cell.x&&a.y===cell.y);return (found&&this.positions.get(found[0]))||mid(hex,cell);};
         for(const e of current.current.effects){
-          const cells=e.area?spellCells(e.area,e.from,e,hex).filter(inside):undefined;
-          drawSpell(this.magic,e,spot(e.from),spot(e),(now-e.at)/SPELL_MS,e.key,cells&&{shape:e.area!.shape,cells:cells.map(c=>mid(hex,c))});
+          const cells=e.area?areaOn(scene.grid,e.area,e.from,e):undefined;
+          drawSpell(this.magic,e,spot(e.from),spot(e),(now-e.at)/SPELL_MS,e.key,cells&&{shape:e.area!.shape,cells:cells.map(c=>mid(hex,c)),walled:cells.length<spellCells(e.area!,e.from,e,hex).filter(inside).length});
         }
         this.showMarks(now);
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}

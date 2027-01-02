@@ -27,7 +27,9 @@ export function withDefences(monster:Monster):Monster{
   const multi=entries.find(([name])=>name==="Multiattack")?.[1].match(/makes (\w+)/)?.[1];
   const size={Large:2,Huge:3,Gargantuan:4}[monster.lines[0]?.split(" ")[0] as "Large"];
   const resist=listed("Resistances"),immune=listed("Immunities"),vulnerable=listed("Vulnerabilities");
+  const scores=monster.lines.map(l=>["STR","DEX","CON","INT","WIS","CHA"].map(a=>new RegExp(`\\b${a} (\\d+)`).exec(l)?.[1])).find(s=>s.every(Boolean));
   return {...monster,stats:{...monster.stats,
+    ...(scores?{saves:scores.map(n=>Math.floor((Number(n)-10)/2))}:{}),
     ...(hit&&DAMAGE_KINDS.includes(hit)?{damageType:hit}:{}),
     ...(resist.length?{resist}:{}),...(immune.length?{immune}:{}),...(vulnerable.length?{vulnerable}:{}),
     ...(size?{size}:{}),

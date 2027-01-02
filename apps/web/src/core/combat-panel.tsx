@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {COMBAT_CONDITIONS,CONDITION_INFO,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,type DamageKind,MAX_EXHAUSTION,exhaustionText,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
+import {BlastPanel} from "./blast-panel.tsx";
 import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
 import type {Monster} from "../../../../packages/rules/src/monsters2024.ts";
@@ -17,7 +18,7 @@ const DEFENCES=[["resist","Resistente"],["immune","Imune"],["vulnerable","Vulner
 function StatForm({initial,label,disabled,onSave}:{initial:StatBlock;label:string;disabled?:boolean;onSave:(stats:StatBlock)=>void}){
   const [draft,setDraft]=useState<Record<string,string>>({});
   const value=(k:Field)=>draft[k]??String(initial[k]);
-  const [extra,setExtra]=useState(()=>({size:initial.size,damageType:initial.damageType,attacks:initial.attacks,legendary:initial.legendary,resist:initial.resist??[],immune:initial.immune??[],vulnerable:initial.vulnerable??[]}));
+  const [extra,setExtra]=useState(()=>({saves:initial.saves,size:initial.size,damageType:initial.damageType,attacks:initial.attacks,legendary:initial.legendary,resist:initial.resist??[],immune:initial.immune??[],vulnerable:initial.vulnerable??[]}));
   const defence=(kind:DamageKind)=>DEFENCES.find(([k])=>extra[k].includes(kind))?.[0]??"";
   const defend=(kind:DamageKind,as:string)=>setExtra({...extra,...Object.fromEntries(DEFENCES.map(([k])=>[k,[...extra[k].filter(t=>t!==kind),...(k===as?[kind]:[])]]))});
   const parsed=parseStats({...Object.fromEntries(FIELDS.map(([k])=>[k,k==="damage"?value(k).replace(/\s/g,""):value(k).trim()===""?NaN:Number(value(k))])),
@@ -47,6 +48,8 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   const [chosen,setChosen]=useState<Monster|null>(null);
   const monsters=useMonsters(gm&&(adding||Boolean(selected)));
   const [suggested,setSuggested]=useState<StatBlock|null>(null),[chosenBuild,setBuild]=useState<Build|null|undefined>(undefined);
+  // The latest area spell waits here until the master settles or dismisses it.
+  const blast=gm?[...features.effects].reverse().find(e=>e.area):undefined,[settled,setSettled]=useState(0);
   if(!combat)return null;
   const byId=new Map(combat.fighters.map(f=>[f.id,f])),me=byId.get(combat.you);
   const turn=combat.turn?byId.get(combat.turn):undefined,mine=combat.active&&(gm||combat.turn===combat.you);
@@ -57,6 +60,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   const reactor=gm?target:me,off=!!reactor&&reactor.id!==combat.turn,ready=reactor?.reaction;
   return <section className="combat-panel" aria-label="Combate">
     <div className="rule"/><h3>{combat.active?`Combate · rodada ${combat.round}`:"Combate"}</h3>
+    {blast&&blast.key>settled&&<BlastPanel key={blast.key} session={session} effect={blast} onDone={()=>setSettled(blast.key)}/>}
     {combat.active&&<p className="muted" data-testid="turn">Turno: <strong>{turn?turn.name:"mestre"}</strong>{combat.turn===combat.you?" (você)":""}</p>}
     {combat.resources&&<p className="muted">Movimento: {combat.resources.movement} · Ação: {combat.resources.action?"disponível":"usada"} · Ação bônus: {combat.resources.bonus?"disponível":"usada"} · Reação: {combat.resources.reaction?"disponível":"usada"}{combat.resources.attacks?` · Ataques restantes: ${combat.resources.attacks}`:""} · Espaços de magia: {combat.resources.slots}</p>}
     {mine&&actor?.toggles?.filter(t=>t.instant).map(t=><button className="subtle prepare-button" key={t.id} disabled={!online||!t.left} onClick={()=>session.fight({op:"effect",id:actor.id,effect:t.id,on:true})}>{t.name} ({t.left})</button>)}

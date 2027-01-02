@@ -1,6 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {spellArea,spellCells,parseTableCommand} from "../../protocol/src/index.ts";
+import {spellArea,spellCells,spellHit,parseTableCommand,parseCombatOp} from "../../protocol/src/index.ts";
+import {makeGrid} from "../../world/src/terrain.ts";
+import {reachedCells} from "../../world/src/maps/lighting.ts";
 
 test("areas are read from the SRD wording and from Portuguese",()=>{
   assert.deepEqual(spellArea("20-foot-radius Sphere",false),{shape:"sphere",size:4});
@@ -31,4 +33,28 @@ test("the area of a cast is validated",()=>{
   assert.ok(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:4}}));
   assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:400}}),undefined);
   assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"blob",size:1}}),undefined);
+});
+
+test("walls cut the area off",()=>{
+  const open=makeGrid(12,5);
+  // A wall down column 5.
+  const walled={...open,cells:open.cells.map((t,i)=>i%12===5?3 as const:t)};
+  const ball=spellCells({shape:"sphere",size:4},{x:1,y:2},{x:3,y:2});
+  const left=reachedCells(walled,{x:3,y:2},ball);
+  assert.ok(reachedCells(open,{x:3,y:2},ball).some(c=>c.x===7));
+  assert.ok(left.length&&left.every(c=>c.x<5));
+});
+
+test("reads what a spell does to those caught",()=>{
+  assert.deepEqual(spellHit({kind:"save",ability:"dexterity",damage:"8d6 Fire"},"or half as much damage on a successful one"),{dice:"8d6",type:"fire",save:"dex",half:true});
+  assert.deepEqual(spellHit({kind:"save",ability:"constitution",damage:"2d6 + 2 fogo"},"sem nada"),{dice:"2d6+2",type:"fire",save:"con",half:false});
+  assert.equal(spellHit({kind:"utility",damage:""},""),undefined);
+});
+
+test("the blast command is parsed strictly",()=>{
+  const blast={op:"blast",name:"Bola de Fogo",dice:"8d6",type:"fire",save:"dex",dc:15,half:true,targets:[{id:"a",outcome:"roll"}]};
+  assert.ok(parseCombatOp(blast));
+  assert.equal(parseCombatOp({...blast,dice:"999d6"}),undefined);
+  assert.equal(parseCombatOp({...blast,targets:[{id:"a",outcome:"roll"},{id:"a",outcome:"fail"}]}),undefined);
+  assert.equal(parseCombatOp({...blast,targets:[]}),undefined);
 });

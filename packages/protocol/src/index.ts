@@ -1,4 +1,5 @@
-import { AREA_SHAPES, type SpellArea } from "./marks.ts";
+import { DAMAGE_KINDS } from "./combat.ts";
+import { AREA_SHAPES, BLAST_DICE, type SpellArea, type SpellHit } from "./marks.ts";
 import { BACKUP_CHUNK, MAX_BACKUP_PARTS } from "./backup.ts";
 export const ROOM = "gnobos_table";
 export const DIRECTIONS = ["up", "down", "left", "right", "upleft", "upright", "downleft", "downright"] as const;
@@ -33,7 +34,7 @@ export function playerName(value: unknown): string {
     : "Aventureiro";
 }
 
-import { parseCreation, parsePicks, type Creation, type Picks } from "./sheet.ts";
+import { ABILITY_IDS, parseCreation, parsePicks, type Creation, type Picks } from "./sheet.ts";
 export * from "./integration.ts";
 export * from "./map.ts";
 export * from "./conditions.ts";
@@ -157,7 +158,7 @@ export const POI_VIEW = "poi:view", POI_GM = "poi:gm", NOTICE = "table:notice";
 export const SPRITE_ID = /^sprite:[0-9a-f]{32}$/;
 export const SPELL_VISUALS = ["none", "projectile", "beam", "circle", "burst"] as const;
 /** Cosmetic announcement only: no damage, resources or turns are resolved. */
-export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; area?: SpellArea };
+export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; area?: SpellArea; hit?: SpellHit };
 export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number } };
 export type Notice = { ok: boolean; text: string };
 
@@ -302,7 +303,7 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
     if (d && typeof d.id === "string" && SPRITE_ID.test(d.id)) return { type, id: d.id };
   }
   if (type === "spell:cast") {
-    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["area"]);
+    const d = exact(payload, ["name", "level", "visual", "color", "x", "y"], ["area", "hit"]);
     if (!d || typeof d.name !== "string" || d.name.length > 120 || !uint(d.level, 9) || !uint(d.x, 65535) || !uint(d.y, 65535)) return;
     const name = d.name.replace(/[\u0000-\u001F\u007F]/g, "").trim();
     const visual = SPELL_VISUALS.find(v => v === d.visual);
@@ -313,7 +314,14 @@ function parseFeatureCommand(type: unknown, payload: unknown): TableCommand | un
       if (!a || !shape || !uint(a.size, 40) || !a.size) return;
       area = { shape, size: a.size };
     }
-    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(area ? { area } : {}) } };
+    let hit: SpellHit | undefined;
+    if (d.hit !== undefined) {
+      const h = exact(d.hit, ["dice", "type", "save", "half"]);
+      const type = DAMAGE_KINDS.find(k => k === h?.type), save = h?.save === null ? null : ABILITY_IDS.find(a => a === h?.save);
+      if (!h || typeof h.dice !== "string" || !BLAST_DICE.test(h.dice) || !type || save === undefined || typeof h.half !== "boolean") return;
+      hit = { dice: h.dice, type, save, half: h.half };
+    }
+    return { type, spell: { name, level: d.level, visual, color: d.color.toLowerCase(), x: d.x, y: d.y, ...(area ? { area } : {}), ...(hit ? { hit } : {}) } };
   }
   if (type === "poi:interact") {
     const d = exact(payload, ["poiId", "expectedRevision"], ["answer"]);

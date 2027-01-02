@@ -1,3 +1,5 @@
+import { DAMAGE_KINDS, DAMAGE_TYPE_NAMES, type DamageKind } from "./combat.ts";
+import { ABILITY_IDS, type AbilityId } from "./sheet.ts";
 import { center, reach } from "../../world/src/hex.ts";
 // Ruler, spell areas and ping: pointing at the map. They change nothing in the game.
 export const MARK = "map:mark", MARK_SHOWN = "map:shown";
@@ -73,4 +75,18 @@ export function spellArea(text: string, self: boolean): SpellArea | undefined {
     // 1,5 m is one square of 5 feet.
     if (m) return found(shape, Number(m[1]!.replace(",", ".")) / 1.5 * 5);
   }
+}
+
+/** What an area spell does to whoever is caught in it. */
+export type SpellHit = { dice: string; type: DamageKind; save: AbilityId | null; half: boolean };
+export const BLAST_DICE = /^([1-9]|[1-5]\d|6[0-4])d(4|6|8|10|12|20)([+-]\d{1,3})?$/;
+
+/** Reads the damage of a spell, such as "8d6 Fire" or "2d6 fogo". */
+export function spellHit(resolution: { kind: string; ability?: string | null; damage: string }, text: string): SpellHit | undefined {
+  const damage = resolution.damage.toLowerCase();
+  const dice = /\d{1,2}d\d{1,2}(?:\s*[+-]\s*\d{1,3})?/.exec(damage)?.[0].replace(/\s/g, "");
+  if (!dice || !BLAST_DICE.test(dice)) return;
+  const type = DAMAGE_KINDS.find(k => damage.includes(k) || damage.includes(DAMAGE_TYPE_NAMES[k].toLowerCase())) ?? "force";
+  const save = resolution.kind === "save" ? ABILITY_IDS.find(a => resolution.ability?.startsWith(a)) ?? "dex" : null;
+  return { dice, type, save, half: /half as much|half damage|metade/i.test(text) };
 }

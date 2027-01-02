@@ -1,7 +1,7 @@
 import { footprint, reach } from "../../../packages/world/src/hex.ts";
 import { attacksPerAction } from "../../../packages/rules/src/progression/derive.ts";
 import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
-import type { Sheet } from "@gnobos/protocol";
+import { ABILITY_IDS, ABILITY_NAMES, DAMAGE_TYPE_NAMES, saveMod, type AbilityId, type Blast, type Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
 import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
@@ -458,6 +458,50 @@ export class Combat {
     this.record(`${name} ${done}.`, this.hidden(id) ? null : `${name} ${done}.`);
   }
 
+  private saveBonus(id: string, ability: AbilityId) {
+    const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id);
+    if (sheet) return saveMod(sheet, ability);
+    const stats = this.statsOf(id);
+    // Without ability scores, the initiative bonus stands in for Dexterity.
+    return stats.saves?.[ABILITY_IDS.indexOf(ability)] ?? (ability === "dex" ? stats.initiative : 0);
+  }
+
+  private blast(command: Blast): string | undefined {
+    const targets = command.targets.filter(t => this.position(t.id));
+    if (!targets.length) return "Alvo indisponível.";
+    const rolled = Math.max(0, rollExpression(command.dice).total), { save, type } = command;
+    const full: string[] = [], seen: string[] = [];
+    for (const { id, outcome } of targets) {
+      const held = this.conditions.get(id) ?? [];
+      let passed = false, legendary = false;
+      if (save) {
+        const auto = (save === "str" || save === "dex") && failsDexSave(held);
+        passed = outcome === "save" || outcome === "roll" && !auto
+          && rollExpression("1d20", save === "dex" && slowsDexSave(held) ? "disadvantage" : "normal").total + this.saveBonus(id, save) - this.penalty(id) >= command.dc;
+        const left = this.npcs.has(id) ? (this.statsOf(id).legendary ?? 0) - (this.resisted.get(id) ?? 0) : 0;
+        if (!passed && outcome === "roll" && left > 0) {
+          this.resisted.set(id, (this.resisted.get(id) ?? 0) + 1);
+          passed = legendary = true;
+        }
+      }
+      // Evasion: rogues and monks from level 7 take nothing or half on Dexterity saves.
+      const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id);
+      const evasion = save === "dex" && command.half && !!sheet && ["rogue", "monk"].includes(sheet.classId) && sheet.level >= 7 && this.canAct(id);
+      const half = Math.floor(rolled / 2);
+      const taken = evasion ? (passed ? 0 : half) : passed ? (command.half ? half : 0) : rolled;
+      const before = this.hpOf(id), dealt = taken ? this.harm(id, type, taken) : 0;
+      if (taken) this.blow(id, { lost: before - this.hpOf(id), total: null, critical: false, missile: false });
+      const result = `${this.nameOf(id)} ${dealt}${save ? ` (${legendary ? "Resistência Lendária" : passed ? "passou" : "falhou"}${evasion ? ", Evasão" : ""}${taken ? this.reduced(id, type, taken, dealt) : ""})` : taken ? this.reduced(id, type, taken, dealt) : ""}${before && !this.hpOf(id) ? " e caiu" : ""}`;
+      full.push(result);
+      if (!this.hidden(id)) seen.push(result);
+      const at = this.position(id)!;
+      this.host.impact?.({ x: at.x, y: at.y, kind: dealt ? "damage" : "miss", amount: dealt, critical: false });
+    }
+    const head = `${command.name}: ${rolled} de dano de ${DAMAGE_TYPE_NAMES[type].toLowerCase()}`;
+    this.record(`${head}${save ? `, CD ${command.dc} ${ABILITY_NAMES[save]}` : ""} — ${full.join("; ")}.`,
+      seen.length ? `${head} — ${seen.join("; ")}.` : null);
+  }
+
   /** Applies a command already parsed. Returns a message when it is refused. */
   apply(actor: Actor, command: CombatOp): string | undefined {
     for (const hero of this.host.heroes()) this.names.set(hero.id, hero.name);
@@ -545,6 +589,7 @@ export class Combat {
         for (const [id, level] of [...this.tired]) if (!this.npcs.has(id) && level < MAX_EXHAUSTION) this.tire(id, level - 1);
         this.record("O grupo descansou.");
         return;
+      case "blast": return this.blast(command);
       case "npc:add": {
         if (this.npcs.size >= MAX_NPCS) return "Limite de inimigos.";
         if (!this.free(command, command.stats.size))

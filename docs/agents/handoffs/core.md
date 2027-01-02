@@ -215,3 +215,11 @@ Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). 
 
 ## Magias de área (2027-01-01)
 `spellArea` lê a área dos dados ou do texto (inglês e português) e `spellCells` calcula as casas; o grimório mostra a prévia no primeiro toque e conjura no segundo. É só visual: paredes não cortam a área, não há lista de atingidos nem dano automático.
+
+## 2027-01-01: área cortada por paredes, lista de atingidos e dano
+
+- Áreas param em paredes (`reachedCells`, a partir do ponto de explosão ou do conjurador).
+- Ao conjurar uma magia de área, o mestre recebe no painel de combate a lista de quem foi pego e aplica o dano (`op: "blast"`): uma rolagem, salvaguarda por alvo, resistências, Resistência Lendária e Evasão.
+- Salvaguardas de monstros vêm dos atributos do bestiário, sem proficiência em salvaguardas.
+- Limites: não gasta ação nem espaço de magia; não confere alcance nem linha de visão até o ponto alvo.
+- Próximo passo: testar numa mesa real com jogadores; áudios quando o usuário pedir.

@@ -1,3 +1,5 @@
+import { BLAST_DICE } from "./marks.ts";
+import { ABILITY_IDS, type AbilityId } from "./sheet.ts";
 export const COMBAT = "combat:command" as const;
 export const COMBAT_VIEW = "combat:view" as const;
 /** What just happened on a cell, only for animation. Sent to those who can see the cell. */
@@ -66,6 +68,8 @@ export type StatBlock = Readonly<{
   legendary?: number;
   /** Cells across: 2 for Large, 3 for Huge, 4 for Gargantuan. */
   size?: number;
+  /** A foe's saving throw bonuses, in the order STR, DEX, CON, INT, WIS, CHA. */
+  saves?: readonly number[];
 }>;
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
@@ -77,11 +81,19 @@ export type CombatOp =
   | { op: "rest" }
   | { op: "hp"; id: string; delta: number; type?: DamageKind }
   | Reaction
+  | Blast
   | { op: "exhaustion"; id: string; level: number }
   | { op: "effect"; id: string; effect: string; on: boolean }
   | { op: "condition"; id: string; kind: CombatCondition; on: boolean }
   | { op: "reveal"; id: string; what: Secret; on: boolean }
   | { op: "start" } | { op: "end" } | { op: "next" } | { op: "dash" };
+
+/** One area effect on everyone caught in it: one damage roll, one saving throw each. */
+export type Blast = {
+  op: "blast"; name: string; dice: string; type: DamageKind; save: AbilityId | null; dc: number; half: boolean;
+  /** "fail" and "save" are the master's call; "roll" leaves it to the die. */
+  targets: readonly { id: string; outcome: "roll" | "fail" | "save" }[];
+};
 
 /** Something done with the reaction, on anyone's turn. */
 export type Reaction = { op: "react"; id: string } & (
@@ -134,7 +146,7 @@ const exact = (o: Record<string, unknown>, keys: readonly string[]) => Object.ke
 export function parseStats(value: unknown): StatBlock | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const s = value as Record<string, unknown>;
-  const optional = ["damageType", "resist", "immune", "vulnerable", "attacks", "legendary", "size"].filter(k => s[k] !== undefined);
+  const optional = ["damageType", "resist", "immune", "vulnerable", "attacks", "legendary", "size", "saves"].filter(k => s[k] !== undefined);
   if (!exact(s, ["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional])) return;
   if (!int(s.hpMax, 1, 999) || !int(s.ac, 0, 40) || !int(s.attack, -20, 30) || !int(s.initiative, -20, 20) || !int(s.speed, 0, 24) || !int(s.range, 1, 30)) return;
   // One dice group and an optional bonus, such as 1d8+3.
@@ -142,6 +154,7 @@ export function parseStats(value: unknown): StatBlock | undefined {
   const list = (v: unknown) => v === undefined || Array.isArray(v) && v.every(isKind) && new Set(v).size === v.length;
   if (s.damageType !== undefined && !isKind(s.damageType) || !list(s.resist) || !list(s.immune) || !list(s.vulnerable)) return;
   if (s.size !== undefined && !int(s.size, 1, 4)) return;
+  if (s.saves !== undefined && !(Array.isArray(s.saves) && s.saves.length === 6 && s.saves.every(n => int(n, -20, 30)))) return;
   if (s.attacks !== undefined && !int(s.attacks, 1, 9) || s.legendary !== undefined && !int(s.legendary, 0, 9)) return;
   return Object.fromEntries(["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional].map(k => [k, s[k]])) as unknown as StatBlock;
 }
@@ -168,6 +181,21 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
     const typed = o.type !== undefined;
     return exact(o, ["op", "id", "delta", ...(typed ? ["type"] : [])]) && ident(o.id) && int(o.delta, -999, 999) && (!typed || isKind(o.type))
       ? { op, id: o.id, delta: o.delta as number, ...(typed ? { type: o.type as DamageKind } : {}) } : undefined;
+  }
+  if (op === "blast") {
+    const save = o.save === null ? null : ABILITY_IDS.find(a => a === o.save);
+    const name = typeof o.name === "string" ? o.name.replace(/[\u0000-\u001F\u007F]/g, "").trim() : "";
+    if (!exact(o, ["op", "name", "dice", "type", "save", "dc", "half", "targets"]) || !name || name.length > 60 || save === undefined
+      || typeof o.dice !== "string" || !BLAST_DICE.test(o.dice) || !isKind(o.type) || !int(o.dc, 1, 40) || typeof o.half !== "boolean"
+      || !Array.isArray(o.targets) || !o.targets.length || o.targets.length > 48) return;
+    const targets: Blast["targets"][number][] = [];
+    for (const raw of o.targets) {
+      const t = raw as Record<string, unknown> | null;
+      const outcome = (["roll", "fail", "save"] as const).find(k => k === t?.outcome);
+      if (!t || typeof t !== "object" || !exact(t, ["id", "outcome"]) || !ident(t.id) || !outcome || targets.some(x => x.id === t.id)) return;
+      targets.push({ id: t.id, outcome });
+    }
+    return { op, name, dice: o.dice, type: o.type, save, dc: o.dc as number, half: o.half, targets };
   }
   if (op === "react") {
     const { id, kind } = o;

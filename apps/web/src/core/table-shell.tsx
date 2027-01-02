@@ -32,6 +32,9 @@ export function TableShell({jukebox,onPlace,session,scene,renderers,slots,onCell
   // A fight that begins brings its panel forward.
   const fighting=!!session.combat?.active;
   useEffect(()=>{if(fighting&&!wasFighting)setTab("combat");wasFighting=fighting;},[fighting]);
+  // An area spell brings the master to the panel where its damage is settled.
+  const area=gm?features.effects.filter(e=>e.area&&e.hit).at(-1)?.key:undefined;
+  useEffect(()=>{if(area)setTab("combat");},[area]);
   // Foes are drawn like any other token, from what this session was allowed to receive.
   const foes=(session.combat?.fighters??[]).filter(f=>f.kind==="npc").map(f=>[f.id,{name:f.name,role:"npc",x:f.x,y:f.y,direction:"down" as const,color:f.health==="down"?"#6b6f6c":"#c4554a",connected:f.health!=="down",moves:0}]);
   const shown=foes.length?{...view,players:{...view.players,...Object.fromEntries(foes)}}:view;

@@ -151,7 +151,8 @@ function burst(g: Brush, element: Element, at: Point, p: number, seed: number, c
   }
 }
 
-export type Area = { shape: string; cells: readonly Point[] };
+/** `walled` means something cut part of the shape off, so no ring is drawn across it. */
+export type Area = { shape: string; cells: readonly Point[]; walled?: boolean };
 
 /**
  * An area spell sweeps outwards from its origin, and every square it covers flares as the front
@@ -180,7 +181,7 @@ function blast(g: Brush, element: Element, area: Area, origin: Point, p: number,
     const head = mix(origin, end, clamp(p * 2.6));
     if (element === "lightning") for (let i = 0; i < 2; i++) bolt(g, origin, head, seed + i + Math.floor(p * 18), 3 - i, color, fade);
     else { g.lineStyle(12 * fade, color, fade * .6); g.lineBetween(origin.x, origin.y, head.x, head.y); }
-  } else if (area.shape === "sphere" || area.shape === "emanation") ring(g, origin, front + 14, 5 * fade + 1, color, clamp(1 - p * 2.2));
+  } else if (!area.walled && (area.shape === "sphere" || area.shape === "emanation")) ring(g, origin, front + 14, 5 * fade + 1, color, clamp(1 - p * 2.2));
 }
 
 /** One frame of a spell, `t` from 0 to 1 over SPELL_MS. */

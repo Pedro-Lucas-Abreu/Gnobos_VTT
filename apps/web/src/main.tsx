@@ -1,4 +1,5 @@
-import {spellArea,spellCells} from "@gnobos/protocol";
+import {spellArea,spellHit} from "@gnobos/protocol";
+import {areaOn,caughtIn} from "./core/area.ts";
 import {useJukebox} from "./core/jukebox.ts";
 import {PlacesScreen} from "./core/places-screen.tsx";
 import {AlbumScreen} from "./core/album-screen.tsx";
@@ -49,13 +50,15 @@ function LiveTable({session}:{session:TableSession}){
     <button className="subtle prepare-button" onClick={()=>setScreen("dice")}><Icon name="die"/>Dados</button></>;
   const area=casting?spellArea(casting.area||(casting.resolution.damage||casting.resolution.ability||casting.source.kind!=="srd"?casting.description:""),/^(self|pessoal|você)/i.test(casting.range)):undefined;
   const caster=session.view?.players[session.ownId];
-  const preview=area&&aim&&caster?spellCells(area,caster,aim,session.published.scene.grid.hex):undefined;
+  const preview=area&&aim&&caster?areaOn(session.published.scene.grid,area,caster,aim):undefined;
+  const caught=preview?caughtIn(session.published.scene.grid,preview,session.combat?.fighters??[]).map(f=>f.name):[];
   function castAt(cell:{x:number;y:number}){
     const {width,height}=session.published.scene.grid;
     if(!casting||cell.x<0||cell.y<0||cell.x>=width||cell.y>=height)return;
     // An area is shown first; a second tap on the same square casts it.
     if(area&&(aim?.x!==cell.x||aim.y!==cell.y)){setAim(cell);return;}
-    session.features.send(SPELL_CAST,{name:casting.aliases[0]??casting.name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(area?{area}:{})});
+    const hit=area&&spellHit(casting.resolution,casting.description);
+    session.features.send(SPELL_CAST,{name:casting.aliases[0]??casting.name,level:casting.level,visual:casting.visual.kind,color:casting.visual.color,x:cell.x,y:cell.y,...(area?{area}:{}),...(hit?{hit}:{})});
     setCasting(null);setAim(null);
   }
   const [editing,setEditing]=useState(false),[working,setWorking]=useState(false),[message,setMessage]=useState("");
@@ -144,7 +147,7 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
-  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} preview={preview} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">{preview?"Toque de novo na mesma casa para conjurar":"Toque no mapa para mirar"} {casting.aliases[0]??casting.name}. <button className="subtle" onClick={()=>{setCasting(null);setAim(null);}}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} preview={preview} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">{preview?"Toque de novo na mesma casa para conjurar":"Toque no mapa para mirar"} {casting.aliases[0]??casting.name}. {preview&&<span data-testid="caught">Na área: {caught.join(", ")||"ninguém à vista"}.</span>} <button className="subtle" onClick={()=>{setCasting(null);setAim(null);}}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
     slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}><Icon name="map"/>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}><Icon name="pin"/>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}><Icon name="pinAdd"/>Colocar ponto no mapa</button>{tools}<h4>Backup</h4><button className="subtle prepare-button" disabled={!session.online} onClick={session.downloadBackup}><Icon name="download"/>Baixar backup</button><label className="subtle prepare-button file-button"><Icon name="upload"/>Restaurar backup<input type="file" accept=".json,application/json" disabled={!session.online} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file&&confirm("Restaurar este backup? A mesa salva nele é substituída pelo arquivo."))void session.restoreBackup(file);}}/></label></>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>

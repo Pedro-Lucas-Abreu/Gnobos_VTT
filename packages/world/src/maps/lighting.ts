@@ -56,6 +56,10 @@ export function lineOfSight(grid:Grid,from:Cell,to:Cell):boolean{
   }
   return true;
 }
+/** The cells of an area that walls do not cut off from its point of origin. */
+export function reachedCells<T extends Cell>(grid:Grid,origin:Cell,cells:readonly T[]):T[]{
+  return cells.filter(cell=>inBounds(grid,cell)&&!blocksSight(grid,cell)&&lineOfSight(grid,origin,cell));
+}
 function* within(grid:Grid,origin:Cell,radius:number):Iterable<{cell:Cell;distance:number}>{
   for(let y=Math.max(0,origin.y-radius);y<=Math.min(grid.height-1,origin.y+radius);y++){
     for(let x=Math.max(0,origin.x-radius-1);x<=Math.min(grid.width-1,origin.x+radius+1);x++){

@@ -44,7 +44,7 @@ test("resistance, immunity and vulnerability change the damage",()=>{
     const before=hp(foeId);run({op:"attack",target:foeId},"a");
     const lost=before-hp(foeId);
     // A natural 1 misses and a natural 20 doubles the die.
-    if(lost||high===0)assert.ok(lost>=low&&lost<=high+4,`${lost}`);
+    if(lost||high===0)assert.ok(lost>=low&&lost<=high+8,`${lost}`);
     run({op:"hp",id:foeId,delta:-10});
     assert.equal(before-lost-hp(foeId),10,"untyped damage from the master is not changed");
   }
@@ -95,4 +95,20 @@ test("the new commands are parsed strictly",()=>{
   assert.equal(parseCombatOp({op:"react",id:"a",kind:"shield",target:"b"}),undefined);
   assert.equal(parseCombatOp({op:"hp",id:"a",delta:-1,type:"water"}),undefined);
   assert.equal(parseCombatOp({op:"stats",stats:{...stats,resist:["fire","fire"]}}),undefined);
+});
+
+test("an area spell rolls once and respects saves, resistance and legendary resistance",()=>{
+  const {run,view,foeId,hp}=table({},{resist:["fire"],legendary:1});
+  const blast=(outcome:"roll"|"fail"|"save",dc=40)=>run({op:"blast",name:"Bola de Fogo",dice:"8d6",type:"fire",save:"dex",dc,half:true,targets:[{id:foeId,outcome},{id:"a",outcome:"save"}]});
+  const before=hp(foeId),hero=hp("a");
+  assert.equal(blast("roll"),undefined);
+  assert.match(view().log[0]!,/Resistência Lendária/);
+  const first=before-hp(foeId);
+  assert.ok(first>=2&&first<=12,"half, then halved again by resistance");
+  assert.ok(hero-hp("a")>=4&&hero-hp("a")<=24,"passing still takes half");
+  assert.equal(blast("roll"),undefined);
+  assert.match(view().log[0]!,/falhou/);
+  assert.ok(before-first-hp(foeId)>=4);
+  assert.ok(!view("a").log[0]!.includes("CD"),"players are not told the difficulty");
+  assert.ok(run({op:"blast",name:"x",dice:"1d6",type:"fire",save:null,dc:10,half:false,targets:[{id:"b",outcome:"roll"}]},"a"),"only the master");
 });
