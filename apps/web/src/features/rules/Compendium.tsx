@@ -13,7 +13,7 @@ import "./rules.css";
 
 const FEAT_TYPES={origin:"Origem",general:"Geral","fighting-style":"Estilo de luta","epic-boon":"Dádiva épica"} as const;
 const MIN_LEVEL:Record<FeatCategory,number>={origin:1,general:4,"fighting-style":1,"epic-boon":19};
-const reviewed=REVIEWED_FEATS.map(f=>({...f,requires:f.id==="speedy"?"Nível 4+, Destreza ou Constituição 13+":f.id==="hb-f-war-caster"?"Nível 4+, Conjuração ou Magia de Pacto":f.id==="hb-f-great-weapon-master"?"Nível 4+, Força 13+":f.id==="hb-f-observant"?"Nível 4+, Inteligência ou Sabedoria 13+":f.id==="hb-f-keen-mind"?"Nível 4+, Inteligência 13+":f.level>1?`Nível ${f.level}+`:"",description:""} satisfies Feat));
+const reviewed=REVIEWED_FEATS.map(f=>({...f,requires:f.id==="speedy"?"Nível 4+, Destreza ou Constituição 13+":f.id==="hb-f-war-caster"?"Nível 4+, Conjuração ou Magia de Pacto":f.id==="hb-f-great-weapon-master"?"Nível 4+, Força 13+":f.id==="hb-f-observant"?"Nível 4+, Inteligência ou Sabedoria 13+":f.id==="hb-f-keen-mind"?"Nível 4+, Inteligência 13+":f.id==="hb-f-athlete"?"Nível 4+, Força ou Destreza 13+":f.id==="hb-f-actor"?"Nível 4+, Carisma 13+":f.level>1?`Nível ${f.level}+`:"",description:""} satisfies Feat));
 const names=(item:CharacterClass|Feat)=>"levels" in item?CLASS_NAMES[item.id as ClassId]??item.name:FEATS[item.id]?.[0]??item.name;
 const Text=({value}:{value:string})=><p className="rules-description">{value.split("**").map((part,i)=>i%2?<strong key={i}>{part}</strong>:part)}</p>;
 const Traits=({items}:{items:Trait[]})=><>{items.map((t,i)=><details key={t.name+i}><summary>Nível {t.level} · {t.name}</summary><Text value={t.description}/></details>)}</>;

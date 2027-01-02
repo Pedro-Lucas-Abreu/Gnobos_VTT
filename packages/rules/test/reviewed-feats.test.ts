@@ -4,10 +4,10 @@ import { emptySheet, type ClassId, type Sheet } from "../../protocol/src/index.t
 import { FEAT_REFS, SPELLS } from "../src/progression/catalog.ts";
 import { NO_HERO, Run } from "../src/progression/choices.ts";
 import { featOption, magicInitiateSwap, takeFeat } from "../src/progression/feats.ts";
-import { alwaysPrepared, alwaysPreparedForClass, spellcastingAbilityFor } from "../src/progression/derive.ts";
+import { alwaysPrepared, alwaysPreparedForClass, spellcastingAbilityFor, maxHp } from "../src/progression/derive.ts";
 import { castingSourcesFor, freeSpellGrants, resolveCastingSource } from "../src/progression/casting-sources.ts";
 import { GREAT_WEAPON_MASTER_FEAT as GWM, OBSERVANT_FEAT as OBS, KEEN_MIND_FEAT as KEEN, FEY_TOUCHED_FEAT as FEY, SHADOW_TOUCHED_FEAT as SHADOW, WAR_CASTER_FEAT as WAR, hasWarCaster, hasGreatWeaponMaster, magicInitiateGrants,
-  reviewedFeatAbilityRecord, reviewedFeatNeedsVerification, reviewedFeatSkill, reviewedFeatSkillRecord, touchedFeatGrants, touchedFeatSpellRecord, touchedSpellEligible } from "../src/progression/feat-mechanics.ts";
+  ATTRIBUTE_FEAT_RULES, hasReviewedAttributeFeat, reviewedFeatAbilityRecord, reviewedFeatNeedsVerification, reviewedFeatSkill, reviewedFeatSkillRecord, touchedFeatGrants, touchedFeatSpellRecord, touchedSpellEligible } from "../src/progression/feat-mechanics.ts";
 import { planLevelUp, applyLevelUp } from "../src/progression/level-up.ts";
 
 const hero = (patch: Partial<NonNullable<Sheet["hero"]>> = {}) => ({ ...NO_HERO, ...patch });
@@ -213,4 +213,46 @@ test("level-up persists a feat's spell sources across a new class and the origin
   assert.equal(result.sheet.hero!.classProgress!.wizard!.lists.spells![0],"detect-magic");
   assert.equal(result.sheet.hero!.lists.extraSpells!.length,2);
   assert.deepEqual(castingSourcesFor(result.sheet,"detect-magic").map(g=>g.id),["class:wizard","feat:"+FEY]);
+});
+
+test("2024 Athlete, Actor, Durable and Mage Slayer keep ownership IDs and distinct requirements", () => {
+  const low=sheet("fighter",4,{abilities:{...emptySheet().abilities}});
+  for(const id of Object.keys(ATTRIBUTE_FEAT_RULES) as (keyof typeof ATTRIBUTE_FEAT_RULES)[]){
+    assert.equal(FEAT_REFS.get(id)?.level,4);
+    assert.ok(option(new Run({...low,level:3},{}),id).locked?.includes("nível 4"));
+    const legacy={...low,hero:hero({lists:{feats:[id]}})};
+    assert.ok(reviewedFeatNeedsVerification(legacy,id));
+    assert.ok(!hasReviewedAttributeFeat(legacy,id));
+    assert.ok(option(new Run(legacy,{}),id).locked?.includes("já tem"));
+    assert.equal(option(new Run(low,{}),id).locked!==undefined,id==="hb-f-athlete"||id==="hb-f-actor");
+  }
+  for(const ability of ["str","dex"] as const)
+    assert.equal(option(new Run({...low,abilities:{...low.abilities,[ability]:13}},{}),"hb-f-athlete").locked,undefined);
+  assert.equal(option(new Run({...low,abilities:{...low.abilities,cha:13}},{}),"hb-f-actor").locked,undefined);
+});
+test("reviewed attribute talents record exactly one legal ability, cap at 20, and adjust derived HP", () => {
+  for(const [id,rule] of Object.entries(ATTRIBUTE_FEAT_RULES) as [keyof typeof ATTRIBUTE_FEAT_RULES,typeof ATTRIBUTE_FEAT_RULES[keyof typeof ATTRIBUTE_FEAT_RULES]][]){
+    for(const ability of rule.abilities){
+      for(const score of [13,19,20,21]){
+        const initial=sheet("fighter",4,{abilities:{str:13,dex:13,con:13,int:13,wis:13,cha:13,[ability]:score}});
+        const run=new Run(initial,rule.abilities.length===1?{}:{"a-abilities":[ability]});
+        takeFeat(run,id,"a");
+        assert.deepEqual(run.missing,[]);
+        assert.deepEqual(run.refused,[]);
+        assert.deepEqual(run.sheet.abilities,{...initial.abilities,[ability]:score<20?score+1:score});
+        assert.ok(hasReviewedAttributeFeat(run.sheet,id));
+        assert.deepEqual(run.sheet.hero!.lists.options,[reviewedFeatAbilityRecord(id,ability)]);
+        assert.ok(!reviewedFeatNeedsVerification(run.sheet,id));
+        if(ability==="con"&&score===13)assert.equal(maxHp(run.sheet),maxHp(initial)+4);
+      }
+      const invalid=sheet("fighter",4,{hero:hero({lists:{feats:[id],options:[reviewedFeatAbilityRecord(id,"wis")]}})});
+      assert.ok(!hasReviewedAttributeFeat(invalid,id));
+    }
+    if(rule.abilities.length>1){
+      const invalid=new Run(sheet(),{"a-abilities":["wis"]});
+      takeFeat(invalid,id,"a");
+      assert.ok(invalid.refused.length);
+      assert.ok(!hasReviewedAttributeFeat(invalid.sheet,id));
+    }
+  }
 });

@@ -2,7 +2,7 @@ import { MAX_CUSTOM_FEATS, MAX_CUSTOM_SIZE, MAX_CUSTOM_SPELLS, MAX_CUSTOM_SUBCLA
 import { validateTableFeat as feat, validateTableSubclass as subclass } from "../../../packages/rules/src/progression/supplemental.ts";
 import {DEFAULT_FEATS} from "../../../packages/rules/src/data/supplemental-feats.ts";
 import { DEFAULT_SUBCLASSES } from "../../../packages/rules/src/data/supplemental-subclasses.ts";
-import { validateSpell, type Spell } from "../../../packages/rules/src/spells.ts";
+import { validateSpell, mergeHomebrewSpells, type Spell } from "../../../packages/rules/src/spells.ts";
 
 function homebrew(value: unknown): Spell {
   const spell = validateSpell(value);
@@ -28,7 +28,7 @@ export class CustomContent {
   /** Throws when the saved content is not acceptable, so a bad backup is refused. */
   constructor(saved?: CustomView) {
     if (!saved) { this.set([],DEFAULT_FEATS.map(feat),DEFAULT_SUBCLASSES.map(subclass)); return; }
-    this.set(saved.spells.map(homebrew), (saved.catalogVersion===1?saved.feats:mergeNewest(DEFAULT_FEATS.slice(),saved.feats)).map(feat), (saved.subclasses??DEFAULT_SUBCLASSES).map(subclass));
+    this.set(mergeHomebrewSpells([],saved.spells.map(homebrew)), (saved.catalogVersion===1?saved.feats:mergeNewest(DEFAULT_FEATS.slice(),saved.feats)).map(feat), (saved.subclasses??DEFAULT_SUBCLASSES).map(subclass));
   }
   private set(spells: Spell[], feats: TableFeat[], subclasses: TableSubclass[]) {
     if (spells.length > MAX_CUSTOM_SPELLS) throw new Error(`A mesa aceita até ${MAX_CUSTOM_SPELLS} magias próprias.`);
@@ -41,7 +41,7 @@ export class CustomContent {
   /** Throws with a message for the master when refused. */
   apply(value: unknown) {
     const d = (value ?? {}) as Record<string, unknown>;
-    if (d.op === "spells:save" && Array.isArray(d.spells) && d.spells.length <= MAX_CUSTOM_SPELLS) this.set(merge(this.spells, d.spells.map(homebrew)), this.feats,this.subclasses);
+    if (d.op === "spells:save" && Array.isArray(d.spells) && d.spells.length <= MAX_CUSTOM_SPELLS) this.set(mergeHomebrewSpells(this.spells, d.spells.map(homebrew)), this.feats,this.subclasses);
     else if (d.op === "feat:save") this.set(this.spells, merge(this.feats, [feat(d.feat)]),this.subclasses);
     else if(d.op==="subclass:save")this.set(this.spells,this.feats,merge(this.subclasses,[subclass(d.subclass)]));
     else if(d.op==="catalog:save"&&Array.isArray(d.feats)&&d.feats.length<=MAX_CUSTOM_FEATS&&Array.isArray(d.subclasses)&&d.subclasses.length<=MAX_CUSTOM_SUBCLASSES)

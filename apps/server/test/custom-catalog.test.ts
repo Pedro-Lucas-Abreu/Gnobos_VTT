@@ -25,9 +25,9 @@ test("catalog import is atomic, newest-only on repeat imports and survives backu
 test("new and migrated tables include unique reference feats; deletion stays deleted after backup",()=>{
   const content=new CustomContent();
   const view=content.view(), projection=buildSupplementalCatalog(view);
-  assert.equal(projection.feats.length,249);
+  assert.equal(projection.feats.length,245);
   assert.equal(projection.feats.filter(f=>f.referenceOnly).length,81);
-  assert.equal(new Set(projection.feats.map(f=>f.id)).size,249);
+  assert.equal(new Set(projection.feats.map(f=>f.id)).size,245);
   assert.ok(!projection.feats.some(f=>f.name==="Tough"||f.name.includes("Durão")));
   const chosen=projection.feats.find(f=>f.referenceOnly)!;
   assert.ok(chosen);
@@ -37,4 +37,19 @@ test("new and migrated tables include unique reference feats; deletion stays del
   assert.ok(!restored.view().feats.some(f=>f.id===chosen.recordId));
   const legacy=new CustomContent({spells:[],feats:[item]});
   assert.equal(legacy.view().feats.length,256);
+});
+
+test("shared spell imports keep newer editions, validate atomically and survive backup",async()=>{
+  const {blankDraft,createHomebrew}=await import("../../../packages/rules/src/spells.ts");
+  const initial=createHomebrew({...blankDraft(),name:"Luz cinzenta",description:"Um efeito original."},"luz-cinzenta");
+  const newer={...initial,name:"Luz prateada",edition:"5e-2024"};
+  const content=new CustomContent({spells:[],feats:[],subclasses:[],catalogVersion:1});
+  content.apply({op:"spells:save",spells:[newer,initial]});
+  assert.deepEqual(content.view().spells,[newer]);
+  content.apply({op:"spells:save",spells:[initial]});
+  assert.deepEqual(content.view().spells,[newer]);
+  assert.throws(()=>content.apply({op:"spells:save",spells:[{...initial,id:"homebrew:other"},{...initial,level:10}]}));
+  assert.deepEqual(content.view().spells,[newer]);
+  const restored=new CustomContent(JSON.parse(JSON.stringify(content.view())));
+  assert.deepEqual(restored.view().spells,[newer]);
 });

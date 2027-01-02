@@ -49,6 +49,10 @@ export const REVIEWED_FEATS: readonly FeatRef[] = [
   {id:"hb-f-great-weapon-master",name:"Great Weapon Master",type:"general",level:4,feature:"",repeatable:false},
   {id:"hb-f-observant",name:"Observant",type:"general",level:4,feature:"",repeatable:false},
   {id:"hb-f-keen-mind",name:"Keen Mind",type:"general",level:4,feature:"",repeatable:false},
+  {id:"hb-f-athlete",name:"Athlete",type:"general",level:4,feature:"",repeatable:false},
+  {id:"hb-f-actor",name:"Actor",type:"general",level:4,feature:"",repeatable:false},
+  {id:"hb-f-durable",name:"Durable",type:"general",level:4,feature:"",repeatable:false},
+  {id:"hb-f-mage-slayer",name:"Mage Slayer",type:"general",level:4,feature:"",repeatable:false},
 ];
 const SRD_CATALOG = data as Readonly<{
   classes: Readonly<Record<ClassId, ClassTable>>;

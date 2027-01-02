@@ -1,11 +1,11 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {FormEvent} from "react";
-import {ABILITIES,CLASSES,SCHOOLS,SRD_51_ATTRIBUTION,SRD_52_ATTRIBUTION,blankDraft,createHomebrew,filterSpells,sourceLabel,validateSpell} from "../../../../../packages/rules/src/spells.ts";
+import {ABILITIES,CLASSES,SCHOOLS,SRD_51_ATTRIBUTION,SRD_52_ATTRIBUTION,blankDraft,createHomebrew,filterSpells,sourceLabel,validateSpell,parseHomebrewImport,mergeHomebrewSpells} from "../../../../../packages/rules/src/spells.ts";
 import type {Spell,SpellDraft,SpellFilters,SpellClass,School,Edition,Ability} from "../../../../../packages/rules/src/spells.ts";
 import {loadSrd2024} from "../../../../../packages/rules/src/srd2024.ts";
 import type {CacheStorage} from "../../../../../packages/rules/src/open5e.ts";
 import type {ClassId,Sheet} from "@gnobos/protocol";
-import {CLASS_NAMES} from "@gnobos/protocol";
+import {CLASS_NAMES,MAX_CUSTOM_SPELLS} from "@gnobos/protocol";
 import {spellPt,formatSpellTime,formatSpellRange,formatSpellArea,formatSpellDamage,spellUpcastPt} from "../../../../../packages/rules/src/spell-pt.ts";
 import {spellMaterialPt} from "../../../../../packages/rules/src/spell-materials-pt.ts";
 import {resolveSpellComponents,componentSummary,materialGuidance} from "../../../../../packages/rules/src/spell-components.ts";
@@ -13,12 +13,13 @@ import {personalSpells,personalStatus,isReady} from "./spellbook/personal.ts";
 import "./rules.css";
 
 const HOME_KEY="gnobos-rules:homebrew:v1";
+const HOME_SIZE_LIMIT=3_000_000;
 const VISUAL_LABELS={none:"Sem efeito",projectile:"Projétil",beam:"Raio",circle:"Círculo",burst:"Explosão"} as const;
 const memoryStorage=():CacheStorage|undefined=>{try{return window.localStorage;}catch{return undefined;}};
 function readHome(storage:CacheStorage|undefined):Spell[]{
   try{
     const raw=storage?.getItem(HOME_KEY);
-    if(!raw||raw.length>3_000_000) return [];
+    if(!raw||raw.length>HOME_SIZE_LIMIT) return [];
     const parsed:unknown=JSON.parse(raw);
     if(!Array.isArray(parsed)||parsed.length>150) return [];
     const spells=parsed.map(validateSpell);
@@ -128,6 +129,36 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{
   const origins=(spell:Spell)=>personal.get(spellKey(spell))??[];
   const [editing,setEditing]=useState<Spell|null|undefined>(undefined);
   const [notice,setNotice]=useState("");
+  const [importing,setImporting]=useState<Spell[]|null>(null);
+  const importInput=useRef<HTMLInputElement>(null);
+  const download=(data:Spell[],filename:string)=>{
+    const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+    const anchor=document.createElement("a");anchor.href=url;anchor.download=filename;
+    document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  async function previewImport(file:File){
+    setNotice("");setImporting(null);
+    try{
+      if(file.size>6_000_000)throw Error("Arquivo de magias grande demais.");
+      const entries=parseHomebrewImport(await file.text(),MAX_CUSTOM_SPELLS);
+      const result=mergeHomebrewSpells(table?.gm?shared:home,entries);
+      if(result.length>MAX_CUSTOM_SPELLS)throw Error(`Limite de ${MAX_CUSTOM_SPELLS} magias próprias.`);
+      if(!table?.gm&&JSON.stringify(result).length>HOME_SIZE_LIMIT)throw Error("Catálogo local grande demais. Encurte as descrições.");
+      setImporting(entries);
+    }catch(error){setNotice(error instanceof Error?error.message:"Não foi possível importar.");}
+  }
+  function confirmImport(){
+    if(!importing)return;
+    const entries=importing;
+    if(table?.gm){table.save(entries);setNotice("Importação enviada para validação da mesa.");}
+    else {
+      const next=mergeHomebrewSpells(home,entries);
+      if(next.length>MAX_CUSTOM_SPELLS){setNotice("Limite de magias próprias excedido.");return;}
+      if(JSON.stringify(next).length>HOME_SIZE_LIMIT){setNotice("Catálogo local grande demais. Encurte as descrições.");return;}
+      setNotice(writeHome(next)?"Magias importadas neste navegador.":"Magias importadas apenas nesta sessão.");
+    }
+    setImporting(null);setEditing(undefined);setScope("catalog");setFilters({source:"homebrew"});setSelected(null);
+  }
   const load=()=>{setFailed(false);void loadSrd2024().then(setSrd,()=>setFailed(true));};
   useEffect(load,[]);
   const shared=useMemo(()=>(table?.spells??[]).flatMap(value=>{try{return [validateSpell(value)];}catch{return [];}}),[table?.spells]);
@@ -150,12 +181,26 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{
     // The master's spells live in the table, so everyone sees them and the backup carries them.
     if(table?.gm){table.save([spell]);setNotice("Magia enviada para a mesa.");return;}
     if(!before&&home.length>=150)throw new Error("Limite de 150 magias locais.");
-    const saved=writeHome(before?home.map(s=>s.id===before.id?spell:s):[...home,spell]);
+    const next=mergeHomebrewSpells(home,[spell]);
+    if(JSON.stringify(next).length>HOME_SIZE_LIMIT)throw Error("Catálogo local grande demais. Encurte as descrições.");
+    const saved=writeHome(next);
     setNotice(saved?"Magia salva neste navegador.":"Magia salva apenas nesta sessão; armazenamento indisponível.");
   };
   return <section className="rules-catalog">
-    <header className="rules-head"><div><h1>Grimório</h1><p>{myGrimoire?"Magias registradas na ficha do personagem":"Catálogo de magias e criação livre"}</p></div><div className="rules-head-actions">{table?.gm&&own.length>0&&<button onClick={()=>{table.save(own);setNotice("Enviando suas magias para a mesa.");}}>Compartilhar com a mesa ({own.length})</button>}<button className="rules-primary" onClick={()=>{setScope("catalog");setEditing(null);setNotice("");}}>+ Nova magia</button></div></header>
+    <header className="rules-head"><div><h1>Grimório</h1><p>{myGrimoire?"Magias registradas na ficha do personagem":"Catálogo de magias e criação livre"}</p></div><div className="rules-head-actions">{table?.gm&&own.length>0&&<button onClick={()=>{table.save(own);setNotice("Enviando suas magias para a mesa.");}}>Compartilhar com a mesa ({own.length})</button>}<button type="button" onClick={()=>importInput.current?.click()}>Importar JSON</button>
+      <input ref={importInput} type="file" accept=".json,application/json" hidden onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file)void previewImport(file);}}/>
+      <button type="button" onClick={()=>download([createHomebrew({...blankDraft(),edition:"5e-2024",name:"Brilho do viajante",description:"Cria uma pequena luz decorativa. O efeito é adjudicado pelo mestre.",classes:["wizard"]},"brilho-viajante")],"modelo-magias-gnobos.json")}>Modelo JSON</button>
+      {(shared.length>0||home.length>0)&&<button type="button" onClick={()=>download(mergeHomebrewSpells(home,shared),"magias-proprias-gnobos.json")}>Exportar próprias</button>}
+      <button className="rules-primary" onClick={()=>{setScope("catalog");setEditing(null);setNotice("");}}>+ Nova magia</button></div></header>
     <div className="rules-status" role="status">{table?.error||notice||(failed?"Não foi possível carregar o catálogo.":srd?`${srd.length} magias do SRD 5.2 · nomes e resumos em português.`:"Carregando magias…")} {failed&&<button className="rules-text-button" onClick={load}>Tentar de novo</button>}</div>
+    {importing&&<section className="rules-import-preview" aria-label="Revisar importação">
+      <h2>Importar {importing.length} magia(s) própria(s)</h2>
+      <p>Destino: {table?.gm?"catálogo compartilhado da mesa":"este navegador"}. Use apenas material original ou autorizado. Registros de mesmo ID conservam a edição mais recente; registros da mesma edição são atualizados.</p>
+      <p className="muted">Estas magias ficam no catálogo; a seleção automatizada de classe e o gasto de recursos não são concedidos pela importação.</p>
+      <ul>{importing.slice(0,8).map(s=><li key={s.id}>{s.name} · {s.edition==="5e-2024"?"2024":"2014"} · {levelLabel(s.level)}</li>)}</ul>
+      {importing.length>8&&<p>Mais {importing.length-8} magia(s).</p>}
+      <div className="rules-head-actions"><button type="button" className="rules-primary" onClick={confirmImport}>Confirmar importação</button><button type="button" onClick={()=>setImporting(null)}>Cancelar</button></div>
+    </section>}
     <div className="rules-layout">
       <aside className="rules-side">
         {!!sheet?.hero&&<nav className="rules-scope" aria-label="Seções do grimório">

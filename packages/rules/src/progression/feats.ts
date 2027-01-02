@@ -5,7 +5,7 @@ import { FEATS } from "./features-pt.ts";
 import { TOOL_NAMES } from "./gear-pt.ts";
 import { spellOption } from "./spells.ts";
 import { castingProgressionForClass, listOf } from "./derive.ts";
-import { BOON_ABILITY_PREFIX, GREAT_WEAPON_MASTER_FEAT, KEEN_MIND_FEAT, OBSERVANT_FEAT, SKILL_FEAT_RULES, MENTAL_ABILITIES, TOUCHED_RULES, WAR_CASTER_FEAT, featAutomation, isSkillFeat, isTouchedFeat, reviewedFeatAbilityRecord, reviewedFeatSkillRecord, touchedFeatGrants, touchedFeatSpellRecord, touchedSpellEligible } from "./feat-mechanics.ts";
+import { ATTRIBUTE_FEAT_RULES, BOON_ABILITY_PREFIX, GREAT_WEAPON_MASTER_FEAT, KEEN_MIND_FEAT, OBSERVANT_FEAT, SKILL_FEAT_RULES, MENTAL_ABILITIES, TOUCHED_RULES, WAR_CASTER_FEAT, featAutomation, isAttributeFeat, isSkillFeat, isTouchedFeat, reviewedFeatAbilityRecord, reviewedFeatSkillRecord, touchedFeatGrants, touchedFeatSpellRecord, touchedSpellEligible } from "./feat-mechanics.ts";
 export { featAutomation } from "./feat-mechanics.ts";
 import { isManualFeat, manualFeatText, supplementalFeatName, type ManualFeat } from "./supplemental.ts";
 
@@ -17,6 +17,8 @@ const REQUIREMENTS: Readonly<Record<string, FeatRequirement>> = {
   [GREAT_WEAPON_MASTER_FEAT]:{abilities:["str"],score:13,message:"Exige Força 13"},
   [OBSERVANT_FEAT]:{abilities:["int","wis"],score:13,message:"Exige Inteligência ou Sabedoria 13"},
   [KEEN_MIND_FEAT]:{abilities:["int"],score:13,message:"Exige Inteligência 13"},
+  "hb-f-athlete":{abilities:["str","dex"],score:13,message:"Exige Força ou Destreza 13"},
+  "hb-f-actor":{abilities:["cha"],score:13,message:"Exige Carisma 13"},
   speedy: {abilities:["dex","con"],score:13,message:"Exige Destreza ou Constituição 13"},
 };
 const hasFeature = (run: Run, suffix: string) => {
@@ -90,6 +92,14 @@ export function takeFeat(run: Run, id: string, prefix: string, only?: string) {
   }
   if(id===GREAT_WEAPON_MASTER_FEAT){
     run.raise("str",1,20);run.add("options",[reviewedFeatAbilityRecord(id,"str")]);
+    return;
+  }
+  if(isAttributeFeat(id)){
+    const rule=ATTRIBUTE_FEAT_RULES[id], [picked]=rule.abilities.length===1?rule.abilities:run.ask({id:`${prefix}-abilities`,title:`${name}: atributos`,max:1,
+      options:rule.abilities.map(a=>({id:a,name:ABILITY_NAMES[a],summary:run.sheet.abilities[a]>=20?`Hoje ${run.sheet.abilities[a]} · sem aumento acima do limite`:`Hoje ${run.sheet.abilities[a]} · +1`}))});
+    const ability=rule.abilities.find(a=>a===picked);
+    if(!ability)return;
+    run.raise(ability,1,20);run.add("options",[reviewedFeatAbilityRecord(id,ability)]);
     return;
   }
   if(isSkillFeat(id)){

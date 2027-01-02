@@ -15,9 +15,13 @@ export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "hb-f-war-caster": automation("partial","Aplica o ponto escolhido em atributo mental (até 20). Vantagem em testes de resistência de concentração validados pelo servidor; componentes somáticos e magia em ataque de oportunidade dependem da mesa. Registros manuais antigos exigem conferência."),
   "hb-f-fey-touched": automation("partial","Aplica o ponto escolhido (até 20) e registra as duas magias sempre preparadas, com um uso gratuito independente por magia por descanso longo. Efeitos narrativos são conferidos pela mesa; registros manuais antigos não recebem magias retroativas."),
   "hb-f-shadow-touched": automation("partial","Aplica o ponto escolhido (até 20) e registra as duas magias sempre preparadas, com um uso gratuito independente por magia por descanso longo. Efeitos narrativos são conferidos pela mesa; registros manuais antigos não recebem magias retroativas."),
-  "hb-f-great-weapon-master": automation("partial","Aplica +1 em Força (até 20) e soma o bônus de proficiência ao acerto com arma Pesada na ação de Ataque do turno próprio. Ataque bônus após crítico ou derrubar alvo depende da mesa."),
+  "hb-f-great-weapon-master": automation("partial","Aplica +1 em Força (até 20) e soma o bônus de proficiência ao dano de um acerto com arma Pesada na ação de Ataque do turno próprio. Ataque bônus após crítico ou derrubar alvo depende da mesa."),
   "hb-f-observant": automation("partial","Registra +1 no atributo escolhido e proficiência ou especialização na perícia. Busca como ação bônus continua manual."),
   "hb-f-keen-mind": automation("partial","Registra +1 em Inteligência e proficiência ou especialização na perícia de conhecimento. Estudo como ação bônus continua manual."),
+  "hb-f-athlete": automation("partial","Registra +1 no atributo escolhido. Escalada, levantar-se e saltos continuam manuais."),
+  "hb-f-actor": automation("partial","Registra +1 em Carisma. Vantagem apenas em interpretação de identidade disfarçada; imitação de sons e sua CD continuam manuais."),
+  "hb-f-durable": automation("partial","Registra +1 em Constituição e recalcula modificador, resistências e PV. Vantagem nos testes de morte e ação bônus de recuperação precisam ser controladas pela mesa."),
+  "hb-f-mage-slayer": automation("partial","Registra +1 no atributo escolhido. Desvantagem para manter a concentração de alvo atingido e sucesso automático em resistência mental escolhida dependem da mesa."),
   "boon-of-skill": automation("automatic","Aplica o atributo e as proficiências de perícias, preservando especializações existentes."),
   "alert": automation("partial", "A proficiência entra na iniciativa; a troca de posição com um aliado fica a critério da mesa."),
   "magic-initiate": automation("partial", "Escolhas de lista, atributo e magias ficam na ficha. A troca ao subir de nível e o uso gratuito por descanso longo são controlados para origens registradas; fichas antigas precisam de conferência. Efeitos narrativos das magias são manuais."),
@@ -99,6 +103,14 @@ export const SKILL_FEAT_RULES = {
 } as const satisfies Readonly<Record<string,{abilities:readonly AbilityId[];skills:readonly SkillId[]}>>;
 export type SkillFeatId = keyof typeof SKILL_FEAT_RULES;
 export const isSkillFeat = (id:string):id is SkillFeatId => Object.hasOwn(SKILL_FEAT_RULES,id);
+export const ATTRIBUTE_FEAT_RULES = {
+  "hb-f-athlete": {abilities:["str","dex"]},
+  "hb-f-actor": {abilities:["cha"]},
+  "hb-f-durable": {abilities:["con"]},
+  "hb-f-mage-slayer": {abilities:["str","dex"]},
+} as const satisfies Readonly<Record<string,{abilities:readonly AbilityId[]}>>;
+export type AttributeFeatId = keyof typeof ATTRIBUTE_FEAT_RULES;
+export const isAttributeFeat = (id:string):id is AttributeFeatId => Object.hasOwn(ATTRIBUTE_FEAT_RULES,id);
 export const MENTAL_ABILITIES = ["int","wis","cha"] as const;
 type MentalAbility = (typeof MENTAL_ABILITIES)[number];
 export const TOUCHED_RULES = {
@@ -120,6 +132,7 @@ function reviewedFeatAbilityFrom<T extends AbilityId>(sheet:Sheet,id:string,allo
   return allowed.find(a=>marked[0]===reviewedFeatAbilityRecord(id,a));
 }
 export const reviewedFeatAbility = (sheet:Sheet,id:string):MentalAbility|undefined => reviewedFeatAbilityFrom(sheet,id,MENTAL_ABILITIES);
+export const hasReviewedAttributeFeat = (sheet:Sheet,id:AttributeFeatId):boolean => !!reviewedFeatAbilityFrom(sheet,id,ATTRIBUTE_FEAT_RULES[id].abilities);
 export const hasGreatWeaponMaster = (sheet:Sheet):boolean => !!reviewedFeatAbilityFrom(sheet,GREAT_WEAPON_MASTER_FEAT,["str"]);
 export const reviewedFeatSkillRecord = (id:SkillFeatId, skill:SkillId) => `reviewed:${id}:skill:${skill}`;
 export function reviewedFeatSkill(sheet:Sheet,id:SkillFeatId):SkillId|undefined {
@@ -150,6 +163,7 @@ export function touchedFeatGrants(sheet:Sheet):readonly TouchedFeatGrant[] {
 export function reviewedFeatNeedsVerification(sheet:Sheet,id:string):boolean {
   if(!sheet.hero?.lists.feats?.includes(id))return false;
   if(id===GREAT_WEAPON_MASTER_FEAT)return !hasGreatWeaponMaster(sheet);
+  if(isAttributeFeat(id))return !hasReviewedAttributeFeat(sheet,id);
   if(isSkillFeat(id))return !reviewedFeatSkill(sheet,id);
   return id===WAR_CASTER_FEAT?!hasWarCaster(sheet):isTouchedFeat(id)&&touchedFeatGrants(sheet).filter(g=>g.featId===id).length!==2;
 }

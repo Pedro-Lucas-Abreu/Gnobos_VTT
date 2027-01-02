@@ -133,6 +133,27 @@ export function createHomebrew(draft:SpellDraft, id:string, author="Autor local"
   // Provenance is not accepted from editable form fields.
   return validateSpell({...draft, schemaVersion:1, id:`homebrew:${id}`, source:{kind:"homebrew",document:"local",author}});
 }
+/** All records must be original or authorized table material. The stable homebrew id
+ * identifies a lineage; the most recent edition wins, and equal editions permit edits. */
+export function mergeHomebrewSpells(old:readonly Spell[], incoming:readonly Spell[]):Spell[] {
+  const byId=new Map<string,Spell>();
+  for(const spell of [...old,...incoming]){
+    if(spell.source.kind!=="homebrew")throw Error("A importação aceita apenas magias próprias ou autorizadas, no formato homebrew.");
+    const previous=byId.get(spell.id);
+    if(!previous||spell.edition>=previous.edition)byId.set(spell.id,spell);
+  }
+  return [...byId.values()];
+}
+export function parseHomebrewImport(raw:string,max=150):Spell[]{
+  if(raw.length>1_500_000)throw Error("Arquivo de magias grande demais (limite de 1,5 milhão de caracteres).");
+  let records:unknown;
+  try{records=JSON.parse(raw);}catch{throw Error("JSON inválido.");}
+  if(!Array.isArray(records)||!records.length||records.length>max)throw Error(`Forneça uma lista JSON de 1 a ${max} magias.`);
+  const spells=records.map((record,i)=>{
+    try{return validateSpell(record);}catch(error){throw Error(`Magia ${i+1}: ${error instanceof Error?error.message:"registro inválido"}`);}
+  });
+  return mergeHomebrewSpells([],spells);
+}
 export const normalizeSearch=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 export function filterSpells(spells:readonly Spell[], filters:SpellFilters={}):Spell[]{
   const tokens=normalizeSearch(filters.query??"").split(/\s+/).filter(Boolean);

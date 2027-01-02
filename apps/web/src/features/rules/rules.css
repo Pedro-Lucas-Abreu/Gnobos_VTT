@@ -18,3 +18,5 @@
 .rules-catalog .rules-list-item[aria-pressed=true] small{color:var(--r-muted)}
 .rules-form .rules-check { display:flex; align-items:center; gap:.6rem; }
 .rules-form .rules-check input { width:auto; flex:0 0 auto; }
+
+.rules-import-preview{padding:16px 24px;border-bottom:1px solid var(--r-line)}.rules-import-preview ul{max-height:150px;overflow:auto;padding-left:22px}.rules-import-preview h2{margin:0 0 8px}.rules-import-preview p{margin:8px 0}
