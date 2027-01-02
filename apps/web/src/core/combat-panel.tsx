@@ -49,6 +49,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   const monsters=useMonsters(gm&&(adding||Boolean(selected)));
   const [suggested,setSuggested]=useState<StatBlock|null>(null),[chosenBuild,setBuild]=useState<Build|null|undefined>(undefined);
   // The latest area spell waits here until the master settles or dismisses it.
+  const [focusing,setFocusing]=useState("");
   const blast=gm?[...features.effects].reverse().find(e=>e.area):undefined,[settled,setSettled]=useState(0);
   if(!combat)return null;
   const byId=new Map(combat.fighters.map(f=>[f.id,f])),me=byId.get(combat.you);
@@ -72,6 +73,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       <button className="subtle" disabled={!online||!ready.ready||!reacting.trim()} onClick={()=>{session.fight({op:"react",id:reactor.id,kind:"other",text:reacting.trim(),slot:reactionSlot&&ready.slots>0});setReacting("");setReactionSlot(false);}}>Usar reação</button>
       <p className="muted"><small>Para atacar ou conjurar como reação, toque no alvo na lista.</small></p>
     </details>}
+    {me?.focus&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"focus",id:me.id,name:""})}>Largar concentração ({me.focus})</button>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
       {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.focus?`Concentrando: ${f.focus}`:"",...(f.marks??[]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
     {target&&<div className="poi-card">
@@ -92,6 +94,9 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
         <label>Tipo do dano<select value={damageType} onChange={e=>setDamageType(e.target.value)}><option value="">Sem tipo (ignora resistências)</option>{DAMAGE_KINDS.map(k=><option key={k} value={k}>{DAMAGE_TYPE_NAMES[k]}</option>)}</select></label>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta:-delta,...(damageType?{type:damageType as DamageKind}:{})})}>Causar dano</button>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta})}>Curar</button>
+        <label>Concentração<input key={target.id} value={focusing} maxLength={60} placeholder={target.focus??"nome da magia"} onChange={e=>setFocusing(e.target.value)}/></label>
+        <button className="subtle" disabled={!online||!focusing.trim()} onClick={()=>{session.fight({op:"focus",id:target.id,name:focusing.trim()});setFocusing("");}}>Marcar concentração</button>
+        {target.focus&&<button className="subtle" disabled={!online} onClick={()=>session.fight({op:"focus",id:target.id,name:""})}>Encerrar {target.focus}</button>}
         <label>Exaustão<select value={target.exhaustion} disabled={!online} onChange={e=>session.fight({op:"exhaustion",id:target.id,level:Number(e.target.value)})}>{Array.from({length:MAX_EXHAUSTION+1},(_,n)=><option key={n} value={n}>{n===0?"Nenhuma":n===MAX_EXHAUSTION?"6 (morte)":n}</option>)}</select></label>
         <details><summary>Condições</summary>{COMBAT_CONDITIONS.map(c=><button className="subtle" key={c} title={CONDITION_INFO[c][1]} aria-pressed={target.conditions.includes(c)} onClick={()=>session.fight({op:"condition",id:target.id,kind:c,on:!target.conditions.includes(c)})}>{CONDITION_INFO[c][0]}</button>)}</details>
         {target.kind==="npc"&&<fieldset><legend>Jogadores veem</legend>{([["health","Estado de saúde"],["conditions","Condições"]] as const).map(([what,text])=>

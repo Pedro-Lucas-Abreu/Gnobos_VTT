@@ -82,6 +82,8 @@ export type CombatOp =
   | { op: "hp"; id: string; delta: number; type?: DamageKind }
   | Reaction
   | Blast
+  /** Concentration set or, with an empty name, dropped. Players may only drop their own. */
+  | { op: "focus"; id: string; name: string }
   | { op: "exhaustion"; id: string; level: number }
   | { op: "effect"; id: string; effect: string; on: boolean }
   | { op: "condition"; id: string; kind: CombatCondition; on: boolean }
@@ -200,6 +202,10 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
       targets.push({ id: t.id, outcome });
     }
     return { op, name, dice: o.dice, type: o.type, save, dc: o.dc as number, half: o.half, targets };
+  }
+  if (op === "focus") {
+    const name = typeof o.name === "string" ? o.name.replace(/[\u0000-\u001F\u007F]/g, "").trim() : undefined;
+    return exact(o, ["op", "id", "name"]) && ident(o.id) && name !== undefined && name.length <= 60 ? { op, id: o.id, name } : undefined;
   }
   if (op === "react") {
     const { id, kind } = o;

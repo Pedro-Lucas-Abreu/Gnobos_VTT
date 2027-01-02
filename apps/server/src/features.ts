@@ -4,7 +4,7 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, spellHit, upcastDice, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  parseTableCommand, type AbilityId, spellHit, upcastDice, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
   CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
@@ -34,7 +34,7 @@ type Host = {
   fighters: (sessionId: string) => readonly { id: string; kind: string }[];
   players: () => readonly string[];
   /** Charges a player for a grimoire spell: why not, or what was spent. */
-  pay: (sessionId: string, spell: { name: string; level: number; castingTime: string; id?: string; concentration?: boolean }, slot?: number, at?: { x: number; y: number }) => { refused: string } | { spent: string; slot?: number };
+  pay: (sessionId: string, spell: { name: string; level: number; castingTime: string; id?: string; concentration?: boolean; ability?: AbilityId }, slot?: number, at?: { x: number; y: number }) => { refused: string } | { spent: string; slot?: number };
   /** The table's own record of a spell, which is trusted over what the caster says about it. */
   spell: (name: string) => Spell | undefined;
   /** Uploaded sounds live in their own files, too large to rewrite with every step. */
@@ -284,7 +284,7 @@ export class TableFeatures {
       const known = this.host.spell(spell.name), level = known?.level ?? spell.level;
       let slot = level && spell.slot ? Math.max(level, spell.slot) : undefined, spent = "";
       if (client.sessionId !== this.host.hostId()) {
-        const paid = this.host.pay(client.sessionId, { name: spell.name, level, castingTime: known?.castingTime ?? "1 ação", ...(known ? { id: known.id, concentration: known.concentration } : {}) }, slot, { x: spell.x, y: spell.y });
+        const paid = this.host.pay(client.sessionId, { name: spell.name, level, castingTime: known?.castingTime ?? "1 ação", ...(known ? { id: known.id, concentration: known.concentration } : {}), ...(spell.ability ? { ability: spell.ability } : {}) }, slot, { x: spell.x, y: spell.y });
         if ("refused" in paid) return this.notice(client, false, paid.refused);
         spent = paid.spent; slot = paid.slot;
         this.host.changed();

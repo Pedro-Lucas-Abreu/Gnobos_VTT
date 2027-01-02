@@ -29,12 +29,12 @@ export type CombatSnapshot = {
 /** The last blow a fighter took, which a reaction may still soften. */
 type Blow = { lost: number; total: number | null; critical: boolean; missile: boolean };
 /** The spell a character is concentrating on, and for Hex and Hunter's Mark, whom it marks. */
-type Focus = { name: string; mark?: Mark; target?: string };
+type Focus = { name: string; mark?: Mark; target?: string; ability?: AbilityId };
 type Mark = "hex" | "hunters-mark";
 const MARKS = { hex: { name: "Hex", type: "necrotic" }, "hunters-mark": { name: "Hunter's Mark", type: "force" } } as const;
 /** 90 feet. */
 const MARK_RANGE = 18;
-export type BookSpell = { name: string; level: number; castingTime: string; concentration?: boolean; mark?: Mark };
+export type BookSpell = { name: string; level: number; castingTime: string; concentration?: boolean; mark?: Mark; ability?: AbilityId };
 /** What lasts until a turn ends or begins. */
 type TurnState = {
   /** Attacks left from an action already spent, and once-per-turn marks, for the active fighter. */
@@ -270,7 +270,8 @@ export class Combat {
     const ids = [...this.host.heroes().map(h => h.id), ...this.npcs.keys()];
     if (this.encounter || !ids.length) return false;
     const rolled = ids.map(id => {
-      const total = Math.max(-100, Math.min(100, rollExpression("1d20").total + this.statsOf(id).initiative - this.penalty(id)));
+      const hexed = [...this.focus.values()].some(f => f.target === id && f.ability === "dex");
+      const total = Math.max(-100, Math.min(100, rollExpression("1d20", hexed ? "disadvantage" : "normal").total + this.statsOf(id).initiative - this.penalty(id)));
       return { id, total };
     }).sort((a, b) => b.total - a.total);
     this.encounter = { schemaVersion: 1, round: 1, turn: 0, combatants: rolled.map(r => this.combatant(r.id, r.total)) };
@@ -317,11 +318,12 @@ export class Combat {
     this.broken.set(id, focus);
     this.release(id);
   }
-  private release(id: string) {
+  private release(id: string, dropped = false) {
     const focus = this.focus.get(id);
     if (!focus) return;
     this.focus.delete(id);
-    this.record(`${this.nameOf(id)} perdeu a concentração em ${focus.name}.`);
+    const line = `${this.nameOf(id)} ${dropped ? "largou" : "perdeu"} a concentração em ${focus.name}.`;
+    this.record(line, this.npcs.has(id) && (this.hidden(id) || this.secrets.get(id)?.includes("conditions")) ? null : line);
   }
   /** The extra die of Hex or Hunter's Mark on an attack that hits the marked creature. */
   private marked(actorId: string, targetId: string, critical: boolean): { dealt: number; note: string } {
@@ -526,7 +528,7 @@ export class Combat {
     if (spell.concentration) {
       if (this.focus.get(id)?.name !== spell.name) this.release(id);
       this.broken.delete(id);
-      this.focus.set(id, { name: spell.name, ...(spell.mark ? { mark: spell.mark, target: target! } : {}) });
+      this.focus.set(id, { name: spell.name, ...(spell.mark ? { mark: spell.mark, target: target! } : {}), ...(spell.mark === "hex" && spell.ability ? { ability: spell.ability } : {}) });
     }
     if (text && fighting) {
       this.record(`${this.nameOf(id)} gastou ${text} (${spell.name}).`);
@@ -633,6 +635,15 @@ export class Combat {
     switch (command.op) {
       case "attack": return mine ? this.attack(turn!, command.target) : "Aguarde o seu turno.";
       case "cast": return mine ? this.cast(turn!, command.spell, command.target) : "Aguarde o seu turno.";
+      case "focus": {
+        if (!actor.gm && (command.id !== actor.id || command.name)) return "Só o mestre faz isso por outra pessoa.";
+        if (!this.position(command.id)) return "Alvo indisponível.";
+        if (!command.name) { this.release(command.id, true); return; }
+        if (!this.canAct(command.id)) return "Quem está caído ou incapacitado não se concentra.";
+        this.release(command.id, true);
+        this.focus.set(command.id, { name: command.name });
+        return;
+      }
       case "react": return actor.gm || command.id === actor.id ? this.react(command) : "Só o mestre faz isso por outra pessoa.";
       case "next":
         // Without the master, anyone may pass a foe's turn so the fight is not stuck.
@@ -776,7 +787,7 @@ export class Combat {
   }
 
   private marksOn(id: string, viewer: string, gm: boolean) {
-    const marks = [...this.focus].filter(([who, f]) => f.target === id && (gm || who === viewer)).map(([who, f]) => `${f.name} de ${this.nameOf(who)}`);
+    const marks = [...this.focus].filter(([who, f]) => f.target === id && (gm || who === viewer)).map(([who, f]) => `${f.name} de ${this.nameOf(who)}${f.ability ? `: desvantagem em testes de ${ABILITY_NAMES[f.ability]}` : ""}`);
     return marks.length ? { marks } : {};
   }
 
@@ -799,7 +810,7 @@ export class Combat {
         exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),
         // Concentration is open among the party; a mark shows to its caster and the master.
-        ...(!npc && this.focus.has(id) ? { focus: this.focus.get(id)!.name } : {}),
+        ...(this.focus.has(id) && (gm || !npc || !hides.includes("conditions")) ? { focus: this.focus.get(id)!.name } : {}),
         ...(npc ? this.marksOn(id, memberId, gm) : {}),
         ...(gm || !npc ? { hp, stats } : {}),
         ...(!npc && (gm || id === memberId) ? this.togglesFor(id) : {}),

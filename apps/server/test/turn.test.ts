@@ -164,3 +164,21 @@ test("Hex adds its die to attacks on the marked foe and rides on concentration",
   assert.equal(view().fighters.find(f=>f.id==="a")!.focus,undefined);
   assert.ok(hp(foeId)===0);
 });
+
+test("the master sets a foe's concentration, damage breaks it, and players drop only their own",()=>{
+  const {run,view,foeId}=table({a:sheet("warlock",1)});
+  const focus=()=>view().fighters.find(f=>f.id===foeId)!.focus;
+  assert.equal(run({op:"focus",id:foeId,name:"Invisibilidade"}),undefined);
+  assert.equal(view("a").fighters.find(f=>f.id===foeId)!.focus,"Invisibilidade");
+  assert.ok(run({op:"focus",id:foeId,name:""},"a"),"not a player's to end");
+  run({op:"reveal",id:foeId,what:"conditions",on:false});
+  assert.equal(view("a").fighters.find(f=>f.id===foeId)!.focus,undefined);
+  // A difficulty of 30 cannot be reached.
+  run({op:"hp",id:foeId,delta:-99});
+  assert.equal(focus(),undefined);
+  assert.ok(!view("a").log[0]!.includes("concentração"),"a hidden condition is not announced");
+  run({op:"focus",id:"a",name:"Hex"});
+  assert.ok(run({op:"focus",id:"a",name:"Outra"},"a"),"players only drop");
+  assert.equal(run({op:"focus",id:"a",name:""},"a"),undefined);
+  assert.match(view().log[0]!,/largou/);
+});
