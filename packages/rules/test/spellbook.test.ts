@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {OFFLINE_SPELLS} from '../src/fixtures.ts';
+import {blankDraft,createHomebrew} from '../src/spells.ts';
+import {searchSrdSpells,CACHE_KEY} from '../src/open5e.ts';
+import {emptyBook,learnSpell,forgetSpell,configureSpell,validateBook,castProfile,type CastProfile} from '../src/spellbook.ts';
+import {initialSheets} from '../../../apps/web/src/features/rules/sheets/demo.ts';
+import {initialBooks,updateBook,readBooks,saveBooks} from '../../../apps/web/src/features/rules/spellbook/demo.ts';
+import {initialDemo,dispatchDemo} from '../../../apps/web/src/features/rules/combat/demo.ts';
+import {beginSpellAction,rollAction,confirmAction} from '../../../apps/web/src/features/rules/combat/actionDemo.ts';
+import {actionDamageExpression,planSpellAction} from '../src/combat/actions.ts';
+import {RollLedger,type Purpose} from '../src/dice/roller.ts';
+import {getCombatant,active} from '../src/combat/encounter.ts';
+
+const fire=OFFLINE_SPELLS.find(s=>s.id==='srd-2014:srd_fire_bolt')!;
+const fireball=OFFLINE_SPELLS.find(s=>s.id==='srd-2014:srd_fireball')!;
+const custom=createHomebrew({...blankDraft(),name:'Pulso violeta',level:0,target:'1 criatura',description:'Um efeito original.'},'test');
+const effect:CastProfile={kind:'save',ability:'wis',success:'half',count:2,sides:6,flat:1,type:'psychic'};
+const sample={key:'srd_fire_bolt_remote',name:'Fire Bolt',desc:'Synthetic test.',level:0,document:{key:'srd-2014',gamesystem:{key:'5e-2014'}},school:{name:'Evocation'},classes:[{name:'Wizard'}],casting_time:'action',duration:'instantaneous',concentration:false,ritual:false,attack_roll:true};
+test('explicit Open5e name search translates known aliases, uses fixed source and validates response',async()=>{
+ let url='';
+ const results=await searchSrdSpells('Raio de Fogo',{fetcher:async u=>{url=u;return new Response(JSON.stringify({count:1,results:[sample]}));}});
+ const parsed=new URL(url);
+ assert.equal(parsed.origin,'https://api.open5e.com');assert.equal(parsed.pathname,'/v2/spells/');
+ assert.equal(parsed.searchParams.get('name__icontains'),'Fire Bolt');assert.equal(parsed.searchParams.get('document__key'),'srd-2014');
+ assert.equal(results[0]?.source.kind,'srd');assert.equal(results[0]?.aliases[0],'Raio de Fogo');
+ assert.equal(castProfile({spell:results[0]!},5)?.count,2);
+ await assert.rejects(searchSrdSpells('F',{fetcher:async()=>{throw Error('No call expected');}}),/2 e 120/);
+ await assert.rejects(searchSrdSpells('Fire Bolt',{fetcher:async()=>new Response(JSON.stringify({count:1,results:[{...sample,document:{key:'third-party',gamesystem:{key:'5e-2014'}}}]}))}));
+});
+test('spellbook snapshots copied, duplicate SRD names/IDs prohibited, refresh cannot silently change known spell',async()=>{
+ const remote=(await searchSrdSpells('Fire Bolt',{fetcher:async()=>new Response(JSON.stringify({count:1,results:[sample]}))}))[0]!;
+ const a=learnSpell(emptyBook('mage'),fire),b=learnSpell(a,remote);
+ assert.equal(b.entries.length,1);assert.equal(b.entries[0]?.spell.name,'Raio de Fogo');
+ const editable={...fire,aliases:[...fire.aliases]};
+ const c=learnSpell(emptyBook('hero'),editable);editable.aliases.push('changed');assert.equal(c.entries[0]!.spell.aliases.includes('changed'),false);
+ assert.equal(forgetSpell(b,fire.id).entries.length,0);
+ assert.throws(()=>validateBook({...b,entries:[...b.entries,...b.entries]}));
+ assert.deepEqual(validateBook(JSON.parse(JSON.stringify(b))),b);
+});
+test('only reviewed cantrips auto-resolve; level scaling, non-reviewed and concentration/area fallback',()=>{
+ assert.deepEqual([1,5,11,17,20].map(n=>castProfile({spell:fire},n)?.count),[1,2,3,4,4]);
+ assert.equal(castProfile({spell:fireball},5),null);
+ assert.equal(castProfile({spell:{...fire,concentration:true}},5),null);
+ assert.equal(castProfile({spell:{...fire,area:'3m'}},5),null);
+ assert.equal(castProfile({spell:custom},5),null);
+ const book=configureSpell(learnSpell(emptyBook('mage'),custom),custom.id,effect);
+ assert.deepEqual(castProfile(book.entries[0]!,4),effect);
+ assert.throws(()=>configureSpell(learnSpell(emptyBook('mage'),fire),fire.id,effect));
+ assert.throws(()=>configureSpell(learnSpell(emptyBook('mage'),custom),custom.id,{...effect,count:33}));
+});
+test('player cannot edit other spellbooks or configure GM-only effects; local persistence and cache isolated',()=>{
+ const books=initialBooks();
+ assert.throws(()=>updateBook(books,'player','mage',books.mage));
+ const added=learnSpell(books.hero,custom);
+ const next=updateBook(books,'player','hero',added);
+ assert.throws(()=>updateBook(next,'player','hero',configureSpell(added,custom.id,effect)));
+ const approved=updateBook(next,'gm','hero',configureSpell(added,custom.id,effect));
+ const data=new Map<string,string>(),storage={getItem:(k:string)=>data.get(k)??null,setItem:(k:string,v:string)=>{data.set(k,v);}};
+ assert.ok(saveBooks(storage,approved));assert.deepEqual(readBooks(storage),approved);assert.equal(storage.getItem(CACHE_KEY),null);
+});
+test('known spell action uses actual sheet attack, critical dice, mitigation and ledger once',()=>{
+ const s=initialSheets(),books=initialBooks();
+ const start=dispatchDemo(dispatchDemo(initialDemo(),'gm',{kind:'next'}),'gm',{kind:'next'});
+ const p=beginSpellAction(start,'gm',s,books,'foe',fire.id,'cast1');
+ assert.equal(p.plan.spellName,fire.name);assert.equal(p.plan.checkExpression,'1d20+5');assert.equal(p.plan.threshold,14);
+ const values=[19,4,5],ledger=new RollLedger(()=>values.shift()!,()=>0);
+ const req=(id:string,expression:string,purpose:Purpose)=>({id,expression,purpose,actorId:'gm',advantage:'normal' as const,visibility:'public' as const});
+ const check=rollAction(start,p,'gm',ledger,req('check',p.plan.checkExpression,'attack'));
+ assert.equal(active(check.demo.present.encounter).resources.action,0);
+ assert.equal(actionDamageExpression(p.plan,check.pending.outcome!),'2d10');
+ const damage=rollAction(check.demo,check.pending,'gm',ledger,req('dmg','2d10','damage'));
+ const finish=confirmAction(damage.demo,damage.pending,'gm',ledger);
+ // 5+6 fire, resistance rounds down to 5.
+ assert.equal(getCombatant(finish.present.encounter,'foe').hp,19);
+ assert.throws(()=>confirmAction(finish,damage.pending,'gm',ledger));
+ assert.throws(()=>beginSpellAction(start,'gm',s,books,'foe','unknown','cast2'));
+ assert.throws(()=>beginSpellAction(start,'gm',s,{...books,mage:learnSpell(books.mage,fireball)},'foe',fireball.id,'cast3'));
+ const customBook=configureSpell(learnSpell(books.mage,custom),custom.id,effect);
+ const plan=planSpellAction(customBook.entries.find(e=>e.spell.id===custom.id)!,s.mage,s.foe);
+ assert.equal(plan.checkPurpose,'save');assert.equal(plan.checkExpression,'1d20');assert.equal(plan.threshold,13);
+});

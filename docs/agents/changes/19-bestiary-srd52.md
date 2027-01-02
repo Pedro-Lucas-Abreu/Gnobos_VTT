@@ -1,0 +1,1 @@
+- Combate: "Novo inimigo" agora procura entre os 341 monstros do SRD 5.2 e mostra a ficha completa (em inglês) ao mestre.

@@ -21,13 +21,16 @@ test("real room: authoritative roles, movement, isolation and walls",async()=>{
     const c=await client.create<{toJSON():TableView}>(ROOM,{name:"Outra mesa"});
     const state=()=>a.state?.toJSON();
     const peer=()=>b.state?.toJSON();
-    await until(()=>!!state()?.players[b.sessionId]&&!!peer()?.players[a.sessionId]&&!!c.state?.toJSON().players[c.sessionId]);
+    // SDK room creation resolves before the initial schema patch may arrive.
+    await until(()=>!!state()?.players?.[a.sessionId]&&!!state()?.players?.[b.sessionId]&&
+      !!peer()?.players?.[a.sessionId]&&!!peer()?.players?.[b.sessionId]&&
+      !!c.state?.toJSON()?.players?.[c.sessionId]);
     assert.equal(state().players[a.sessionId]!.role,"gm");
     assert.equal(peer().players[b.sessionId]!.role,"player");
     assert.equal(c.state.toJSON().players[a.sessionId],undefined);
     const x=state().players[b.sessionId]!.x;
     b.send("move",{direction:"right"});
-    await until(()=>state().players[b.sessionId]!.x===x+1&&peer().players[b.sessionId]!.x===x+1);
+    await until(()=>state()?.players?.[b.sessionId]?.x===x+1&&peer()?.players?.[b.sessionId]?.x===x+1);
     await delay(140);
     b.send("move",{direction:"right",id:a.sessionId,x:100});
     await delay(180);
@@ -36,14 +39,14 @@ test("real room: authoritative roles, movement, isolation and walls",async()=>{
     await delay(180);
     assert.equal(state().paused,false);
     a.send("pause",true);
-    await until(()=>peer().paused);
+    await until(()=>peer()?.paused===true);
     b.send("move",{direction:"down"});
     await delay(180);
     assert.equal(state().players[b.sessionId]!.y,14);
     a.send("pause",false);
-    await until(()=>!peer().paused);
+    await until(()=>peer()?.paused===false);
     b.send("move",{direction:"down"});
-    await until(()=>state().players[b.sessionId]!.y===15);
+    await until(()=>state()?.players?.[b.sessionId]?.y===15);
     await delay(150);
     b.send("move",{direction:"down"});
     await delay(180);
@@ -54,7 +57,7 @@ test("real room: authoritative roles, movement, isolation and walls",async()=>{
     b.onReconnect(()=>{reconnected=true;});
     void b.leave(false);
     await until(()=>reconnected,10000);
-    await until(()=>state().players[previousId]?.connected===true);
+    await until(()=>state()?.players?.[previousId]?.connected===true&&peer()?.players?.[previousId]?.connected===true);
     assert.equal(b.sessionId,previousId);
     assert.equal(peer().players[previousId]!.y,15);
     await b.leave();await a.leave();await c.leave();

@@ -1,0 +1,2 @@
+- Grimório: 339 magias do SRD 5.2 dentro do projeto, sem consultar a API; busca por alguns nomes em português; descrições em inglês.
+- Combate: Curar Ferimentos (2d8+3) e Palavra Curativa (2d4+3) passam aos valores de 2024.

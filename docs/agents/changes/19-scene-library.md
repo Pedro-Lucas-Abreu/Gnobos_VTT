@@ -1,0 +1,1 @@
+- Mesa: "Preparar mapa" abre a biblioteca de cenas; o mestre guarda várias cenas no navegador e publica a que escolher. O mapa que já está na mesa entra na biblioteca se ainda não estiver nela.

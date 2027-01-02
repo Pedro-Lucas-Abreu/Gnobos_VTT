@@ -4,7 +4,7 @@ Documento de coordenação, não uma API já implementada. A versão existente �
 
 | Área | Caminhos reservados para features | Limite |
 |---|---|---|
-| CORE | `apps/server/**` (exceto novos testes QA), `packages/protocol/**`, `apps/web/src/main.tsx`, `apps/web/src/board.tsx`, `apps/web/src/style.css`, configuração/entrypoints e manifestos compartilhados | Coordena a integração; não replica regras de domínio de outra área. |
+| CORE | `apps/server/**` (exceto novos testes QA), `packages/protocol/**`, `apps/web/src/main.tsx`, `apps/web/src/board.tsx`, `apps/web/src/style.css`, `apps/web/src/core/**`, configuração/entrypoints e manifestos compartilhados | Coordena a integração; não replica regras de domínio de outra área. |
 | MAP | `packages/world/src/terrain.ts`, `navigation.ts`, `demo.ts`, `packages/world/src/maps/**`, `packages/world/test/{terrain,navigation,maps-*}.test.ts`, `apps/web/src/features/maps/**` | Alterações incompatíveis à grade/rota exigem coordenação CORE. |
 | CHAR | `packages/world/src/characters/**`, `packages/world/test/characters-*.test.ts`, `apps/web/src/features/characters/**`, `apps/web/public/assets/characters/**` | Aparência não é regra da ficha; não editar o modelo de rede nem board. |
 | RULES | `packages/rules/src/**`, `packages/rules/test/**`, `apps/web/src/features/rules/**`, `apps/web/public/assets/rules/**` | Package ainda futuro; pedir ao CORE manifestos/exports/run de testes, não alterar lockfile sozinho. |
@@ -23,6 +23,10 @@ Se precisar de um caminho fora da reserva: crie subtask/issue com motivo e arqui
 - `packages/protocol/src/index.ts`: tipos de avatar, direção e mesa. Antes de editar, verifique o código vigente e peça coordenação.
 - `apps/server/src/table.ts`: Colyseus identifica jogador pela sessão; mestre atribuído pelo servidor. Jamais aceitar papel, identidade, recursos ou destino autoritativo vindos do cliente.
 - Não há persistência, filtro de segredos ou mapas dinâmicos implementados ainda.
+
+## Integração v1 — CORE-01
+
+Consulte [INTEGRATION_V1](INTEGRATION_V1.md) para o contrato implementado na branch da issue #1 e os exemplos de composição, pontos de renderização e segurança. Projeções e referências não equivalem a features multiplayer prontas.
 
 ## Novas interfaces: proposta para trabalho isolado
 
