@@ -1,14 +1,14 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {emptySheet,parseCombatOp,type CombatOp,type Sheet,type StatBlock} from "@gnobos/protocol";
+import {emptySheet,parseCombatOp,type CombatOp,type Sheet,type CombatImpact,type StatBlock} from "@gnobos/protocol";
 import {makeGrid} from "@gnobos/world/terrain";
 import {Combat} from "../src/combat.ts";
 
 const stats:StatBlock={hpMax:100,ac:10,attack:30,damage:"1d4+5",initiative:0,speed:6,range:10};
 const sheet=(classId:Sheet["classId"],level:number):Sheet=>({...emptySheet(),classId,level,hero:{lists:{}} as unknown as Sheet["hero"]});
 
-function table(sheets:Record<string,Sheet>,foe:Partial<StatBlock>={}){
-  const combat=new Combat({heroes:()=>[{id:"a",name:"Brom",x:1,y:1},{id:"b",name:"Ana",x:2,y:1}],grid:()=>makeGrid(8,6),seen:()=>true,sheetOf:id=>sheets[id]});
+function table(sheets:Record<string,Sheet>,foe:Partial<StatBlock>={},impact?:(impact:CombatImpact)=>void){
+  const combat=new Combat({heroes:()=>[{id:"a",name:"Brom",x:1,y:1},{id:"b",name:"Ana",x:2,y:1}],grid:()=>makeGrid(8,6),seen:()=>true,sheetOf:id=>sheets[id],...(impact?{impact}:{})});
   const run=(command:CombatOp,id="gm")=>combat.apply({id,gm:id==="gm",paused:false},command);
   assert.equal(run({op:"npc:add",name:"Ogro",x:3,y:3,stats:{...stats,...foe}}),undefined);
   for(const id of ["a","b"]){
@@ -181,4 +181,11 @@ test("the master sets a foe's concentration, damage breaks it, and players drop 
   assert.ok(run({op:"focus",id:"a",name:"Outra"},"a"),"players only drop");
   assert.equal(run({op:"focus",id:"a",name:""},"a"),undefined);
   assert.match(view().log[0]!,/largou/);
+});
+
+test("a weapon attack says how it should sound",()=>{
+  const heard:(string|undefined)[]=[];
+  const {run,foeId,until}=table({a:sheet("fighter",1)},{},impact=>{heard.push(impact.strike);});
+  until("a");run({op:"attack",target:foeId},"a");
+  assert.ok(heard.length===1&&["slashing","piercing","bludgeoning"].includes(heard[0]!));
 });

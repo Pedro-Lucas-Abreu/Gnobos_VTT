@@ -58,6 +58,8 @@ const DAMAGE_BY_WEAPON: Record<"bludgeoning" | "piercing", string> = {
   bludgeoning: "club greatclub light-hammer mace quarterstaff sling flail maul warhammer",
   piercing: "dagger javelin spear dart light-crossbow shortbow lance morningstar pike rapier shortsword trident war-pick blowgun hand-crossbow heavy-crossbow longbow musket pistol",
 };
+export const usesRangedWeapon = (sheet: Sheet) => contextOf(sheet).ranged;
+
 /** The damage type of the main weapon; anything not listed above cuts. */
 export function weaponType(sheet: Sheet): DamageKind | undefined {
   const main = sheet.attacks[0], id = CATALOG.weapons.find(w => WEAPON_NAMES[w.id] === main?.name)?.id;

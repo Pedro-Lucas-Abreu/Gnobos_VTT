@@ -168,14 +168,52 @@ const SOUNDS = {
     k.crackle(HIT + .05, .7, 25, 600, 3000, .35);
   }],
   none: [1.2, .45, k => { chime(k, [523.25, 783.99], 0, .1, .7, .22); }],
-  // A blade landing: steel ring over a dull blow.
-  hit: [.7, .15, k => {
-    k.hiss("bandpass", 2500, 1200, 0, .1, .7, .001, 1.5);
-    k.tone("sine", 170, 55, 0, .2, .9, .002);
-    for (const f of [2210, 3140, 4380]) k.tone("sine", f, f * .995, .004, .35, .07, .001);
+  // Slashing: the blade swishes, then bites and slides.
+  slashing: [.8, .14, k => {
+    k.hiss("bandpass", 900, 4200, 0, .14, .5, .1, 2);
+    k.hiss("highpass", 3500, 1600, .12, .22, .8, .002);
+    k.hiss("bandpass", 1400, 500, .13, .16, .6, .002, 1.5);
+    k.tone("sine", 190, 70, .12, .14, .5, .002);
+    for (const f of [3140, 4720]) k.tone("sine", f, f * .99, .12, .4, .05, .001);
+  }],
+  // Piercing: a short jab that sinks in.
+  piercing: [.6, .1, k => {
+    k.hiss("bandpass", 1500, 3000, 0, .09, .3, .07, 3);
+    k.hiss("highpass", 5000, 3000, .09, .035, .7, .001);
+    k.hiss("lowpass", 900, 150, .1, .14, 1, .004);
+    k.tone("sine", 230, 60, .095, .13, .8, .002);
+  }],
+  // Bludgeoning: a heavy swing and a crunching thud.
+  bludgeoning: [.9, .18, k => {
+    k.hiss("bandpass", 250, 700, 0, .17, .4, .13, 1.5);
+    k.tone("sine", 130, 38, .16, .4, 1, .003);
+    k.tone("triangle", 85, 45, .16, .25, .6, .002);
+    k.hiss("lowpass", 1600, 120, .16, .22, .9, .002);
+    k.crackle(.17, .16, 14, 500, 2200, .5);
+  }],
+  // The string snaps, the arrow hisses past and thuds into its mark.
+  arrow: [.9, .14, k => {
+    k.tone("triangle", 196, 165, 0, .22, .6, .002, [48, 25]);
+    k.hiss("highpass", 2500, 2500, 0, .025, .6, .001);
+    k.hiss("bandpass", 4200, 2200, .03, .3, .35, .06, 5);
+    k.tone("sine", 210, 70, HIT, .14, .9, .002);
+    k.hiss("lowpass", 2200, 250, HIT, .09, .8, .001);
+    k.tone("sine", 620, 540, HIT + .01, .2, .08, .002, [35, 40]);
+  }],
+  // The same shot that finds only air.
+  arrowMiss: [.9, .18, k => {
+    k.tone("triangle", 196, 165, 0, .22, .6, .002, [48, 25]);
+    k.hiss("highpass", 2500, 2500, 0, .025, .6, .001);
+    k.hiss("bandpass", 4600, 1200, .03, .55, .5, .2, 5);
   }],
   // Air cut and nothing met.
   miss: [.5, .12, k => { k.hiss("bandpass", 500, 2800, 0, .26, .8, .13, 3); }],
+  // One footfall on stone: heel, then the scuff of the sole.
+  step: [.3, .16, k => {
+    k.tone("sine", 120, 55, 0, .09, .8, .002);
+    k.hiss("lowpass", 900, 250, 0, .09, .8, .002);
+    k.hiss("bandpass", 2600, 1400, .035, .09, .25, .02, 1.5);
+  }],
   door: [1.2, .3, k => {
     // A creak, then the thud of wood.
     k.tone("sawtooth", 130, 190, 0, .45, .12, .15, [31, 40]);

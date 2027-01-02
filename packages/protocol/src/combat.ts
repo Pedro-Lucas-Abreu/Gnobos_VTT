@@ -4,7 +4,9 @@ export const COMBAT = "combat:command" as const;
 export const COMBAT_VIEW = "combat:view" as const;
 /** What just happened on a cell, only for animation. Sent to those who can see the cell. */
 export const COMBAT_IMPACT = "combat:impact" as const;
-export type CombatImpact = Readonly<{ x: number; y: number; kind: "damage" | "heal" | "miss"; amount: number; critical: boolean }>;
+export type CombatImpact = Readonly<{ x: number; y: number; kind: "damage" | "heal" | "miss"; amount: number; critical: boolean;
+  /** How a weapon attack sounds: by the damage it does up close, or a shot from afar. */
+  strike?: "slashing" | "piercing" | "bludgeoning" | "arrow" }>;
 import { COMBAT_CONDITIONS, MAX_EXHAUSTION, type CombatCondition } from "./conditions.ts";
 
 /** Slots for a character without a chosen class. */

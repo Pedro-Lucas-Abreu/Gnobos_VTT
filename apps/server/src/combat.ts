@@ -1,6 +1,6 @@
 import { footprint, reach } from "../../../packages/world/src/hex.ts";
 import { attacksPerAction, slotsOf } from "../../../packages/rules/src/progression/derive.ts";
-import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
+import { attackEffects, togglesOf, usesRangedWeapon } from "../../../packages/rules/src/effects.ts";
 import { ABILITY_IDS, ABILITY_NAMES, DAMAGE_TYPE_NAMES, saveMod, type AbilityId, type Blast, type Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
 import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock } from "@gnobos/protocol";
@@ -387,7 +387,12 @@ export class Combat {
     const verb = reaction ? "reagiu atacando" : "atacou";
     this.record(`${a} ${verb} ${t} (${total}${NOTE[mode]}): ${outcome}.`,
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} ${verb} ${unseen(targetId, t)}${this.open(actorId, targetId) ? NOTE[mode] : ""}: ${outcome}.`);
-    this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical });
+    // A shot: a bow in hand, or a blow from further than any arm or polearm reaches.
+    const sheet = this.npcs.has(actorId) ? undefined : this.host.sheetOf?.(actorId);
+    const shot = !adjacent && (sheet && usesRangedWeapon(sheet) || !this.between(actorId, targetId, 2).clear);
+    const type = mine.damageType ?? stats.damageType ?? "slashing";
+    const strike = shot ? "arrow" : type === "piercing" || type === "bludgeoning" ? type : "slashing";
+    this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical, strike });
   }
 
   private cast(actorId: string, spellId: string, targetId: string, reaction = false): string | undefined {
