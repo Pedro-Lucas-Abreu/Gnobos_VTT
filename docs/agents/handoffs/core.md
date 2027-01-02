@@ -232,6 +232,6 @@ Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). 
 
 ## Death saving throws
 
-- Server tracks saves per hero (`death` in the combat snapshot); ops `death:save` and `death:stabilize` (GM). Damage at 0 HP counts failures, massive damage kills, only the GM's HP heal revives the dead. Table rule: natural 20 = two successes, no automatic 1 HP.
+- Server tracks saves per hero (`death` in the combat snapshot); ops `death:save` and `death:stabilize` (GM). Damage at 0 HP counts failures, massive damage kills, only the GM's HP heal revives the dead. Table rules: natural 20 = two successes, no automatic 1 HP; heroes have negative HP (`debt`), healing pays it first and keeps the saves until HP is above 0, and reaching -max HP kills.
 - `CombatViewV1.toll` drives six synthesized sounds in `sfx.ts`. Not yet heard by the user; buttons not covered by e2e.
 - Next: user feedback on the sounds.

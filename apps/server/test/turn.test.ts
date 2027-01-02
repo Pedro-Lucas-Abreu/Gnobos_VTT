@@ -226,3 +226,26 @@ test("rolled death saves end in stable, dead or back on their feet",()=>{
   }
   for(const kind of ["save","fail","nat20","stable","dead"])assert.ok(seen.has(kind),kind);
 });
+
+test("negative hit points: healing pays the debt first and keeps the saves",()=>{
+  const {run,view}=table({a:sheet("fighter",1)});
+  const me=()=>view().fighters.find(f=>f.id==="a")!;
+  const max=me().stats!.hpMax;
+  run({op:"hp",id:"a",delta:-(max+15)});
+  assert.equal(me().hp,-15);
+  run({op:"hp",id:"a",delta:-1});
+  assert.equal(me().hp,-16);
+  run({op:"hp",id:"a",delta:8});
+  assert.equal(me().hp,-8);
+  assert.equal(me().death!.fail,1);
+  run({op:"hp",id:"a",delta:8});
+  assert.equal(me().hp,0);
+  assert.equal(me().death!.fail,1);
+  run({op:"hp",id:"a",delta:5});
+  assert.equal(me().hp,5);
+  assert.equal(me().death,undefined);
+  run({op:"hp",id:"a",delta:-(5+max-1)});
+  assert.equal(me().death!.dead,undefined);
+  run({op:"hp",id:"a",delta:-1});
+  assert.equal(me().death!.dead,true);
+});

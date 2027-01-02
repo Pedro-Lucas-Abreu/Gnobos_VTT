@@ -24,7 +24,7 @@ export type CombatSnapshot = {
   exhaustion?: [string, number][];
   /** Switched-on effects and uses spent since the last rest. */
   active?: [string, string[]][]; spent?: [string, number][];
-  turnState?: TurnState; legendary?: [string, number][]; focus?: [string, Focus][]; death?: [string, DeathTrack][];
+  turnState?: TurnState; legendary?: [string, number][]; focus?: [string, Focus][]; death?: [string, DeathTrack][]; debt?: [string, number][];
 };
 /** The last blow a fighter took, which a reaction may still soften. */
 type Blow = { lost: number; total: number | null; critical: boolean; missile: boolean };
@@ -86,6 +86,8 @@ export class Combat {
   /** Death saves of characters at 0 hit points, and who has already rolled this turn. */
   private death = new Map<string, DeathTrack>();
   private rolledDeath = "";
+  /** Table rule: characters have negative hit points. This is how far below 0 each one is. */
+  private debt = new Map<string, number>();
   private toll?: { n: number; kind: DeathToll };
   /** Concentration just lost to damage, which Shield or Uncanny Dodge may give back. */
   private broken = new Map<string, Focus>();
@@ -98,10 +100,10 @@ export class Combat {
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
     this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; // Tables saved before slots had levels kept one number, all of it level 1.
     this.used = new Map((saved.used ?? []).map(([id, n]) => [id, typeof n === "number" ? [n] : n])); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map(saved.spent ?? []);
-    this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []); this.focus = new Map(saved.focus ?? []); this.death = new Map(saved.death ?? []);
+    this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []); this.focus = new Map(saved.focus ?? []); this.death = new Map(saved.death ?? []); this.debt = new Map(saved.debt ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { death: [...this.death], focus: [...this.focus], stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent], turnState: this.state, legendary: [...this.resisted] };
+    return { debt: [...this.debt], death: [...this.death], focus: [...this.focus], stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent], turnState: this.state, legendary: [...this.resisted] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -144,7 +146,7 @@ export class Combat {
   }
   hasStats(id: string) { return this.stats.has(id); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.focus.delete(id); this.broken.delete(id); this.death.delete(id); this.unguard(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.focus.delete(id); this.broken.delete(id); this.death.delete(id); this.debt.delete(id); this.unguard(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -237,20 +239,21 @@ export class Combat {
    * Returns what got through.
    */
   private harm(id: string, type: DamageKind, amount: number, critical = false): number {
-    const before = this.hpOf(id), dealt = this.hurt(id, type, amount);
-    this.wound(id, dealt, before, critical);
+    const before = this.hpOf(id), { dealt, over } = this.hurt(id, type, amount);
+    this.wound(id, over, before, critical);
     return dealt;
   }
-  private hurt(id: string, type: DamageKind, amount: number): number {
+  private hurt(id: string, type: DamageKind, amount: number): { dealt: number; over: number } {
     const stats = this.statsOf(id), held = this.conditions.get(id) ?? [];
     const resist = resistsAll(held) ? [...DAMAGE_TYPES] : [...new Set([...stats.resist ?? [], ...this.effects(id).resist])];
-    let dealt = 0;
+    let dealt = 0, over = 0;
     this.update(id, c => {
       const result = applyDamage({ ...c, resistance: resist, immunity: [...stats.immune ?? []], vulnerability: [...stats.vulnerable ?? []] }, [{ type, amount }]);
       dealt = result.total;
+      over = result.overflow;
       return { ...result.combatant, resistance: c.resistance, immunity: c.immunity, vulnerability: c.vulnerability };
     });
-    return dealt;
+    return { dealt, over };
   }
   private reduced(id: string, type: DamageKind, rolled: number, dealt: number) {
     if (dealt === rolled) return "";
@@ -260,14 +263,17 @@ export class Combat {
     return `, reduzido por ${from}`;
   }
   private announce(kind: DeathToll) { this.toll = { n: (this.toll?.n ?? 0) + 1, kind }; }
-  /** Damage to a character who is down counts as failed death saves; enough of it kills outright. */
-  private wound(id: string, dealt: number, before: number, critical: boolean) {
-    if (this.npcs.has(id) || dealt <= 0) return;
-    const max = this.statsOf(id).hpMax, massive = before > 0 ? dealt - before >= max : dealt >= max;
-    if (before > 0 && !massive) return;
+  /**
+   * Damage past 0 hit points goes negative; reaching minus the maximum kills.
+   * A character already down also marks a failed death save.
+   */
+  private wound(id: string, over: number, before: number, critical: boolean) {
+    if (this.npcs.has(id) || over <= 0) return;
+    const debt = (this.debt.get(id) ?? 0) + over, fatal = debt >= this.statsOf(id).hpMax;
+    this.debt.set(id, debt);
     const track = this.death.get(id) ?? { ok: 0, fail: 0 };
-    if (track.dead) return;
-    this.mark(id, { ok: track.stable ? 0 : track.ok, fail: massive ? 3 : track.fail + (critical ? 2 : 1) }, critical ? "critical-fail" : "fail");
+    if (track.dead || (before > 0 && !fatal)) return;
+    this.mark(id, { ok: track.stable ? 0 : track.ok, fail: fatal ? 3 : track.fail + (critical ? 2 : 1) }, critical ? "critical-fail" : "fail");
   }
   /** Records where a character stands after a save or a blow, and says so. */
   private mark(id: string, track: DeathTrack, kind: DeathToll) {
@@ -358,15 +364,22 @@ export class Combat {
       this.advance();
     }
   }
+  /** Hit points counting what is below zero. */
+  private tally(id: string) { return this.hpOf(id) - (this.debt.get(id) ?? 0); }
   private update(id: string, change: (c: Combatant) => Combatant) {
     // Read before the fight's copy is replaced below.
     const before = this.hpOf(id);
     const found = this.encounter?.combatants.find(c => c.id === id);
-    if (found) this.encounter = replaceCombatant(this.encounter!, change(found));
-    const after = change(found ?? this.combatant(id, 0));
+    // Healing pays off the hit points below zero before anyone stands up.
+    const owed = before === 0 ? this.debt.get(id) ?? 0 : 0;
+    const paid = (c: Combatant) => { const next = change(c); return owed && next.hp > 0 ? { ...next, hp: Math.max(0, next.hp - owed) } : next; };
+    const base = found ?? this.combatant(id, 0), healed = change(base).hp;
+    if (owed && healed > 0) { if (healed < owed) this.debt.set(id, owed - healed); else this.debt.delete(id); }
+    if (found) this.encounter = replaceCombatant(this.encounter!, paid(found));
+    const after = paid(base);
     this.hp.set(id, after.hp);
     // Back on their feet, by whatever means, the slate is wiped.
-    if (after.hp > 0) this.death.delete(id);
+    if (after.hp > 0) { this.death.delete(id); this.debt.delete(id); }
     if (after.hp < before) this.strain(id, before - after.hp);
     // Healing does not bring back someone who died of exhaustion.
     if (this.exhaustion(id) >= MAX_EXHAUSTION) this.kill(id);
@@ -441,9 +454,9 @@ export class Combat {
       const roll = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`);
       const raised = roll.dice.reduce((sum, d) => sum + d.kept.reduce((more, i) => more + Math.max(0, mine.minDie - d.values[i]!), 0), 0);
       const rolled = Math.max(0, roll.total + raised + mine.damage);
-      const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.hpOf(targetId);
+      const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.tally(targetId);
       const amount = this.harm(targetId, type, rolled, critical), extra = this.marked(actorId, targetId, critical);
-      this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
+      this.blow(targetId, { lost: before - this.tally(targetId), total, critical, missile: false });
       dealt = amount + extra.dealt;
       outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${mine.offence.length ? ` (${mine.offence.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${extra.note}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
@@ -507,13 +520,13 @@ export class Combat {
       if (hit) {
         const [, count, rest] = /^(\d+)(d.*)$/.exec(dice)!;
         const rolled = rollExpression(`${Number(count) * (critical ? 2 : 1)}${rest}`).total;
-        const type = "type" in spell ? spell.type : "force", before = this.hpOf(targetId);
+        const type = "type" in spell ? spell.type : "force", before = this.tally(targetId);
         // Shield stops magic missiles altogether.
         const blocked = spell.id === "magic-missile" && this.state.shielded.includes(targetId);
         const amount = blocked ? 0 : this.harm(targetId, type, rolled, critical);
         // Only spells with an attack roll carry the mark.
         const extra = spell.kind === "attack" ? this.marked(actorId, targetId, critical) : { dealt: 0, note: "" };
-        this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: spell.id === "magic-missile" });
+        this.blow(targetId, { lost: before - this.tally(targetId), total, critical, missile: spell.id === "magic-missile" });
         outcome = `${amount} de dano${blocked ? ", barrado pelo Escudo" : this.reduced(targetId, type, rolled, amount)}${extra.note}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
         impact = { kind: "damage", amount: amount + extra.dealt, critical };
       }
@@ -634,12 +647,13 @@ export class Combat {
       done = `usou a reação: ${command.text}`;
     }
     if (slot && !this.slotsLeft(id)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
-    const kept = this.encounter, hp = this.hp.get(id);
+    const kept = this.encounter, hp = this.hp.get(id), owed = this.debt.get(id);
     if (back) this.update(id, c => heal(c, back));
     try { this.encounter = spend(this.encounter!, id, "reaction"); }
     catch {
       this.encounter = kept;
       if (hp === undefined) this.hp.delete(id); else this.hp.set(id, hp);
+      if (owed !== undefined) this.debt.set(id, owed);
       return "Sem reação disponível.";
     }
     if (slot) this.useSlot(id, 1);
@@ -683,8 +697,8 @@ export class Combat {
       const evasion = save === "dex" && command.half && !!sheet && ["rogue", "monk"].includes(sheet.classId) && sheet.level >= 7 && this.canAct(id);
       const half = Math.floor(rolled / 2);
       const taken = evasion ? (passed ? 0 : half) : passed ? (command.half ? half : 0) : rolled;
-      const before = this.hpOf(id), dealt = taken ? this.harm(id, type, taken) : 0;
-      if (taken) this.blow(id, { lost: before - this.hpOf(id), total: null, critical: false, missile: false });
+      const before = this.hpOf(id), stood = this.tally(id), dealt = taken ? this.harm(id, type, taken) : 0;
+      if (taken) this.blow(id, { lost: stood - this.tally(id), total: null, critical: false, missile: false });
       const result = `${this.nameOf(id)} ${dealt}${save ? ` (${legendary ? "Resistência Lendária" : passed ? "passou" : "falhou"}${evasion ? ", Evasão" : ""}${taken ? this.reduced(id, type, taken, dealt) : ""})` : taken ? this.reduced(id, type, taken, dealt) : ""}${before && !this.hpOf(id) ? " e caiu" : ""}`;
       full.push(result);
       if (!this.hidden(id)) seen.push(result);
@@ -795,7 +809,7 @@ export class Combat {
         this.resisted.clear();
         this.on.clear();
         this.spent.clear();
-        for (const id of [...this.hp.keys()]) if (!this.npcs.has(id) && this.exhaustion(id) < MAX_EXHAUSTION && !this.death.get(id)?.dead) { this.hp.delete(id); this.death.delete(id); }
+        for (const id of [...this.hp.keys()]) if (!this.npcs.has(id) && this.exhaustion(id) < MAX_EXHAUSTION && !this.death.get(id)?.dead) { this.hp.delete(id); this.death.delete(id); this.debt.delete(id); }
         // A long rest takes away one level of exhaustion, but does not raise the dead.
         for (const [id, level] of [...this.tired]) if (!this.npcs.has(id) && level < MAX_EXHAUSTION) this.tire(id, level - 1);
         this.record("O grupo descansou.");
@@ -831,13 +845,18 @@ export class Combat {
         if (!this.position(command.id)) return "Alvo indisponível.";
         // With a type, the target's defences apply; without one, the master's number is final.
         // The master's healing is the one thing that brings a character back from the dead.
-        if (command.delta > 0) this.death.delete(command.id);
+        if (command.delta > 0 && this.death.get(command.id)?.dead) { this.death.delete(command.id); this.debt.delete(command.id); }
         if (command.delta >= 0) this.update(command.id, c => heal(c, command.delta));
         else if (command.type) this.harm(command.id, command.type, -command.delta);
         else {
           const before = this.hpOf(command.id);
-          this.update(command.id, c => applyDamage({ ...c, resistance: [], immunity: [], vulnerability: [] }, [{ type: "force", amount: -command.delta }]).combatant);
-          this.wound(command.id, -command.delta, before, false);
+          let over = 0;
+          this.update(command.id, c => {
+            const result = applyDamage({ ...c, resistance: [], immunity: [], vulnerability: [] }, [{ type: "force", amount: -command.delta }]);
+            over = result.overflow;
+            return result.combatant;
+          });
+          this.wound(command.id, over, before, false);
         }
         return;
       case "exhaustion":
@@ -896,7 +915,7 @@ export class Combat {
         // Concentration is open among the party; a mark shows to its caster and the master.
         ...(this.focus.has(id) && (gm || !npc || !hides.includes("conditions")) ? { focus: this.focus.get(id)!.name } : {}),
         ...(npc ? this.marksOn(id, memberId, gm) : {}),
-        ...(gm || !npc ? { hp, stats } : {}),
+        ...(gm || !npc ? { hp: npc ? hp : this.tally(id), stats } : {}),
         ...(!npc && (gm || id === memberId) ? this.togglesFor(id) : {}),
         ...(this.encounter && (gm || id === memberId) ? { reaction: this.reactionOf(id) } : {}), ...(this.builds.has(id) ? { build: this.builds.get(id)! } : {}),
       };
