@@ -1,9 +1,10 @@
-import {validateSpell,type Spell} from "./spells.ts";
+import type { Spell } from "./spells.ts";
 
-let cached:Promise<Spell[]>|undefined;
-/** The local SRD 5.2 catalog, fetched as its own chunk the first time it is needed. */
-export function loadSrd2024():Promise<Spell[]>{
-  return cached??=import("./data/srd-5.2-spells.ts")
-    .then(module=>module.default.map(validateSpell))
-    .catch(error=>{cached=undefined;throw error;});
+/** Keep the complete text in its own chunk until the first request. */
+export async function loadSrd2024(): Promise<Spell[]> {
+  return (await import("./spell-catalog-2024.ts")).srdSpells;
+}
+
+export async function loadSpellCatalog2024(): Promise<Spell[]> {
+  return (await import("./spell-catalog-2024.ts")).catalogSpells;
 }

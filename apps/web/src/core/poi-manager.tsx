@@ -13,7 +13,9 @@ export function PoiManager({session,onClose,initial=""}:{session:TableSession;on
   const [selected,setSelected]=useState(initial),[error,setError]=useState("");
   const grid=session.published.scene.grid;
   const points=data?.scene.points??[];
-  const point=points.find(p=>p.id===selected)??points[0];
+  // A map click can select a point before the server returns its new revision.
+  // Never edit or reveal a different point while waiting for that selection.
+  const point=selected ? points.find(p=>p.id===selected) : points[0];
   function save(next:readonly Poi[]){
     try{
       const scene:PoiScene=validatePoiScene({schemaVersion:1,id:data?.scene.id??"mesa",points:next});
@@ -40,7 +42,7 @@ export function PoiManager({session,onClose,initial=""}:{session:TableSession;on
     <div className="poi-preview"><div className="poi-layout">
       <aside>{points.map(p=><button className="poi-list-item" key={p.id} aria-pressed={p.id===point?.id} onClick={()=>setSelected(p.id)}><span>{p.label}</span>
         <small>{data?.state.points.find(r=>r.id===p.id)?.revealed?"Visível":"Oculto"} · {p.position.x},{p.position.y}</small></button>)}
-        {!points.length&&<p>Nenhum ponto nesta cena.</p>}
+        {selected&&!point ? <p role="status">Aguardando o ponto selecionado.</p> : !points.length&&<p>Nenhum ponto nesta cena.</p>}
         {point&&<button onClick={()=>{setSelected("");save(points.filter(p=>p.id!==point.id).map(p=>({...p,actions:p.actions.filter(a=>!("poiId" in a)||a.poiId!==point.id)})));}}>Apagar ponto</button>}
       </aside>
       {point&&data&&<div className="poi-column"><PoiExtras key={point.id+JSON.stringify(data.extras[point.id])} session={session} poiId={point.id}/><PoiEditor key={JSON.stringify(point)} point={point} points={points} maxX={grid.width-1} maxY={grid.height-1} saveLabel="Salvar ponto"

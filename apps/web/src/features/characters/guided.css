@@ -26,3 +26,32 @@
 .wizard-foot>div{display:flex;gap:8px}.quick{margin:0;font-size:13px}.quick b{color:var(--gold)}.guided-confirm span button{padding:4px 8px;margin:0 4px 4px 0}
 @media(max-width:820px){.wizard-foot{flex-wrap:wrap;gap:8px}.wizard-foot .quick,.wizard-foot>span{flex-basis:100%}.wizard-foot>span:empty{display:none}.wizard-foot>div{width:100%}.wizard-foot>div .primary{flex:1}.latest ul{max-height:none}}
 .quick .news{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}@media(min-width:821px){.quick .news{display:none}}
+
+.level-class-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.5rem;margin:0 0 1.25rem}.level-class{display:flex;flex-direction:column;align-items:flex-start;gap:.25rem;padding:.8rem;text-align:left;border:1px solid var(--line,#8c7653);border-radius:.5rem;background:transparent;color:inherit}.level-class.selected{outline:2px solid var(--accent,#bda178);outline-offset:-2px}.level-class:disabled{opacity:.56}.level-class small{display:block;font-size:.8rem}.level-class-picker h2{margin-bottom:.65rem}
+
+.feat-reminders{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:14px 0}.feat-reminders>summary{cursor:pointer;color:var(--gold)}.feat-reminders article{border-top:1px solid var(--line);padding:10px 0 0;margin:10px 0 0;overflow-wrap:anywhere}.feat-reminders h4{margin:0 0 6px;font-size:15px}.feat-reminders p{margin:6px 0;color:var(--muted);line-height:1.5}
+/* Choice cards own their selected/hover surfaces, rather than the global gold toggle. */
+.guided .choice-card>button[aria-pressed=true]{background:transparent;color:var(--text);border:0}
+.guided .choice-card>button[aria-pressed=true]:hover:not(:disabled){background:rgba(240,180,90,.09);color:var(--text)}
+.guided .choice-card>button[aria-pressed=false]:hover:not(:disabled){background:#343a4e;color:var(--text)}
+.choice-picked{margin:10px 0 12px}.choice-picked>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.guided .choice-chip{display:inline-flex;gap:8px;align-items:center;padding:5px 9px;min-height:34px;max-width:100%;font-size:13px;font-weight:500;text-align:left;background:var(--panel);color:var(--text)}
+.guided .choice-chip span:first-child{overflow-wrap:anywhere}.guided .choice-chip span:last-child{color:var(--gold);font-size:18px;line-height:1}
+.guided .level-class[aria-pressed=true]{background:#2f3240;color:var(--gold);border-color:var(--gold)}
+.guided .level-class[aria-pressed=true] small{color:var(--text)}
+.guided .level-class[aria-pressed=true]:hover:not(:disabled){background:#3c3b43;color:var(--gold);border-color:var(--gold)}
+.guided .level-class.blocked{cursor:default;opacity:1;border-style:dashed;color:var(--muted)}
+.guided .level-class .level-requirement{color:#e8b48a;line-height:1.3;margin-top:4px;overflow-wrap:anywhere}
+.guided .level-status{margin:12px 0;padding:10px 13px;border-left:3px solid var(--gold);background:var(--panel);color:var(--text);font-size:14px}
+.guided .level-status p{margin:0;color:inherit}
+.guided .level-status ul{margin:6px 0 0;padding-left:19px;color:var(--muted);line-height:1.4}
+.guided .level-confirm .level-status-text{overflow-wrap:anywhere}
+@media(max-width:820px){.guided .level-confirm{flex-wrap:wrap}.guided .level-confirm .level-status-text{flex-basis:100%}.guided .level-confirm button{width:100%}.guided .choice-chip{min-height:40px}}
+
+/* Long spell lists stay compact until an independent, keyboard-operable detail is opened. */
+.choice-spell-details summary{color:var(--gold);line-height:1.4}
+.choice-spell-details dl{margin:10px 0;display:grid;gap:7px;line-height:1.4}
+.choice-spell-details dt{font-weight:600;color:var(--muted)}
+.choice-spell-details dd{margin:2px 0 0;overflow-wrap:anywhere}
+.choice-spell-details>details{padding:9px 0 0;margin-top:10px}
+.choice-card:has(>.choice-spell-details[open]){grid-column:span 1;align-self:start}

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import type {Room} from "@colyseus/sdk";
 import {
-  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,type Check,type Sheet,NOTICE,SELL_OFFERS,type Offer,AUDIO_GET,AUDIO_STATE,AUDIO_SFX,AUDIO_FILE,AUDIO_DATA,SILENCE,type AudioState,TOKEN_LIST,TOKEN_IMAGE,TOKEN_ENTRIES,TOKEN_DATA,type TokenEntry,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
+  DICE_GET,DICE_HISTORY,DICE_RESULT,DICE_ROLL,INV_GET,INV_PARTY,INV_SAVE,INV_VIEW,type Inventory,type PartyInventory,NOTE_GET,NOTE_VIEW,type Note,CHAT_GET,CHAT_HISTORY,type ChatMessage,MARK_SHOWN,type ShownMark,COMBAT_IMPACT,type CombatImpact,SHEET_GET,SHEET_PARTY,SHEET_ROLL,type PartySheet,SHEET_VIEW,PREPARATION_VIEW,type PreparationView,type Check,type Sheet,NOTICE,SELL_OFFERS,type Offer,AUDIO_GET,AUDIO_STATE,AUDIO_SFX,AUDIO_FILE,AUDIO_DATA,SILENCE,type AudioState,TOKEN_LIST,TOKEN_IMAGE,TOKEN_ENTRIES,TOKEN_DATA,type TokenEntry,ART_LIST,ART_IMAGE,ART_ENTRIES,ART_DATA,ART_SHOWN,type ArtEntry,ITEM_PHOTO_GET,ITEM_PHOTO_DATA,LIGHT_SET,LIGHT_VIEW,type LightKind,POI_IMAGE,POI_IMAGE_DATA,POI_FOUND,type Found,type Discovery,type ExtraInfo,POI_GET,POI_GM,POI_VIEW,SPELL_EFFECT,SPRITE_DATA,SPRITE_GET,SPRITE_ID,
   type Notice,type SpellEffect,type TableView,
   PLACES_VIEW,type PlacesView,
   CUSTOM_GET,CUSTOM_VIEW,CUSTOM_RESULT,type CustomView} from "@gnobos/protocol";
@@ -39,6 +39,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [rolls,setRolls]=useState<TableRoll[]>([]);
   // undefined until the server answers; null when there is no sheet yet.
   const [sheet,setSheet]=useState<Sheet|null>();
+  const [preparation,setPreparation]=useState<PreparationView>(null);
   const [impacts,setImpacts]=useState<ActiveImpact[]>([]);
   const [marks,setMarks]=useState<ActiveMark[]>([]);
   const [chat,setChat]=useState<ChatMessage[]>([]);
@@ -48,14 +49,14 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
   const [places,setPlaces]=useState<PlacesView>();
   const [custom,setCustom]=useState<CustomView>({spells:[],feats:[]}),[customError,setCustomError]=useState("");
   useEffect(()=>{
-    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);setTokens([]);setAudio(SILENCE);setAudioData({});setSfx(undefined);setOffers([]);setTokenImages(new Map());setPlaces(undefined);setCustom({spells:[],feats:[]});setCustomError("");sprites.current.clear();
+    setPois(NO_POI);setGmPoi(null);setNotice(null);setEffects([]);setRolls([]);setSheet(undefined);setPreparation(null);setParty([]);setImpacts([]);setMarks([]);setChat([]);setNotes([]);setBag(undefined);setBags([]);setCard(undefined);setImages({});setPhotos({});setArt([]);setArtImages({});setShown(undefined);setTokens([]);setAudio(SILENCE);setAudioData({});setSfx(undefined);setOffers([]);setTokenImages(new Map());setPlaces(undefined);setCustom({spells:[],feats:[]});setCustomError("");sprites.current.clear();
     if(!room)return;
     const off=[
       room.onMessage(DICE_HISTORY,(next:TableRoll[])=>setRolls(next)),
       room.onMessage(CUSTOM_VIEW,(next:CustomView)=>setCustom(next)),
       room.onMessage(CUSTOM_RESULT,(next:{ok:boolean;error?:string})=>setCustomError(next.ok?"":next.error??"")),
       room.onMessage(PLACES_VIEW,(next:PlacesView)=>setPlaces(next)),
-      room.onMessage(COMBAT_IMPACT,(next:CombatImpact)=>setImpacts(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
+      room.onMessage(COMBAT_IMPACT,(next:CombatImpact)=>setImpacts(list=>[...list.slice(-15),{...next,key:++counter.current,at:performance.now()+(window.matchMedia("(prefers-reduced-motion: reduce)").matches?0:(next.sequence??0)*100)}])),
       room.onMessage(MARK_SHOWN,(next:ShownMark)=>setMarks(list=>[...list.filter(m=>m.by!==next.by),{...next,at:performance.now()}])),
       room.onMessage(CHAT_HISTORY,(next:ChatMessage[])=>setChat(next)),
       room.onMessage(INV_VIEW,(next:Inventory)=>setBag(next)),
@@ -63,6 +64,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(NOTE_VIEW,(next:Note[])=>setNotes(next)),
       room.onMessage(SHEET_PARTY,(next:PartySheet[])=>setParty(next)),
       room.onMessage(SHEET_VIEW,(next:Sheet|null)=>setSheet(next)),
+      room.onMessage(PREPARATION_VIEW,(next:PreparationView)=>setPreparation(next)),
       room.onMessage(POI_VIEW,(next:Pois)=>setPois(next)),
       room.onMessage(LIGHT_VIEW,(next:LightKind)=>setLightState(next)),
       room.onMessage(ITEM_PHOTO_DATA,(data:{id:string;image:string})=>setPhotos(all=>({...all,[data.id]:data.image}))),
@@ -83,7 +85,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(POI_IMAGE_DATA,(data:{poiId:string;image:string})=>setImages(all=>({...all,[data.poiId]:data.image}))),
       room.onMessage(POI_GM,(next:NonNullable<typeof gmPoi>)=>setGmPoi(next)),
       room.onMessage(NOTICE,(next:Notice)=>setNotice(next)),
-      room.onMessage(SPELL_EFFECT,(next:SpellEffect)=>setEffects(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
+      room.onMessage(SPELL_EFFECT,(next:SpellEffect)=>setEffects(list=>[...list.slice(-15),{...next,key:++counter.current,at:performance.now()+(window.matchMedia("(prefers-reduced-motion: reduce)").matches?0:(next.sequence??0)*100)}])),
       room.onMessage(SPRITE_DATA,(data:{id:string;sprite:unknown})=>{
         try{
           const sprite=validateAppearance(data.sprite);
@@ -146,5 +148,5 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.send(type,request);
     });
   }
-  return {custom,customError,places,audio,audioData,sfx,fetchAudio,offers,tokens,tokenImages,art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
+  return {custom,customError,places,audio,audioData,sfx,fetchAudio,offers,tokens,tokenImages,art,artImages,fetchArt,shown,showArt,photos,fetchPhoto,light,setLight,fetchImage,card,openCard,closeCard,images,pois,gmPoi,notice,effects,sprites,send,rolls,roll,sheet,preparation,party,impacts,marks,chat,notes,bag,bags,saveBag,rollCheck};
 }

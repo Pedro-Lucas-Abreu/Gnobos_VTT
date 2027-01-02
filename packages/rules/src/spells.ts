@@ -1,3 +1,5 @@
+import {spellPt} from "./spell-pt.ts";
+
 /** Serializable rules data. No renderer, game state, HTML, or executable user code. */
 export const SCHOOLS = {
   abjuration: "Abjuração", conjuration: "Conjuração", divination: "Adivinhação",
@@ -5,6 +7,7 @@ export const SCHOOLS = {
   necromancy: "Necromancia", transmutation: "Transmutação",
 } as const;
 export const CLASSES = {
+  artificer: "Artífice",
   bard: "Bardo", cleric: "Clérigo", druid: "Druida", paladin: "Paladino", ranger: "Patrulheiro",
   sorcerer: "Feiticeiro", warlock: "Bruxo", wizard: "Mago",
 } as const;
@@ -17,7 +20,13 @@ export type Edition = "5e-2014" | "5e-2024";
 export type School = keyof typeof SCHOOLS;
 export type SpellClass = keyof typeof CLASSES;
 export type Ability = keyof typeof ABILITIES;
+export const SUPPLEMENT_BOOKS = {
+  "phb-2024": "Livro do Jogador 2024",
+  "heroes-of-faerun": "Forgotten Realms · Heroes of Faerûn",
+  "forge-of-the-artificer": "Eberron · Forge of the Artificer",
+} as const;
 export type SpellSource =
+  | {kind:"supplement"; document:keyof typeof SUPPLEMENT_BOOKS; recordKey:string}
   | {kind:"srd"; document:"srd-2014"|"srd-2024"; recordKey:string; provider:"open5e-v2"|"local-snapshot"}
   | {kind:"homebrew"; document:"local"; author:string}
   | {kind:"fixture"; document:"gnobos-examples"};
@@ -53,8 +62,14 @@ export const SRD_51_ATTRIBUTION = "This work includes material taken from the Sy
 export const SRD_52_ATTRIBUTION = "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.";
 export function sourceLabel(source:SpellSource):string {
   if(source.kind === "srd") return `SRD ${source.document==="srd-2024"?"5.2":"5.1"} · CC BY 4.0`;
+  if(source.kind === "supplement") return SUPPLEMENT_BOOKS[source.document];
   if(source.kind === "fixture") return "Exemplo original Gnobos";
   return "Homebrew local";
+}
+
+/** Progression uses the same short key across editions. Other namespaces stay separate. */
+export function spellRecordKey(spell: Pick<Spell, "source" | "id">): string {
+  return "recordKey" in spell.source ? spell.source.recordKey : spell.id;
 }
 
 function record(value:unknown, field:string):Record<string,unknown>{
@@ -83,6 +98,12 @@ function parseSource(value:unknown):SpellSource{
     case "srd":
       if(s.document!=="srd-2014"&&s.document!=="srd-2024") throw new Error("Documento não autorizado.");
       return {kind:"srd", document:s.document, recordKey:string(s.recordKey,"chave",160), provider:choice(s.provider,["open5e-v2","local-snapshot"],"provedor")};
+    case "supplement":
+      return {
+        kind: "supplement",
+        document: choice(s.document, Object.keys(SUPPLEMENT_BOOKS) as (keyof typeof SUPPLEMENT_BOOKS)[], "livro"),
+        recordKey: string(s.recordKey, "chave", 160),
+      };
     case "fixture":
       if(s.document!=="gnobos-examples") throw new Error("Documento de exemplo inválido.");
       return {kind:"fixture",document:"gnobos-examples"};
@@ -104,6 +125,8 @@ export function validateSpell(value:unknown):Spell{
   if(source.kind==="homebrew" && !id.startsWith("homebrew:")) throw new Error("ID homebrew inválido.");
   if(source.kind==="fixture" && !id.startsWith("fixture:")) throw new Error("ID de exemplo inválido.");
   const edition=choice(s.edition,["5e-2014","5e-2024"],"edição");
+  if (source.kind === "supplement" && (id !== `supplement-2024:${source.recordKey}` || edition !== "5e-2024"))
+    throw new Error("Identificador ou edição incompatível com o suplemento.");
   if(source.kind==="srd"&&edition!==(source.document==="srd-2024"?"5e-2024":"5e-2014")) throw new Error("Edição incompatível com o documento SRD.");
   if(typeof s.level!=="number" || !Number.isInteger(s.level) || s.level<0 || s.level>9) throw new Error("Nível deve ficar entre 0 e 9.");
   const r=record(s.resolution,"resolução");
@@ -116,7 +139,7 @@ export function validateSpell(value:unknown):Spell{
     schemaVersion:1,id,source,edition,
     name:string(s.name,"nome",120), aliases:list(s.aliases,"apelidos",12,x=>string(x,"apelido",120)),
     level:s.level, school:choice(s.school,Object.keys(SCHOOLS) as School[],"escola"),
-    classes:list(s.classes,"classes",8,x=>choice(x,Object.keys(CLASSES) as SpellClass[],"classe")),
+    classes:list(s.classes,"classes",Object.keys(CLASSES).length,x=>choice(x,Object.keys(CLASSES) as SpellClass[],"classe")),
     castingTime:string(s.castingTime,"conjuração",160),range:string(s.range,"alcance",160),
     area:string(s.area,"área",160,true),target:string(s.target,"alvo",160,true),
     duration:string(s.duration,"duração",160),concentration:bool(s.concentration,"concentração"),
@@ -131,9 +154,32 @@ export function createHomebrew(draft:SpellDraft, id:string, author="Autor local"
   // Provenance is not accepted from editable form fields.
   return validateSpell({...draft, schemaVersion:1, id:`homebrew:${id}`, source:{kind:"homebrew",document:"local",author}});
 }
+/** All records must be original or authorized table material. The stable homebrew id
+ * identifies a lineage; the most recent edition wins, and equal editions permit edits. */
+export function mergeHomebrewSpells(old:readonly Spell[], incoming:readonly Spell[]):Spell[] {
+  const byId=new Map<string,Spell>();
+  for(const spell of [...old,...incoming]){
+    if(spell.source.kind!=="homebrew")throw Error("A importação aceita apenas magias próprias ou autorizadas, no formato homebrew.");
+    const previous=byId.get(spell.id);
+    if(!previous||spell.edition>=previous.edition)byId.set(spell.id,spell);
+  }
+  return [...byId.values()];
+}
+export function parseHomebrewImport(raw:string,max=150):Spell[]{
+  if(raw.length>1_500_000)throw Error("Arquivo de magias grande demais (limite de 1,5 milhão de caracteres).");
+  let records:unknown;
+  try{records=JSON.parse(raw);}catch{throw Error("JSON inválido.");}
+  if(!Array.isArray(records)||!records.length||records.length>max)throw Error(`Forneça uma lista JSON de 1 a ${max} magias.`);
+  const spells=records.map((record,i)=>{
+    try{return validateSpell(record);}catch(error){throw Error(`Magia ${i+1}: ${error instanceof Error?error.message:"registro inválido"}`);}
+  });
+  return mergeHomebrewSpells([],spells);
+}
 export const normalizeSearch=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+/** Treat curly apostrophes and omitted possessive punctuation alike in spell names. */
+export const normalizeSpellQuery = (value: string) => normalizeSearch(value).replace(/['’]/g, "");
 export function filterSpells(spells:readonly Spell[], filters:SpellFilters={}):Spell[]{
-  const tokens=normalizeSearch(filters.query??"").split(/\s+/).filter(Boolean);
+  const tokens=normalizeSpellQuery(filters.query??"").split(/\s+/).filter(Boolean);
   return spells.filter(s=>{
     if(filters.level!==undefined&&s.level!==filters.level) return false;
     if(filters.school&&s.school!==filters.school) return false;
@@ -142,7 +188,7 @@ export function filterSpells(spells:readonly Spell[], filters:SpellFilters={}):S
     if(filters.concentration!==undefined&&s.concentration!==filters.concentration) return false;
     if(filters.ritual!==undefined&&s.ritual!==filters.ritual) return false;
     if(filters.source&&s.source.kind!==filters.source) return false;
-    const haystack=normalizeSearch([s.name,...s.aliases,s.school,SCHOOLS[s.school],...s.classes,...s.classes.map(c=>CLASSES[c]),s.description].join(" "));
+    const haystack=normalizeSpellQuery([s.name,...s.aliases,s.school,SCHOOLS[s.school],...s.classes,...s.classes.map(c=>CLASSES[c]),s.description,spellPt(s).summary??""].join(" "));
     return tokens.every(token=>haystack.includes(token));
   }).sort((a,b)=>a.level-b.level||a.name.localeCompare(b.name,"pt-BR")||a.id.localeCompare(b.id));
 }

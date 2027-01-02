@@ -8,6 +8,7 @@ import { Run, type Choice } from "./choices.ts";
 import { classOf, traitsOf } from "./derive.ts";
 import { featOptions, takeFeat } from "./feats.ts";
 import { FEATS } from "./features-pt.ts";
+import { EMPTY_SUPPLEMENTAL, type SupplementalCatalog } from "./supplemental.ts";
 import { ARTISAN_TOOLS, GAMING_SETS, INSTRUMENTS, ITEM_NAMES, LANGUAGE_NAMES, TOOL_NAMES, WEAPON_NAMES } from "./gear-pt.ts";
 import { advance, usesWeapon } from "./level-up.ts";
 import { BACKGROUND_NAMES, CLASS_BLURBS, LINEAGE_TEXT, LINEAGE_TITLE, SIZE_NAMES, SPECIES_TEXT } from "./origins-pt.ts";
@@ -79,8 +80,8 @@ export function attackRange(sheet: Sheet): number {
   return !weapon ? 1 : weapon.ranged ? Math.max(1, Math.min(30, Math.floor(weapon.range / 5))) : weapon.properties.includes("reach") ? 2 : 1;
 }
 
-export function planCreation({ method, scores: abilities, picks }: Creation): Draft {
-  const run = new Run({ ...emptySheet(), abilities }, picks);
+export function planCreation({ method, scores: abilities, picks }: Creation, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): Draft {
+  const run = new Run({ ...emptySheet(), abilities }, picks, undefined, supplemental);
 
   run.step = "species";
   const [speciesId = ""] = run.ask({ id: "species", title: "Espécie", hint: "De onde vêm seu corpo e alguns dons.", max: 1,
@@ -159,8 +160,8 @@ export function planCreation({ method, scores: abilities, picks }: Creation): Dr
 }
 
 /** The server's version: a finished sheet or the reason there is none. */
-export function applyCreation(creation: Creation): { sheet: Sheet } | { error: string } {
-  const draft = planCreation(creation);
+export function applyCreation(creation: Creation, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): { sheet: Sheet } | { error: string } {
+  const draft = planCreation(creation, supplemental);
   const error = draft.scoreError || draft.refused[0] || (draft.missing.length ? `Falta escolher: ${draft.missing.join(", ")}.` : "");
   return error ? { error } : { sheet: draft.sheet };
 }

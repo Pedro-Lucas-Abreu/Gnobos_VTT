@@ -1,11 +1,12 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {ABILITY_IDS,ABILITY_NAMES,SHEET_CREATE,SKILLS,SKILL_IDS,abilityMod,attackMod,initiativeMod,signed,skillMod,type ClassId,type Creation,type Sheet} from "@gnobos/protocol";
+import {buildSupplementalCatalog,type SupplementalCatalog} from "../../../../../packages/rules/src/progression/supplemental.ts";
 import {STEPS,SUGGESTED,planCreation,type StepId} from "../../../../../packages/rules/src/progression/create.ts";
 import {armorClass,compare,maxHp,speedFeet} from "../../../../../packages/rules/src/progression/derive.ts";
 import {heroLines,listChanges,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
 import {SRD_52_ATTRIBUTION} from "../../../../../packages/rules/src/spells.ts";
 import type {TableSession} from "../../core/session.ts";
-import {ChoicePanel} from "./ChoicePanel.tsx";
+import {ChoicePanel,choiceHasSpells} from "./ChoicePanel.tsx";
 import {ScoreEditor} from "./ScoreEditor.tsx";
 import {useSpellTexts} from "./use-spell-texts.ts";
 import "./guided.css";
@@ -24,9 +25,10 @@ export default function CharacterWizard({session,replacing,onClose}:{session:Tab
   const [draft,setDraft]=useState<Creation>(kept??START),[before,setBefore]=useState<Sheet>();
   const [touched,setTouched]=useState(!!kept),[at,setAt]=useState(0),[sending,setSending]=useState(false);
   const top=useRef<HTMLElement>(null);
-  const plan=useMemo(()=>planCreation(draft),[draft]),{sheet}=plan,classId=sheet.classId as ClassId|"";
+  const supplemental=useMemo(()=>buildSupplementalCatalog(session.features.custom),[session.features.custom]);
+  const plan=useMemo(()=>planCreation(draft,supplemental),[draft,supplemental]),{sheet}=plan,classId=sheet.classId as ClassId|"";
   const [step,title]=STEPS[at]!;
-  const texts=useSpellTexts(plan.choices.some(c=>c.step===step&&/cantrip|spell|book/.test(c.id)));
+  const texts=useSpellTexts(plan.choices.some(c=>c.step===step&&choiceHasSpells(c)));
   const {notice}=session.features;
   useEffect(()=>{
     if(!sending||!notice)return;
@@ -65,11 +67,11 @@ export default function CharacterWizard({session,replacing,onClose}:{session:Tab
         {open?<p className="muted">Escolha {open==="class"?"uma classe":"um antecedente"} para ver {step==="abilities"?"o bônus":"esta etapa"}. <button type="button" className="subtle" onClick={()=>go(open)}>Ir para {open==="class"?"Classe":"Antecedente"}</button></p>
           :!choices.length&&<p className="muted">Nada para escolher aqui com esta classe. Pode seguir.</p>}
       </div>
-      <aside><details open className="summary-panel"><summary><h2>Resumo da ficha</h2></summary><Summary sheet={sheet} before={before}/></details></aside></div>
+      <aside><details open className="summary-panel"><summary><h2>Resumo da ficha</h2></summary><Summary sheet={sheet} before={before} supplemental={supplemental}/></details></aside></div>
       <small className="muted">{SRD_52_ATTRIBUTION}</small>
     </div>
     <footer className="guided-confirm wizard-foot">
-      <p className="quick" aria-live="polite"><Quick sheet={sheet} before={before}/></p>
+      <p className="quick" aria-live="polite"><Quick sheet={sheet} before={before} supplemental={supplemental}/></p>
       <span role="status">{notice&&!notice.ok?notice.text:plan.scoreError&&step==="abilities"?plan.scoreError:last&&pending.length?<>Falta: {pending.map(([id,name])=><button type="button" className="subtle" key={id} onClick={()=>go(id)}>{name}</button>)}</>
         :last&&replacing?"A ficha atual será substituída.":""}</span>
       <div><button className="subtle" disabled={at===0} onClick={()=>setAt(at-1)}>Voltar</button>
@@ -80,17 +82,17 @@ export default function CharacterWizard({session,replacing,onClose}:{session:Tab
 }
 
 /** Without a class on both sides there are no numbers to compare yet. */
-const changes=(sheet:Sheet,before?:Sheet)=>({numbers:before?.classId&&sheet.classId?compare(before,sheet):[],lists:before?listChanges(before,sheet):[]});
+const changes=(sheet:Sheet,before:Sheet|undefined,supplemental:SupplementalCatalog)=>({numbers:before?.classId&&sheet.classId?compare(before,sheet):[],lists:before?listChanges(before,sheet,supplemental):[]});
 /** The numbers that fit in one line, always on screen. */
-function Quick({sheet,before}:{sheet:Sheet;before?:Sheet}){
-  const {numbers,lists}=changes(sheet,before);
+function Quick({sheet,before,supplemental}:{sheet:Sheet;before?:Sheet;supplemental:SupplementalCatalog}){
+  const {numbers,lists}=changes(sheet,before,supplemental);
   const news=[...numbers.map(c=>`${c.label} ${c.from} → ${c.to}`),...lists.flatMap(c=>c.added.map(e=>`+ ${e}`))];
   return <>{originLine(sheet)||"Novo personagem"}{sheet.classId&&<> · PV <b>{maxHp(sheet)}</b> · CA <b>{armorClass(sheet)}</b> · Inic. <b>{signed(initiativeMod(sheet))}</b></>}
     {news.length>0&&<small className="news">Mudou: {news.slice(0,2).join(" · ")}{news.length>2?` e mais ${news.length-2}`:""}</small>}</>;
 }
 
-function Summary({sheet,before}:{sheet:Sheet;before?:Sheet}){
-  const {numbers,lists}=changes(sheet,before);
+function Summary({sheet,before,supplemental}:{sheet:Sheet;before?:Sheet;supplemental:SupplementalCatalog}){
+  const {numbers,lists}=changes(sheet,before,supplemental);
   const skills=SKILL_IDS.filter(s=>sheet.skills[s]);
   return <div className="summary"><p><strong>{originLine(sheet)||"Ainda sem escolhas"}</strong></p>
     {(numbers.length>0||lists.length>0)&&<section className="latest" aria-label="O que mudou"><h3>Mudou agora</h3><ul>
@@ -100,7 +102,7 @@ function Summary({sheet,before}:{sheet:Sheet;before?:Sheet}){
     <p className="pills">{ABILITY_IDS.map(a=><span key={a}>{ABILITY_NAMES[a]} <b>{sheet.abilities[a]} ({signed(abilityMod(sheet.abilities[a]))})</b></span>)}</p>
     {skills.length>0&&<p><strong>Perícias:</strong> {skills.map(s=>`${SKILLS[s][0]} ${signed(skillMod(sheet,s))}`).join(", ")}</p>}
     {sheet.attacks.length>0&&<p><strong>Ataques:</strong> {sheet.attacks.map(a=>`${a.name} ${signed(attackMod(sheet,a))}`).join(", ")}</p>}
-    {heroLines(sheet).map(([label,entries])=><p key={label}><strong>{label}:</strong> {entries.join(", ")}</p>)}
+    {heroLines(sheet,supplemental).map(([label,entries])=><p key={label}><strong>{label}:</strong> {entries.join(", ")}</p>)}
     {speciesTraits(sheet).length>0&&<p><strong>Traços da espécie:</strong> {speciesTraits(sheet).map(([,name])=>name).join(", ")}</p>}
   </div>;
 }

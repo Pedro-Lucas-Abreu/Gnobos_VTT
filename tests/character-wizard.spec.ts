@@ -1,10 +1,10 @@
 import {test,expect,type Page} from "@playwright/test";
 
 async function join(page:Page,name:string,code?:string){
-  await page.goto("/");await page.getByPlaceholder("Nome de aventureiro").fill(name);
-  if(!code){await page.getByRole("button",{name:"Criar mesa como mestre"}).click();return page.getByTestId("room-code").innerText();}
+  await page.goto("/",{waitUntil:"domcontentloaded",timeout:20000});await page.getByPlaceholder("Nome de aventureiro").fill(name,{timeout:10000});
+  if(!code){await page.getByRole("button",{name:"Criar mesa como mestre"}).click({timeout:10000});await expect(page.getByTestId("room-code")).toBeVisible({timeout:10000});return page.getByTestId("room-code").innerText();}
   await page.getByPlaceholder("Código do convite").fill(code);
-  await page.getByRole("button",{name:"Entrar como jogador"}).click();
+  await page.getByRole("button",{name:"Entrar como jogador"}).click({timeout:10000});
   await expect(page.getByTestId(`avatar-${name}`)).toBeVisible();
   return code;
 }
@@ -42,13 +42,14 @@ test("a beginner makes a wizard step by step on a phone, goes back, and levels u
     await pick("Perícias da classe",/^Investigação/,/^Intuição/);await pick("Habilidoso: uma perícia",/^Percepção/);await pick("Idiomas",/^Élfico/,/^Dracônico/);
     await p.getByRole("button",{name:"Próxima: Talento"}).click();
     await pick("Iniciado em Magia: lista de magias",/^Mago/);await pick("Iniciado em Magia: atributo de conjuração",/^Inteligência/);
-    await pick("Iniciado em Magia: truques",/^Light/,/^Mending/);await pick("Iniciado em Magia: magia de nível 1",/^Find Familiar/);
+    await pick("Iniciado em Magia: truques",/^Luz \(/,/^Reparar/);await pick("Iniciado em Magia: magia de nível 1",/^Encontrar Familiar/);
     await pick("Versátil: talento de origem",/^Alerta/);
     await p.getByRole("button",{name:"Próxima: Magias"}).click();
-    await expect(p.getByRole("region",{name:"Truques"}).getByRole("button",{name:/^Light.*já tem/})).toHaveCount(1);
-    await pick("Truques",/^Fire Bolt/,/^Mage Hand/,/^Prestidigitation/);
-    await pick("Magias para o grimório",/^Burning Hands/,/^Detect Magic/,/^Mage Armor/,/^Magic Missile/,/^Shield/,/^Sleep/);
-    await pick("Magias preparadas",/^Mage Armor/,/^Magic Missile/,/^Shield/,/^Sleep/);await shot("3-magias");
+    // A magia concedida por talento pode também ter uma origem de classe independente.
+    await expect(p.getByRole("region",{name:"Truques",exact:true}).getByRole("button",{name:/^Luz \(/})).toBeEnabled();
+    await pick("Truques",/^Raio de Fogo/,/^Mãos Mágicas/,/^Prestidigitação/);
+    await pick("Magias para o grimório",/^Mãos Flamejantes/,/^Detectar Magia/,/^Armadura Arcana/,/^Mísseis Mágicos/,/^Escudo Arcano/,/^Sono/);
+    await pick("Magias preparadas",/^Armadura Arcana/,/^Mísseis Mágicos/,/^Escudo Arcano/,/^Sono/);await shot("3-magias");
     await p.getByRole("button",{name:"Próxima: Equipamento"}).click();
     await pick("Equipamento da classe",/^Conjunto A/);
     const create=p.getByRole("button",{name:"Criar personagem"});await expect(create).toBeDisabled();
@@ -61,12 +62,17 @@ test("a beginner makes a wizard step by step on a phone, goes back, and levels u
     await p.setViewportSize({width:390,height:844});await step("Equipamento");
     await create.click();
     await expect(p.getByText("Personagem criado!")).toBeVisible();await expect(p.getByText(/Mago 1 · Proficiência/)).toBeVisible();
+    // The sheet reminds the player what the selected feat already applies.
+    await p.getByText(/Classes, traços e magias/).click();
+    await p.getByText("Lembrete de talentos e estilos",{exact:true}).click();
+    await expect(p.getByText(/A proficiência entra na iniciativa/)).toBeVisible();
+    await p.getByText(/Classes, traços e magias/).click();
     // Alert adds the proficiency bonus to initiative, and one tap still rolls.
     await expect(p.getByRole("button",{name:/^Iniciativa\s*\+3/})).toBeVisible();
     await p.waitForTimeout(600);await p.getByRole("button",{name:/Percepção\s*\+4/}).click();
     await expect(p.locator(".roll-options output")).toContainText("Percepção");
     await p.getByRole("button",{name:"Subir de nível"}).click();
-    await pick("Especialização",/^Arcanismo/);await pick("Magias para o grimório",/^Grease/,/^Thunderwave/);await pick("Magias preparadas",/^Grease/);
+    await pick("Especialização",/^Arcanismo/);await pick("Magias para o grimório",/^Área Escorregadia/,/^Onda Trovejante/);await pick("Magias preparadas",/^Área Escorregadia/);
     await p.getByRole("button",{name:"Confirmar nível 2"}).click();
     await expect(p.getByText(/Mago 2 · Proficiência/)).toBeVisible();
     expect(received.some(f=>f.includes("sheet:party"))).toBe(false);

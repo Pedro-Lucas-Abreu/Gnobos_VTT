@@ -216,6 +216,21 @@ export const FEATURES: Readonly<Record<string, Text>> = {
 };
 
 export const FEATS: Readonly<Record<string, Text>> = {
+  "tough": ["Durão", "PV máximos: +2 por nível total."],
+  "resilient": ["Resiliente", "Um atributo escolhido recebe +1 e proficiência em seu teste de resistência."],
+  "skill-expert": ["Especialista em Perícias", "Escolha um atributo (+1), uma nova proficiência e uma especialização."],
+  "speedy": ["Veloz", "Fornece +10 pés (3 m) de deslocamento e +1 em Destreza ou Constituição; benefícios de fuga situacionais."],
+  "hb-f-war-caster": ["Conjurador de Guerra", "+1 em Inteligência, Sabedoria ou Carisma (limite 20); vantagem para manter concentração. Gestos com as mãos ocupadas e reação em ataque de oportunidade dependem da mesa."],
+  "hb-f-fey-touched": ["Tocado pelas Fadas", "+1 em atributo mental; Passo Nebuloso e uma magia de adivinhação ou encantamento de nível 1."],
+  "hb-f-shadow-touched": ["Tocado pelas Sombras", "+1 em atributo mental; Invisibilidade e uma magia de ilusão ou necromancia de nível 1."],
+  "hb-f-great-weapon-master": ["Mestre de Armas Grandes", "+1 em Força; acerto com arma Pesada na sua ação de Ataque soma a proficiência ao dano. Ataque extra em situações específicas depende da mesa."],
+  "hb-f-observant": ["Observador", "+1 em Inteligência ou Sabedoria; escolha uma perícia de percepção ou investigação para avançar sua proficiência. Busca como ação bônus depende da mesa."],
+  "hb-f-keen-mind": ["Mente Aguçada", "+1 em Inteligência; escolha uma perícia de conhecimento para avançar sua proficiência. Estudo como ação bônus depende da mesa."],
+  "hb-f-athlete": ["Atleta", "+1 em Força ou Destreza. Escalada, levantar-se do Caído e salto ganham mobilidade; confira com o mestre."],
+  "hb-f-actor": ["Ator", "+1 em Carisma. Vantagem em Enganação ou Atuação ao convencer alguém de uma identidade disfarçada. Imitação de sons usa CD baseada em Carisma."],
+  "hb-f-durable": ["Durável", "+1 em Constituição. Vantagem nos testes de morte e recuperação de PV ao gastar um dado de vida como ação bônus."],
+  "hb-f-mage-slayer": ["Matador de Magos", "+1 em Força ou Destreza. Prejudica a concentração de criaturas atingidas e pode converter uma resistência mental falha em sucesso uma vez por descanso curto ou longo."],
+  "boon-of-skill": ["Dádiva da Perícia", "Um atributo recebe +1 (limite 30), todas as perícias recebem proficiência e uma pode receber especialização."],
   "alert": ["Alerta", "Some a proficiência na iniciativa e troque de lugar na ordem com um aliado."],
   "magic-initiate": ["Iniciado em Magia", "Dois truques e uma magia de nível 1 de clérigo, druida ou mago."],
   "savage-attacker": ["Atacante Selvagem", "Uma vez por turno, role o dano da arma duas vezes e fique com o melhor."],
@@ -230,12 +245,14 @@ export const FEATS: Readonly<Record<string, Text>> = {
   "boon-of-dimensional-travel": ["Dádiva da Viagem Dimensional", "+1 em um atributo; teleporte-se 9 m depois de Atacar ou usar Magia."],
   "boon-of-fate": ["Dádiva do Destino", "+1 em um atributo; mude um teste próximo em 2d4, para mais ou para menos."],
   "boon-of-irresistible-offense": ["Dádiva da Ofensiva Irresistível", "+1 em um atributo; dano físico ignora resistência e o 20 no d20 machuca mais."],
-  "boon-of-spell-recall": ["Dádiva da Recordação de Magia", "+1 em um atributo; chance de não gastar espaços de nível 1 a 4."],
+  "boon-of-spell-recall": ["Dádiva da Recordação de Magia", "+1 em Inteligência, Sabedoria ou Carisma; chance de não gastar espaços de nível 1 a 4."],
   "boon-of-the-night-spirit": ["Dádiva do Espírito da Noite", "+1 em um atributo; nas sombras, fique invisível e resista a quase todo dano."],
   "boon-of-truesight": ["Dádiva da Visão Verdadeira", "+1 em um atributo; visão verdadeira de 18 m."],
 };
 
 export const SUBCLASSES: Readonly<Record<string, Text>> = {
+  "hb-s-fighter-eldritch-knight":["Cavaleiro Arcano (Eldritch Knight)","Conjuração parcial implementada; outras características da subclasse dependem da mesa."],
+  "hb-s-rogue-arcane-trickster":["Trapaceiro Arcano (Arcane Trickster)","Conjuração parcial implementada, com Mãos Mágicas fixo; outras características dependem da mesa."],
   "path-of-the-berserker": ["Caminho do Berserker", "Fúria levada ao extremo: mais dano, sem medo e com contra-ataque."],
   "college-of-lore": ["Colégio do Conhecimento", "Mais perícias, magias de outras classes e palavras que atrapalham o inimigo."],
   "life-domain": ["Domínio da Vida", "O melhor curandeiro: suas curas rendem mais."],

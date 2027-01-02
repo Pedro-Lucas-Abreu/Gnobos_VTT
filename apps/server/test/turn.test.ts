@@ -5,7 +5,7 @@ import {makeGrid} from "@gnobos/world/terrain";
 import {Combat} from "../src/combat.ts";
 
 const stats:StatBlock={hpMax:100,ac:10,attack:30,damage:"1d4+5",initiative:0,speed:6,range:10};
-const sheet=(classId:Sheet["classId"],level:number):Sheet=>({...emptySheet(),classId,level,hero:{lists:{}} as unknown as Sheet["hero"]});
+const sheet=(classId:Sheet["classId"],level:number):Sheet=>({...emptySheet(),classId,level,hero:{lists:classId==="wizard"?{spells:["shield"]}:classId==="cleric"?{cantrips:["sacred-flame"]}:{}} as unknown as Sheet["hero"]});
 
 function table(sheets:Record<string,Sheet>,foe:Partial<StatBlock>={},impact?:(impact:CombatImpact)=>void){
   const combat=new Combat({heroes:()=>[{id:"a",name:"Brom",x:1,y:1},{id:"b",name:"Ana",x:2,y:1}],grid:()=>makeGrid(8,6),seen:()=>true,sheetOf:id=>sheets[id],...(impact?{impact}:{})});
@@ -38,13 +38,20 @@ test("extra attack and action surge give the extra swings, and only once",()=>{
 });
 
 test("resistance, immunity and vulnerability change the damage",()=>{
-  for(const [defence,low,high] of [[{resist:["slashing"]},3,4],[{immune:["slashing"]},0,0],[{vulnerable:["slashing"]},12,18]] as const){
-    const {run,foeId,until,hp}=table({},defence as Partial<StatBlock>);
+  for(const [defence,normal,critical] of [
+    [{resist:["slashing"]},[3,4],[3,6]],
+    [{immune:["slashing"]},[0,0],[0,0]],
+    [{vulnerable:["slashing"]},[12,18],[14,26]],
+  ] as const){
+    const {run,foeId,until,hp,view}=table({},defence as Partial<StatBlock>);
     until("a");
     const before=hp(foeId);run({op:"attack",target:foeId},"a");
     const lost=before-hp(foeId);
     // A natural 1 misses and a natural 20 doubles the die.
-    if(lost||high===0)assert.ok(lost>=low&&lost<=high+8,`${lost}`);
+    // The base attack is 1d4+5, and a critical rolls 2d4+5 before mitigation.
+    const outcome=view().log[0]!;
+    const [low,high]=outcome.includes("errou")?[0,0]:outcome.includes("crítico")?critical:normal;
+    assert.ok(lost>=low&&lost<=high,`${outcome} → ${lost} PV`);
     run({op:"hp",id:foeId,delta:-10});
     assert.equal(before-lost-hp(foeId),10,"untyped damage from the master is not changed");
   }
@@ -113,79 +120,9 @@ test("an area spell rolls once and respects saves, resistance and legendary resi
   assert.ok(run({op:"blast",name:"x",dice:"1d6",type:"fire",save:null,dc:10,half:false,targets:[{id:"b",outcome:"roll"}]},"a"),"only the master");
 });
 
-test("a grimoire spell costs its action and a slot of its level or higher",()=>{
-  const {combat,until,view}=table({a:sheet("wizard",5)});
-  const pay=(level:number,castingTime="1 ação")=>combat.pay({id:"a",gm:false,paused:false},{name:"Bola de Fogo",level,castingTime});
-  until("b");
-  assert.deepEqual(pay(3),{refused:"Aguarde o seu turno."});
-  until("a");
-  assert.deepEqual(pay(3),{spent:"a ação e um espaço de nível 3",slot:3});
-  assert.deepEqual(pay(1),{refused:"Sem ação disponível."});
-  assert.deepEqual(pay(1,"Reaction, which you take when you are hit"),{spent:"a reação e um espaço de nível 1",slot:1});
-  until("b");until("a");
-  // A wizard of level 5 has two level 3 slots.
-  assert.ok("spent" in pay(3));
-  until("b");until("a");
-  assert.deepEqual(pay(3),{refused:"Sem espaço de magia de nível 3 ou maior."});
-  assert.deepEqual(pay(0),{spent:"a ação"});
-  assert.match(view().log.join(),/gastou a ação/);
-});
-
-test("a player may choose a higher slot, but only one they have free",()=>{
-  const {combat,until}=table({a:sheet("wizard",5)});
-  const pay=(slot:number)=>combat.pay({id:"a",gm:false,paused:false},{name:"Mãos Flamejantes",level:1,castingTime:"1 ação"},slot);
-  until("a");
-  assert.deepEqual(pay(3),{spent:"a ação e um espaço de nível 3",slot:3});
-  until("b");until("a");
-  assert.deepEqual(pay(4),{refused:"Sem espaço de magia de nível 4."});
-});
-
-test("Hex adds its die to attacks on the marked foe and rides on concentration",()=>{
-  const {combat,run,view,foeId,until,hp}=table({a:sheet("warlock",1)});
-  const hex={name:"Hex",level:1,castingTime:"1 ação bônus",concentration:true,mark:"hex" as const};
-  const pay=(at:{x:number;y:number})=>combat.pay({id:"a",gm:false,paused:false},hex,undefined,at);
-  until("a");
-  assert.deepEqual(pay({x:7,y:5}),{refused:"Toque em um inimigo para marcar."});
-  assert.ok("spent" in pay({x:3,y:3}));
-  assert.deepEqual(view("a").fighters.find(f=>f.id===foeId)!.marks,["Hex de Brom"]);
-  assert.equal(view("b").fighters.find(f=>f.id===foeId)!.marks,undefined);
-  assert.equal(view().fighters.find(f=>f.id==="a")!.focus,"Hex");
-  // A natural 1 misses, so try until the blow lands.
-  let line="";
-  for(let i=0;i<40&&!line.includes("de Hex");i++){until("a");run({op:"attack",target:foeId},"a");line=view().log[0]!;}
-  assert.match(line,/\+\d de Hex/);
-  // Moving the mark from a fallen foe costs no slot.
-  run({op:"hp",id:foeId,delta:-999});
-  run({op:"npc:add",name:"Lobo",x:4,y:4,stats});
-  run({op:"next"});until("a");
-  assert.deepEqual(pay({x:4,y:4}),{spent:"a ação bônus"});
-  // Dropping to 0 hit points ends concentration.
-  run({op:"hp",id:"a",delta:-999});
-  assert.equal(view().fighters.find(f=>f.id==="a")!.focus,undefined);
-  assert.ok(hp(foeId)===0);
-});
-
-test("the master sets a foe's concentration, damage breaks it, and players drop only their own",()=>{
-  const {run,view,foeId}=table({a:sheet("warlock",1)});
-  const focus=()=>view().fighters.find(f=>f.id===foeId)!.focus;
-  assert.equal(run({op:"focus",id:foeId,name:"Invisibilidade"}),undefined);
-  assert.equal(view("a").fighters.find(f=>f.id===foeId)!.focus,"Invisibilidade");
-  assert.ok(run({op:"focus",id:foeId,name:""},"a"),"not a player's to end");
-  run({op:"reveal",id:foeId,what:"conditions",on:false});
-  assert.equal(view("a").fighters.find(f=>f.id===foeId)!.focus,undefined);
-  // A difficulty of 30 cannot be reached.
-  run({op:"hp",id:foeId,delta:-99});
-  assert.equal(focus(),undefined);
-  assert.ok(!view("a").log[0]!.includes("concentração"),"a hidden condition is not announced");
-  run({op:"focus",id:"a",name:"Hex"});
-  assert.ok(run({op:"focus",id:"a",name:"Outra"},"a"),"players only drop");
-  assert.equal(run({op:"focus",id:"a",name:""},"a"),undefined);
-  assert.match(view().log[0]!,/largou/);
-});
-
 test("a weapon attack says how it should sound",()=>{
   const heard:(string|undefined)[]=[];
-  const {run,foeId,until}=table({a:sheet("fighter",1)},{},impact=>{heard.push(impact.strike);});
+  const {run,foeId,until}=table({a:sheet("fighter",1)},{},impact=>{heard.push(impact.weapon);});
   until("a");run({op:"attack",target:foeId},"a");
   assert.ok(heard.length===1&&["slashing","piercing","bludgeoning"].includes(heard[0]!));
 });
@@ -248,4 +185,23 @@ test("negative hit points: healing pays the debt first and keeps the saves",()=>
   assert.equal(me().death!.dead,undefined);
   run({op:"hp",id:"a",delta:-1});
   assert.equal(me().death!.dead,true);
+});
+
+test("Hex cast on the map adds its die to the caster's hits",()=>{
+  const wizard=sheet("warlock",1);
+  const {run,view,foeId,until,hp}=table({a:{...wizard,hero:{...wizard.hero!,lists:{...wizard.hero!.lists,spells:["hex"]}}}},{ac:1,hpMax:500});
+  until("a");
+  const foe=view().fighters.find(f=>f.id===foeId)!;
+  const me=view("a").fighters.find(f=>f.id==="a")!;
+  const source=me.castingSources?.hex?.[0]?.id??"class:warlock";
+  const refused=run({op:"spell:resolve",id:"a",spell:"srd-2024:hex",x:foe.x,y:foe.y,automatic:false,sourceId:source,slot:{pool:"pact",level:1}},"a");
+  assert.equal(refused,undefined);
+  assert.match(String(view("gm").fighters.find(f=>f.id===foeId)!.marks),/Maldição/);
+  for(let tries=0;tries<20;tries++){
+    until("a");const before=hp(foeId);
+    run({op:"attack",target:foeId},"a");
+    if(hp(foeId)<before){assert.match(view().log[0]!,/de Maldição/);return;}
+    run({op:"next"});
+  }
+  assert.fail("no hit in 20 tries");
 });

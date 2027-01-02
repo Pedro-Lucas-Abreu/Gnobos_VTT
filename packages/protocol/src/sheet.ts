@@ -7,6 +7,13 @@ export const SHEET_GET = "sheet:get", SHEET_SAVE = "sheet:save", SHEET_ROLL = "s
 export const SHEET_PARTY = "sheet:party";
 /** Choices for the next level, and for a whole new character. The server builds the sheet from them. */
 export const SHEET_LEVELUP = "sheet:levelup", SHEET_CREATE = "sheet:create";
+export const SHEET_PREPARE = "sheet:prepare", PREPARATION_VIEW = "sheet:preparation";
+/** Private, single-consumption permission opened by a successful long rest. */
+export type PreparationView = Readonly<{ ticket: string }> | null;
+export type RestPreparationPicks = Readonly<{
+  prepared?: Readonly<Partial<Record<ClassId, readonly string[]>>>;
+  wizardCantrips?: readonly string[];
+}>;
 export type PartySheet = Readonly<{ id: string; name: string; sheet: Sheet }>;
 export const ABILITY_IDS = ["str", "dex", "con", "int", "wis", "cha"] as const;
 export type AbilityId = (typeof ABILITY_IDS)[number];
@@ -45,6 +52,12 @@ export type HeroList = (typeof HERO_LISTS)[number];
 export type Hero = Readonly<{
   subclass: string; species: string; lineage: string; background: string; size: string;
   lists: Readonly<Partial<Record<HeroList, readonly string[]>>>;
+  /** Ordered class taken at each character level; absent for legacy single-class sheets. */
+  classHistory?: readonly ClassId[];
+  /** Class-specific choices, kept apart even where two classes learn the same spell. */
+  classProgress?: Readonly<Partial<Record<ClassId, Readonly<{
+    subclass: string; lists: Readonly<Partial<Record<HeroList, readonly string[]>>>;
+  }>>>>;
 }>;
 /** Choice id to the option ids picked for it. */
 export type Picks = Readonly<Record<string, readonly string[]>>;
@@ -60,7 +73,7 @@ export type Sheet = Readonly<{
   hero?: Hero;
 }>;
 
-export const CHECK_KINDS = ["ability", "save", "skill", "initiative", "attack", "damage", "critical"] as const;
+export const CHECK_KINDS = ["ability", "save", "skill", "initiative", "concentration", "attack", "damage", "critical"] as const;
 export type CheckKind = (typeof CHECK_KINDS)[number];
 /** key is an ability, a skill or an attack index, according to kind. */
 export type Check = Readonly<{ kind: CheckKind; key: string }>;
@@ -72,7 +85,7 @@ export const saveMod = (sheet: Sheet, ability: AbilityId) =>
 export function skillMod(sheet: Sheet, skill: SkillId): number {
   const rank = sheet.skills[skill] ?? 0, bonus = proficiencyBonus(sheet.level);
   // Jack of All Trades: a bard of level 2+ adds half the bonus where not proficient.
-  const half = !rank && sheet.classId === "bard" && sheet.level >= 2 ? Math.floor(bonus / 2) : 0;
+  const half = !rank && (sheet.hero?.classHistory?.filter(id => id === "bard").length ?? (sheet.classId === "bard" ? sheet.level : 0)) >= 2 ? Math.floor(bonus / 2) : 0;
   return abilityMod(sheet.abilities[SKILLS[skill][1]]) + rank * bonus + half;
 }
 export const attackMod = (sheet: Sheet, attack: SheetAttack) =>
@@ -92,6 +105,7 @@ export function resolveCheck(sheet: Sheet, check: Check, penalty = 0):
   const ability = ABILITY_IDS.find(a => a === check.key);
   if (check.kind === "ability") return ability && { expression: d20(abilityMod(sheet.abilities[ability])), label: `Teste de ${ABILITY_NAMES[ability]}`, purpose: "skill" };
   if (check.kind === "save") return ability && { expression: d20(saveMod(sheet, ability)), label: `Resistência de ${ABILITY_NAMES[ability]}`, purpose: "save" };
+  if (check.kind === "concentration") return check.key === "con" ? { expression: d20(saveMod(sheet, "con")), label: "Concentração", purpose: "save" } : undefined;
   if (check.kind === "skill") {
     const skill = SKILL_IDS.find(s => s === check.key);
     return skill && { expression: d20(skillMod(sheet, skill)), label: SKILLS[skill][0], purpose: "skill" };
@@ -128,6 +142,23 @@ export function parsePicks(value: unknown): Picks | undefined {
   }
   return data as Picks;
 }
+
+/** Limit lists and reject malformed class keys before the domain validates eligibility. */
+export function parseRestPreparationPicks(value: unknown): RestPreparationPicks | undefined {
+  const d=record(value);
+  if(!d||Object.keys(d).some(k=>k!=="prepared"&&k!=="wizardCantrips"))return;
+  const list=(v:unknown):v is string[]=>Array.isArray(v)&&v.length<=60&&v.every(s=>typeof s==="string"&&/^[a-z0-9-]{1,60}$/.test(s))&&new Set(v).size===v.length;
+  let prepared:RestPreparationPicks["prepared"];
+  if(d.prepared!==undefined){
+    const lists=record(d.prepared);if(!lists)return;
+    const allowed=Object.entries(lists);
+    if(allowed.some(([id,values])=>!CLASS_IDS.includes(id as ClassId)||!list(values)))return;
+    prepared=Object.fromEntries(allowed) as RestPreparationPicks["prepared"];
+  }
+  if(d.wizardCantrips!==undefined&&!list(d.wizardCantrips))return;
+  return {...(prepared?{prepared}:{}),...(d.wizardCantrips!==undefined?{wizardCantrips:d.wizardCantrips as string[]}: {})};
+}
+export const isPreparationTicket=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 
 export const SCORE_METHODS = ["array", "points", "manual"] as const;
 /** A new character: how the scores were made, the scores before the background's bonus, and the picks. */

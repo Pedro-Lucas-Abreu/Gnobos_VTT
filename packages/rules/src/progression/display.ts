@@ -1,9 +1,10 @@
 /** Readable lines for what a character has gathered. */
-import type { HeroList, Sheet } from "../../../protocol/src/index.ts";
-import { ABILITY_NAMES, CLASS_NAMES, type AbilityId } from "../../../protocol/src/index.ts";
-import { BEASTS, SPELLS, type TraitRef } from "./catalog.ts";
-import { alwaysPrepared, listOf, traitsOf } from "./derive.ts";
+import type { ClassId, HeroList, Sheet } from "../../../protocol/src/index.ts";
+import { ABILITY_NAMES, CLASS_NAMES, SKILLS, type AbilityId, type SkillId } from "../../../protocol/src/index.ts";
+import { BEASTS, SPELLS, spellNamePt, type TraitRef } from "./catalog.ts";
+import { alwaysPrepared, classLevelsOf, listOf, traitsOf } from "./derive.ts";
 import { FEATS, OPTIONS } from "./features-pt.ts";
+import { EMPTY_SUPPLEMENTAL, supplementalFeatName, type SupplementalCatalog } from "./supplemental.ts";
 import { invocationName } from "./invocations.ts";
 import { BACKGROUND_NAMES, LINEAGE_TEXT, SPECIES_TEXT, TRAIT_TEXT } from "./origins-pt.ts";
 import { METAMAGIC } from "./options-pt.ts";
@@ -19,46 +20,56 @@ function optionName(id: string): string {
   const found = OPTIONS[id];
   if (found) return found[0];
   const [kind, value] = id.split(":") as [string, string];
+  if(kind==="reviewed"){
+    const [,featId,key,choice]=id.split(":"), name=FEATS[featId!]?.[0]??featId;
+    if(key==="ability")return `${name}: ${ABILITY_NAMES[choice as AbilityId]??choice}`;
+    if(key==="skill")return `${name}: ${SKILLS[choice as SkillId]?.[0]??choice}`;
+    if(key==="spell")return `${name}: ${spellNamePt(choice!)}`;
+  }
   if (kind === "magic-initiate") return `Iniciado em Magia: lista de ${CASTERS[value]}`;
+  if (kind === "magic-initiate-spell" || kind === "magic-initiate-cantrip") return `Iniciado em Magia: ${spellNamePt(id.split(":")[2]!)}`;
   if (kind.startsWith("magic-initiate-")) return `Magias de ${CASTERS[kind.slice(15)]} usam ${ABILITY_NAMES[value as AbilityId]}`;
   if (kind === "species-casting") return `Magias da espécie usam ${ABILITY_NAMES[value as AbilityId]}`;
-  if (kind === "mastered") return `Maestria: ${SPELLS.get(value)?.name}`;
-  if (kind === "signature") return `Assinatura: ${SPELLS.get(value)?.name}`;
+  if (kind === "legacy-extra") return `Magia extra anterior: ${spellNamePt(value)}`;
+  if (kind === "lore-discovery") return `Descoberta Mágica: ${spellNamePt(value)}`;
+  if (kind === "mastered") return `Maestria: ${spellNamePt(value)}`;
+  if (kind === "signature") return `Assinatura: ${spellNamePt(value)}`;
   return id;
 }
-export function entryName(list: HeroList, id: string): string {
-  if (list === "feats" || list === "styles") return FEATS[id]?.[0] ?? OPTIONS[id]?.[0] ?? id;
+export function entryName(list: HeroList, id: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string {
+  if (list === "feats" || list === "styles") return FEATS[id]?.[0] ?? OPTIONS[id]?.[0] ?? supplementalFeatName(id, supplemental) ?? id;
   if (list === "options") return optionName(id);
   if (list === "masteries") return WEAPON_NAMES[id] ?? id;
   if (list === "metamagic") return METAMAGIC[id]?.[0] ?? id;
-  if (list === "invocations") return invocationName(id);
+  if (list === "invocations") return invocationName(id, supplemental);
   if (list === "forms") return BEASTS.get(id)?.name ?? id;
   if (list === "languages") return LANGUAGE_NAMES[id] ?? id;
   if (list === "tools") return TOOL_NAMES[id] ?? id;
   if (list === "gear") { const [item, count] = id.split(" x") as [string, string?]; return (count ? `${count}× ` : "") + (ITEM_NAMES[item] ?? TOOL_NAMES[item] ?? item); }
-  return SPELLS.get(id)?.name ?? id;
+  return spellNamePt(id);
 }
 /** A species trait as a name and a line; nothing for the ones the lineage already tells. */
 export function traitText({ id }: TraitRef): readonly [string, string] | undefined {
-  if (id.startsWith("lineage-spell-")) { const spell = SPELLS.get(id.slice(14))!; return [spell.name, spell.level ? "Magia da linhagem: sempre preparada, e grátis uma vez por descanso longo." : "Truque da linhagem."]; }
+  if (id.startsWith("lineage-spell-")) { const spell = SPELLS.get(id.slice(14))!; return [spellNamePt(spell.id), spell.level ? "Magia da linhagem: sempre preparada, e grátis uma vez por descanso longo." : "Truque da linhagem."]; }
   return TRAIT_TEXT[id];
 }
 export const speciesTraits = (sheet: Sheet, level?: number): [id: string, name: string, summary: string][] =>
   traitsOf(sheet).filter(t => !level || t.level === level).flatMap(t => { const text = traitText(t); return text ? [[t.id, ...text] as [string, string, string]] : []; });
 
-export function originLine({ hero, classId, level }: Sheet): string {
+export function originLine(sheet: Sheet): string {
+  const { hero } = sheet;
   if (!hero) return "";
   const species = SPECIES_TEXT[hero.species]?.[0], lineage = LINEAGE_TEXT[hero.lineage]?.[0];
-  return [species && lineage ? `${species} (${lineage})` : species, classId && `${CLASS_NAMES[classId]} ${level}`, BACKGROUND_NAMES[hero.background]].filter(Boolean).join(" · ");
+  return [species && lineage ? `${species} (${lineage})` : species, Object.entries(classLevelsOf(sheet)).map(([id, level]) => `${CLASS_NAMES[id as ClassId]} ${level}`).join(" / "), BACKGROUND_NAMES[hero.background]].filter(Boolean).join(" · ");
 }
-export function heroLines(sheet: Sheet): [label: string, entries: string[]][] {
-  const lines = (Object.keys(LISTS) as HeroList[]).map((list): [string, string[]] => [LISTS[list], listOf(sheet, list).map(id => entryName(list, id))]);
-  lines.push(["Sempre preparadas", alwaysPrepared(sheet).map(id => SPELLS.get(id)?.name ?? id)]);
+export function heroLines(sheet: Sheet, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): [label: string, entries: string[]][] {
+  const lines = (Object.keys(LISTS) as HeroList[]).map((list): [string, string[]] => [LISTS[list], listOf(sheet, list).map(id => entryName(list, id, supplemental))]);
+  lines.push(["Sempre preparadas", alwaysPrepared(sheet).map(spellNamePt)]);
   return lines.filter(([, entries]) => entries.length);
 }
 /** Entries that came in or went out between two sheets. */
-export function listChanges(before: Sheet, after: Sheet): { label: string; added: string[]; removed: string[] }[] {
-  const from = new Map(heroLines(before)), to = new Map(heroLines(after));
+export function listChanges(before: Sheet, after: Sheet, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): { label: string; added: string[]; removed: string[] }[] {
+  const from = new Map(heroLines(before, supplemental)), to = new Map(heroLines(after, supplemental));
   const traits = (sheet: Sheet) => speciesTraits(sheet).map(([, name]) => name);
   from.set("Traços da espécie", traits(before)); to.set("Traços da espécie", traits(after));
   return [...new Set([...from.keys(), ...to.keys()])].flatMap(label => {

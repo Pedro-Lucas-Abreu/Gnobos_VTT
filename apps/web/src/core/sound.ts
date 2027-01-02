@@ -44,9 +44,9 @@ export function useTableSounds(session:TableSession){
     last.current={effect:effect?.key,blow:blow?.key,places,scene,stepped:walked?now:before.stepped,doors,myTurn,heard:heard??before.heard};
     if(!on)return;
     if(effect&&effect.key!==before.effect)void play(spellSound(effect));
-    if(blow?.strike&&blow.key!==before.blow){
+    if(blow?.weapon&&blow.key!==before.blow){
       const missed=blow.kind==="miss";
-      void play(blow.strike==="arrow"?missed?"arrowMiss":"arrow":missed?"miss":blow.strike);
+      void play(blow.weapon==="arrow"?missed?"arrowMiss":"arrow":missed?"miss":blow.weapon);
     }
     if(walked)void play("step",.22);
     if(toll&&before.heard!==undefined&&toll.n!==before.heard)void play(TOLLS[toll.kind],.65);

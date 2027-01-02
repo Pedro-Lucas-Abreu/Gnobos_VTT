@@ -5,6 +5,7 @@ import type { FogImage } from "./core/map-memory.ts";
 import {areaCells,distanceText,spellCells,squares} from "@gnobos/protocol";
 import {areaOn} from "./core/area.ts";
 import type { ActiveEffect,ActiveImpact,ActiveMark, LoadedSprite } from "./core/use-features.ts";
+import { drawStrike, strikeContact, strikeLunge } from "./core/strike-animation.ts";
 import type { PublicPoi } from "@gnobos/world/interactions/model";
 import { decodeAppearanceId } from "@gnobos/world/characters/ref";
 import { createCompositionCache } from "@gnobos/world/characters/cache";
@@ -115,22 +116,100 @@ function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number,hex?:boo
   for(const c of areaCells(m,hex))g.fillStyle(0xffa53c,.3).fillPoints(shape(hex,c),true);
   g.lineStyle(2,0xfff3c8,.95).lineBetween(x0,y0,x,y);g.fillStyle(0xfff3c8,1).fillCircle(x0,y0,4).fillCircle(x,y,4);
 }
-const IMPACT_DELAY=350,SHAKE_MS=450;
-export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, sizes, preview, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;sizes?:ReadonlyMap<string,number>;preview?:readonly Cell[];portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+const EFFECT_MS=1200,IMPACT_DELAY=350,SHAKE_MS=450;
+const impactDelay = (impact: ActiveImpact) => impact.strike ? strikeContact(impact.strike.style) : IMPACT_DELAY;
+/** Only a multi-target spell carries a sequence. Give each visible segment an
+ * individual path; the timestamps stagger presentation, never the game result. */
+function drawMultiEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,t:number,hex?:boolean,reduced=false){
+  const a=mid(hex,e.from),b=mid(hex,e),dx=b.x-a.x,dy=b.y-a.y;
+  const length=Math.hypot(dx,dy)||1,ux=dx/length,uy=dy/length;
+  const ordinal=e.sequence??0;
+  if(e.visual==="beam"){
+    const fade=Math.max(0,1-t*1.25),travel=reduced?1:Math.min(1,t*9+.08);
+    if(fade<=0)return;
+    const count=Math.max(3,Math.min(20,Math.ceil(length/15)));
+    const points:Phaser.Math.Vector2[]=[new Phaser.Math.Vector2(a.x,a.y)];
+    // Deterministic zig-zag: the beam doesn't flicker randomly on each frame.
+    for(let i=1;i<count;i++){
+      const f=i/count;if(f>=travel)break;
+      const wave=Math.sin((i+1)*4.29+ordinal*2.7)*Math.min(8,length*.12);
+      points.push(new Phaser.Math.Vector2(a.x+dx*f-uy*wave,a.y+dy*f+ux*wave));
+    }
+    points.push(new Phaser.Math.Vector2(a.x+dx*travel,a.y+dy*travel));
+    g.lineStyle(10,0x3d90ff,fade*.19).strokePoints(points,false);
+    g.lineStyle(4,0x8acfff,fade*.9).strokePoints(points,false);
+    g.lineStyle(1.3,0xeaf9ff,fade).strokePoints(points,false);
+    if(travel>=1){g.fillStyle(0xd2f2ff,fade*.72).fillCircle(b.x,b.y,4);g.lineStyle(1.5,0x81c7ff,fade*.7).strokeCircle(b.x,b.y,5+t*20);}
+  }else{
+    const travel=reduced?1:Math.min(1,t*2.9);
+    const sweep=Math.sin(travel*Math.PI)*Math.min(13,length*.17)*((ordinal%3)-1);
+    const x=a.x+dx*travel-uy*sweep,y=a.y+dy*travel+ux*sweep;
+    const fade=Math.max(0,1-t*.85);
+    if(travel<1){
+      const tail=Math.min(20,length*travel);
+      g.lineStyle(8,0xf25728,fade*.22).lineBetween(x-ux*tail,y-uy*tail,x,y);
+      g.lineStyle(4,0xff9b43,fade*.95).lineBetween(x-ux*tail*.7,y-uy*tail*.7,x,y);
+      g.fillStyle(0xffe4a0,fade).fillCircle(x,y,4);
+      for(let i=1;i<=3;i++){const back=tail*i/4,glimmer=Math.sin(i*3.5+ordinal)*4;
+        g.fillStyle(0xffa543,fade*(1-i*.19)).fillCircle(x-ux*back-uy*glimmer,y-uy*back+ux*glimmer,Math.max(1,3-i*.5));}
+    }else if(t<.66){
+      const pulse=1-(t-.34)/.32;
+      g.fillStyle(0xff812e,pulse*.42).fillCircle(b.x,b.y,7+t*10);
+      g.lineStyle(1.6,0xffcc72,pulse).strokeCircle(b.x,b.y,7+t*12);
+    }
+  }
+}
+function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?:boolean,reduced=false){
+  const t=(now-e.at)/EFFECT_MS;
+  if(t<0||t>=1||e.visual==="none")return;
+  if(e.sequence!==undefined&&(e.visual==="beam"||e.visual==="projectile")){drawMultiEffect(g,e,t,hex,reduced);return;}
+  const color=Number.parseInt(e.color.slice(1),16),alpha=1-t*.7;
+  if(e.cells?.length){
+    // Propagate through the visible footprint. Do not reconstruct cells lost to fog.
+    const origin=mid(hex,e.directional ? e.from : e);
+    const distance=(cell:Cell)=>{
+      const pos=mid(hex,cell);
+      return Math.hypot(pos.x-origin.x,pos.y-origin.y);
+    };
+    const radius=e.cells.reduce((r,cell)=>Math.max(r,distance(cell)),TILE);
+    const front=radius*Math.min(1,t*2.7);
+    for(const cell of e.cells){
+      const d=distance(cell);
+      if(d>front)continue;
+      const pulse=Math.max(0,1-Math.abs(d-radius*t*2.7)/TILE);
+      const border=shape(hex,cell);
+      g.fillStyle(color,(0.33+pulse*.38)*alpha).fillPoints(border,true);
+      g.lineStyle(1,color,alpha*.65).strokePoints(border,true);
+    }
+    if(t<.4)g.lineStyle(2,color,1-t*2.5).strokeCircle(origin.x,origin.y,6+t*30);
+    return;
+  }
+  const {x:x0,y:y0}=mid(hex,e.from),{x,y}=mid(hex,e);
+  if(e.visual==="projectile"){const f=Math.min(1,t*1.6);g.fillStyle(color,alpha).fillCircle(x0+(x-x0)*f,y0+(y-y0)*f,6);}
+  else if(e.visual==="beam")g.lineStyle(5,color,alpha).lineBetween(x0,y0,x,y);
+  else if(e.visual==="circle")g.lineStyle(3,color,alpha).strokeCircle(x,y,8+t*26);
+  else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
+}
+
+export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, sizes, scene, raster, renderers, view, ownId, target, onDestination, aimPreview, aimSelections=[] }: { aimSelections?:readonly {cell:Cell;ordinal:number}[];aimPreview?:(cell:Cell)=>readonly Cell[]; points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;sizes?:ReadonlyMap<string,number>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const hex=scene.grid.hex,size=gridSize(hex,scene.grid.width,scene.grid.height);
   const W=raster?raster.width*scale:size.width*TILE,H=raster?raster.height*scale:size.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, preview, fog });
+  const current = useRef({ view, ownId, target, onDestination, aimPreview, aimSelections, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, preview, fog };
+  current.current = { view, ownId, target, onDestination, aimPreview, aimSelections, renderers, points, effects, impacts, marks, sprites, portraits, art, sizes, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
     let disposed=false;
     class Dungeon extends Phaser.Scene {
       asked=new Set<string>();
+      hover:Cell|null=null;
+      preview:(cell:Cell)=>readonly Cell[]=()=>[];
+      previewCell:Cell|null=null;
+      previewCells:readonly Cell[]=[];
       terrain!: Phaser.GameObjects.Graphics;
       actors!: Phaser.GameObjects.Graphics;
       overlay!: Phaser.GameObjects.Graphics;
@@ -141,8 +220,10 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
       positions = new Map<string, {x:number;y:number}>();
       walkingUntil = new Map<string, number>();
       shaking: ActiveImpact[] = [];
+      motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
       shown = new Set<number>();
       markLabels = new Map<string, Phaser.GameObjects.Text>();
+      aimLabels = new Map<string, Phaser.GameObjects.Text>();
       create() {
         this.terrain = this.add.graphics();
         this.markers = this.add.graphics();
@@ -179,6 +260,11 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const world=this.cameras.main.getWorldPoint(p.x,p.y);
           current.current.onDestination(cellAt(hex,world.x/TILE,world.y/TILE));
         });
+        this.input.on("pointermove", (p:Phaser.Input.Pointer) => {
+          const world=this.cameras.main.getWorldPoint(p.x,p.y);
+          this.hover=cellAt(hex,world.x/TILE,world.y/TILE);
+        });
+        this.input.on("gameout", () => { this.hover=null; });
         this.input.on("wheel", (_p:unknown,_objects:unknown,_dx:number,dy:number) => {
           const cam=this.cameras.main;
           const min=Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36));
@@ -186,7 +272,9 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         });
       }
       update(time:number, delta:number) {
-        const {view, ownId, target}=current.current;
+        const {view, ownId, target, impacts}=current.current;
+        const now=performance.now();
+        const reducedMotion=this.motionPreference.matches;
         const covered=current.current.fog;
         if(covered&&covered.version!==fogDrawn.current&&this.textures.exists("fog-map")){
           (this.textures.get("fog-map") as Phaser.Textures.CanvasTexture).refresh();
@@ -195,6 +283,13 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         const g=this.actors;
         g.clear();
         this.markers.clear();
+        const preview=current.current.aimPreview;
+        if(preview&&this.hover){
+          if(preview!==this.preview||this.hover.x!==this.previewCell?.x||this.hover.y!==this.previewCell?.y){
+            this.preview=preview;this.previewCell=this.hover;this.previewCells=preview(this.hover);
+          }
+          for(const cell of this.previewCells) this.markers.fillStyle(0xffad61,.35).fillPoints(shape(hex,cell),true);
+        }
         for(const p of current.current.points)drawPoint(this.markers,p,hex);
         if(target){
           const at=mid(hex,target);
@@ -211,8 +306,27 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const f=Math.min(1,delta/75);
           pos.x+=(X-pos.x)*f;pos.y+=(Y-pos.y)*f;
           // Whoever stands where damage landed trembles for a moment.
-          const since=this.shaking.map(i=>i.x===a.x&&i.y===a.y?performance.now()-i.at-IMPACT_DELAY:-1).find(t=>t>=0&&t<SHAKE_MS);
-          const x=Math.round(pos.x+(since===undefined?0:Math.sin(since/18)*5*(1-since/SHAKE_MS))),y=Math.round(pos.y);
+          const since=this.shaking.map(i=>i.x===a.x&&i.y===a.y?now-i.at-impactDelay(i):-1).find(t=>t>=0&&t<SHAKE_MS);
+          const shake=since===undefined||reducedMotion ? 0 : Math.sin(since/18)*5*(1-since/SHAKE_MS);
+          let lungeX=0,lungeY=0;
+          if(!reducedMotion){
+            let attack:ActiveImpact|undefined;
+            for(let i=impacts.length-1;i>=0;i--){
+              const candidate=impacts[i]!;
+              if(now-candidate.at>=500)break;
+              if(candidate.strike?.from.x===a.x&&candidate.strike.from.y===a.y){
+                attack=candidate;
+                break;
+              }
+            }
+            if(attack?.strike){
+              const end=mid(hex,attack), angle=Math.atan2(end.y-Y,end.x-X);
+              const amount=strikeLunge(now-attack.at,attack.strike.style);
+              lungeX=Math.cos(angle)*amount;
+              lungeY=Math.sin(angle)*amount;
+            }
+          }
+          const x=Math.round(pos.x+shake+lungeX),y=Math.round(pos.y+lungeY);
           const bob=moving?Math.floor(time/90)%2:0;
           g.fillStyle(0x181a22,0.65).fillEllipse(x,y+10*n,22*n,9*n);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
@@ -239,17 +353,29 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         this.showImpacts();
         this.overlay.clear();
         current.current.renderers?.overlay?.(this.overlay,view,scene);
-        const now=performance.now();
         this.magic.clear();
-        const inside=(c:Cell)=>c.x>=0&&c.y>=0&&c.x<scene.grid.width&&c.y<scene.grid.height;
-        for(const c of current.current.preview??[])if(inside(c))this.overlay.fillStyle(0xffa53c,.28).fillPoints(shape(hex,c),true).lineStyle(1,0xffd9a0,.8).strokePoints(shape(hex,c),true);
         // Aimed at a token, a spell goes to where it is drawn, which for a big one is its middle.
         const spot=(cell:Cell)=>{const found=Object.entries(view.players).find(([,a])=>a.x===cell.x&&a.y===cell.y);return (found&&this.positions.get(found[0]))||mid(hex,cell);};
         for(const e of current.current.effects){
-          const cells=e.area?areaOn(scene.grid,e.area,e.from,e):undefined;
-          drawSpell(this.magic,e,spot(e.from),spot(e),(now-e.at)/SPELL_MS,e.key,cells&&{shape:e.area!.shape,cells:cells.map(c=>mid(hex,c)),walled:cells.length<spellCells(e.area!,e.from,e,hex).filter(inside).length});
+          // Staggered multi-target rays and reduced motion keep the plain drawing.
+          if(reducedMotion||e.sequence!==undefined&&(e.visual==="beam"||e.visual==="projectile"))drawEffect(this.overlay,e,now,hex,reducedMotion);
+          else drawSpell(this.magic,e,spot(e.from),spot(e),(now-e.at)/SPELL_MS,e.key,e.cells?.length?{shape:e.shape??(e.directional?"cone":"sphere"),cells:e.cells.map(c=>mid(hex,c)),walled:true}:undefined);
+        }
+        for(const impact of impacts){
+          const strike=impact.strike;
+          if(strike)drawStrike(this.overlay,impact,strike.style,mid(hex,strike.from),mid(hex,impact),now-impact.at,reducedMotion);
         }
         this.showMarks(now);
+        const picked=new Map<string,{cell:Cell;ordinals:number[]}>();
+        for(const s of current.current.aimSelections){const key=s.cell.x+","+s.cell.y,entry=picked.get(key)??{cell:s.cell,ordinals:[]};entry.ordinals.push(s.ordinal);picked.set(key,entry);}
+        for(const [key,entry] of picked){
+          const at=mid(hex,entry.cell);
+          this.overlay.lineStyle(2,0xffd18e,.95).strokePoints(shape(hex,entry.cell),true);
+          let label=this.aimLabels.get(key);
+          if(!label){label=this.add.text(0,0,"",{fontFamily:"monospace",fontSize:"11px",fontStyle:"bold",color:"#17181e",backgroundColor:"#f5bc72",padding:{x:3,y:2}}).setOrigin(.5,0).setDepth(5);this.aimLabels.set(key,label);}
+          label.setText(entry.ordinals.join("·")).setPosition(at.x,at.y+12);
+        }
+        for(const [key,label] of this.aimLabels)if(!picked.has(key)){label.destroy();this.aimLabels.delete(key);}
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}
       }
       drawSprite(id:string,{sprite,image}:LoadedSprite,a:Avatar,x:number,y:number,walking:boolean,time:number){
@@ -309,9 +435,10 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
       // Numbers rise over the target, after a spell has had time to arrive.
       showImpacts(){
         const now=performance.now();
-        this.shaking=current.current.impacts.filter(i=>i.kind==="damage"&&now-i.at<IMPACT_DELAY+SHAKE_MS);
+        this.shaking=current.current.impacts.filter(i=>i.kind==="damage"&&i.amount>0&&now-i.at<impactDelay(i)+SHAKE_MS);
         for(const i of current.current.impacts){
-          if(this.shown.has(i.key)||now-i.at>IMPACT_DELAY+1000)continue;
+          const delay=impactDelay(i);
+          if(this.shown.has(i.key)||now-i.at>delay+1000)continue;
           this.shown.add(i.key);
           const text=i.kind==="miss"?"errou":(i.kind==="heal"?"+":"−")+i.amount+(i.critical?"!":"");
           const color={damage:"#ff6b5e",heal:"#8ee6a0",miss:"#d9d5c5"}[i.kind];
@@ -319,7 +446,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const at=(struck&&this.positions.get(struck[0]))||mid(hex,i);
           const node=this.add.text(at.x,at.y-8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#0f1014",strokeThickness:4})
             .setOrigin(.5,1).setDepth(3).setVisible(false);
-          this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,IMPACT_DELAY-(now-i.at)),duration:1100,ease:"Quad.easeIn",
+          this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,delay-(now-i.at)),duration:1100,ease:"Quad.easeIn",
             onStart:()=>node.setVisible(true),onComplete:()=>node.destroy()});
         }
       }
@@ -340,5 +467,5 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
     const game = new Phaser.Game({type:Phaser.AUTO,parent:host,backgroundColor:"#17181e",pixelArt:true,antialias:false,scale:{mode:Phaser.Scale.RESIZE,width:host.clientWidth,height:host.clientHeight},scene:Dungeon,audio:{noAudio:true}});
     return ()=>{disposed=true;/* Phaser removes it only on its next frame; a new board must not sit beside the old one. */game.canvas?.remove();game.destroy(true);};
   },[scene,raster,renderers?.terrain,W,H,left,top,scale]);
-  return <div className="board" ref={node} data-testid="board" aria-label="Mapa da masmorra, clique numa célula para andar"/>;
+  return <div className="board" ref={node} data-testid="board" aria-label={aimPreview?"Mapa da masmorra, toque para selecionar alvos":"Mapa da masmorra, clique numa célula para andar"}/>;
 }

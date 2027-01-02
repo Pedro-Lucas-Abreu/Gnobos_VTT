@@ -1,15 +1,16 @@
 /** Eldritch Invocations. Stored as "id", or "id:target" for the ones that apply to a cantrip or feat. */
-import { SPELLS } from "./catalog.ts";
+import { SPELLS, spellNamePt } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
 import { classOf, listOf } from "./derive.ts";
 import { featOptions, takeFeat } from "./feats.ts";
 import { FEATS } from "./features-pt.ts";
+import { EMPTY_SUPPLEMENTAL, supplementalFeatName, type SupplementalCatalog } from "./supplemental.ts";
 import { INVOCATIONS, TARGETS } from "./options-pt.ts";
 
 const base = (entry: string) => entry.split(":")[0]!;
-export function invocationName(entry: string): string {
+export function invocationName(entry: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string {
   const target = entry.split(":")[1], name = INVOCATIONS[base(entry)]?.text[0] ?? entry;
-  return target ? `${name} (${SPELLS.get(target)?.name ?? FEATS[target]?.[0] ?? target})` : name;
+  return target ? `${name} (${(SPELLS.has(target) ? spellNamePt(target) : FEATS[target]?.[0] ?? supplementalFeatName(target, supplemental) ?? target)})` : name;
 }
 
 export function invocationChoices(run: Run, before: number) {
@@ -17,8 +18,8 @@ export function invocationChoices(run: Run, before: number) {
   if (before && have.length) {
     const [out] = run.ask({ id: "invocations-out", title: "Trocar uma invocação", hint: "Opcional, a cada nível. A escolhida sai e abre uma vaga.", min: 0, max: 1, options: have.map((id): Option => {
       const heir = have.find(other => INVOCATIONS[base(other)]?.needs === base(id));
-      const locked = heir ? `${invocationName(heir)} depende dela` : base(id) === "lessons-of-the-first-ones" ? "O talento já faz parte da ficha" : "";
-      return { id, name: invocationName(id), summary: "", ...(locked ? { locked } : {}) };
+      const locked = heir ? `${invocationName(heir, run.supplemental)} depende dela` : base(id) === "lessons-of-the-first-ones" ? "O talento já faz parte da ficha" : "";
+      return { id, name: invocationName(id, run.supplemental), summary: "", ...(locked ? { locked } : {}) };
     }) });
     if (out) run.set("invocations", have.filter(id => id !== out));
   }
@@ -43,7 +44,7 @@ export function invocationChoices(run: Run, before: number) {
       continue;
     }
     const [cantrip] = run.ask({ id: `invocation-${id}`, title: `${text[0]}: truque`, max: 1,
-      options: cantrips(target).map(c => ({ id: c, name: SPELLS.get(c)!.name, summary: "", ...(now.includes(`${id}:${c}`) ? { locked: "Já escolhido" } : {}) })) });
+      options: cantrips(target).map(c => ({ id: c, name: spellNamePt(c), summary: "", ...(now.includes(`${id}:${c}`) ? { locked: "Já escolhido" } : {}) })) });
     if (cantrip) run.add("invocations", [`${id}:${cantrip}`]);
   }
 }

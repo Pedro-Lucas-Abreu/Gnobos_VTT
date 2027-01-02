@@ -9,3 +9,14 @@
 .rules-effect-projectile{animation:rules-projectile .55s ease-out both}.rules-effect-beam{animation:rules-beam .45s ease-out both}.rules-effect-circle{animation:rules-circle .55s ease-out both}.rules-effect-burst{animation:rules-burst .5s ease-out both}
 @keyframes rules-projectile{from{transform:translateX(-22px);opacity:0}to{transform:translateX(0);opacity:1}}@keyframes rules-beam{from{transform:rotate(-35deg) scaleX(0);opacity:0}to{transform:rotate(-35deg) scaleX(1);opacity:1}}@keyframes rules-circle{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}@keyframes rules-burst{from{transform:scale(.15);opacity:0}to{transform:scale(1);opacity:1}}
 @media(prefers-reduced-motion:reduce){.rules-effect-shape{animation:none!important}}
+
+.rules-scope{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}.rules-scope button{flex:1;white-space:normal}.rules-scope button[aria-pressed=true]{background:var(--r-gold);border-color:var(--r-gold);color:var(--r-bg);font-weight:bold}
+.rules-known{color:var(--r-gold)!important}.rules-known-detail,.rules-materials{border:1px solid var(--r-line);border-radius:8px;padding:12px;margin:16px 0;display:grid;gap:5px}.rules-materials h3{margin:0}.rules-materials p{margin:0}.rules-known-detail small{display:block}
+.rules-reference{border-top:1px solid var(--r-line);margin-top:16px;padding-top:12px}.rules-reference summary{cursor:pointer;color:var(--r-gold);margin-bottom:10px}
+/* The selected catalogue card stays dark; override the global gold-button ink. */
+.rules-catalog .rules-list-item[aria-pressed=true]{color:#ece9db}
+.rules-catalog .rules-list-item[aria-pressed=true] small{color:var(--r-muted)}
+.rules-form .rules-check { display:flex; align-items:center; gap:.6rem; }
+.rules-form .rules-check input { width:auto; flex:0 0 auto; }
+
+.rules-import-preview{padding:16px 24px;border-bottom:1px solid var(--r-line)}.rules-import-preview ul{max-height:150px;overflow:auto;padding-left:22px}.rules-import-preview h2{margin:0 0 8px}.rules-import-preview p{margin:8px 0}

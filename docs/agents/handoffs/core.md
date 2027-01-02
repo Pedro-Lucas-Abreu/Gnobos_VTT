@@ -235,3 +235,11 @@ Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). 
 - Server tracks saves per hero (`death` in the combat snapshot); ops `death:save` and `death:stabilize` (GM). Damage at 0 HP counts failures, massive damage kills, only the GM's HP heal revives the dead. Table rules: natural 20 = two successes, no automatic 1 HP; heroes have negative HP (`debt`), healing pays it first and keeps the saves until HP is above 0, and reaching -max HP kills.
 - `CombatViewV1.toll` drives six synthesized sounds in `sfx.ts`. Not yet heard by the user; buttons not covered by e2e.
 - Next: user feedback on the sounds.
+
+## 2027-01-02: integration with PRs #56-#60 (branch work/core/61-integration)
+
+Merged `work/core/55-multi-target-spells` into the core candidate. Their spell engine, slots, concentration, monster casting and strike animations replaced the core versions (grimoire charging, manual concentration, cosmetic-cast areas). Kept from core: death saves, negative HP, Large footprints, area animations and sounds, master blast panel (now for manual map casts). Hex and Hunter's Mark die ported to their concentration.
+
+Not ported: Hex ability disadvantage, Shield/Uncanny Dodge giving concentration back, area preview for cosmetic grimoire casts. Map casts aim at a Large creature's anchor cell for single targets.
+
+Next: play-test; other agents are working on classes, subclasses and feats, so rebase their work on this branch.

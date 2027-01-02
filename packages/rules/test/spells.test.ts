@@ -73,3 +73,17 @@ test("rejects duplicate/partial/foreign documents instead of saving partial cata
  ]){const storage=store(); const result=await loadSrdCatalog({storage,fetcher});
    assert.equal(result.mode,"offline");assert.equal(storage.getItem(CACHE_KEY),null);}
 });
+
+test("authorized homebrew JSON import validates the full batch and keeps the most recent edition by stable ID", async()=>{
+  const {parseHomebrewImport,mergeHomebrewSpells}=await import("../src/spells.ts");
+  const old=createHomebrew({...blankDraft(),name:"Brilho antigo",description:"Um efeito original."},"brilho");
+  const revised={...old,name:"Brilho revisado",edition:"5e-2024" as const};
+  const another=createHomebrew({...blankDraft(),name:"Véu da aurora",description:"Outro efeito original."},"veu");
+  assert.deepEqual(parseHomebrewImport(JSON.stringify([revised,old,another])),[revised,another]);
+  assert.deepEqual(mergeHomebrewSpells([revised],[old]),[revised]);
+  assert.deepEqual(mergeHomebrewSpells([revised],[{...revised,name:"Corrigido"}]),[{...revised,name:"Corrigido"}]);
+  assert.throws(()=>parseHomebrewImport(JSON.stringify([revised,{...another,level:10}])),/Magia 2/);
+  assert.throws(()=>parseHomebrewImport(JSON.stringify([revised,OFFLINE_SPELLS[0]])),/próprias/);
+  assert.throws(()=>parseHomebrewImport(JSON.stringify([old,another]),1),/1 a 1/);
+  assert.throws(()=>parseHomebrewImport("invalid"),/JSON inválido/);
+});

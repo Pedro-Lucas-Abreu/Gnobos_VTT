@@ -4,8 +4,8 @@ import type { Client, Room } from "@colyseus/core";
 import {
   DICE_GET, DICE_HISTORY, DICE_RESULT, DICE_ROLL, NOTICE, POI_GET, POI_GM, POI_INTERACT, POI_OVERRIDE, POI_SAVE, POI_VIEW,
   SPELL_CAST, SPELL_EFFECT, SPRITE_DATA, SPRITE_GET, SPRITE_RESULT, SPRITE_SET,
-  parseTableCommand, type AbilityId, spellHit, upcastDice, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
-  CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock,
+  parseTableCommand, ITEM_PHOTO_GET, ITEM_PHOTO_DATA, ITEM_PHOTO_ID, MAX_ITEM_PHOTOS, isAudioData, exhaustionPenalty, MUSIC, AMBIENCE, EFFECTS, MAX_AUDIO_FILES, SILENCE, AUDIO_GET, AUDIO_STATE, AUDIO_PLAY, AUDIO_QUEUE, AUDIO_NEXT, AUDIO_SFX, AUDIO_ADD, AUDIO_REMOVE, AUDIO_FILE, AUDIO_DATA, type AudioState, earn, SELL_ASK, SELL_PRICE, SELL_ACCEPT, SELL_DROP, SELL_OFFERS, MAX_OFFERS_EACH, type Offer, isTokenImage, MAX_TOKEN_IMAGES, TOKEN_LIST, TOKEN_IMAGE, TOKEN_SET, TOKEN_ENTRIES, TOKEN_DATA, type TokenEntry, parseArt, MAX_ART, ART_LIST, ART_IMAGE, ART_ADD, ART_REMOVE, ART_SHOW, ART_ENTRIES, ART_DATA, ART_SHOWN, type ArtKind, type ArtEntry, parseExtra, POI_BUY, pay, type Ware, POI_EXTRA, POI_IMAGE, POI_IMAGE_DATA, POI_SHOW, POI_FOUND, MAX_IMAGES, MAX_ITEMS, type Loot, type Found, type ExtraInfo, type Discovery, NOTE_DELETE, NOTE_GET, NOTE_SAVE, NOTE_VIEW, MAX_NOTES, parseNote, type Note, INV_GET, INV_GIVE, INV_PARTY, INV_SAVE, INV_VIEW, emptyInventory, parseGift, parseInventory, receive, type Inventory, CHAT_GET, CHAT_HISTORY, CHAT_SEND, type ChatMessage, MARK, MARK_KINDS, MARK_SHOWN, squares, type ShownMark, type SpellEffect, type TableCommand,
+  CHECK_KINDS, SHEET_CREATE, SHEET_GET, SHEET_LEVELUP, SHEET_PREPARE, PREPARATION_VIEW, isPreparationTicket, SHEET_PARTY, SHEET_ROLL, SHEET_SAVE, SHEET_VIEW, parseSheet, resolveCheck, type Build, type CheckKind, type Sheet, type StatBlock, type SlotChoice, type CustomView,
 } from "@gnobos/protocol";
 import { validateAppearance, type SpriteAppearance } from "@gnobos/world/characters/appearance";
 import { initialPoiState, interact, overridePoi, projectPoi } from "@gnobos/world/interactions/engine";
@@ -15,9 +15,16 @@ import type { Grid } from "@gnobos/world/terrain";
 import { RollLedger, canView, type RollRecord, type RollRequest } from "../../../packages/rules/src/dice/roller.ts";
 import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/progression/derive.ts";
 import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
+import { buildSupplementalCatalog } from "../../../packages/rules/src/progression/supplemental.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
+import { sheetCheckAdvantage } from "../../../packages/rules/src/progression/checks.ts";
+import { applyRestPreparation, planRestPreparation } from "../../../packages/rules/src/progression/rest-preparation.ts";
+import { resolveCastingSource, ritualCastingSources } from "../../../packages/rules/src/progression/casting-sources.ts";
+import { inventoryComponentPlan, consumeSpellMaterials } from "../../../packages/rules/src/cast-inventory.ts";
+import { spellRecordKey, type Spell } from "../../../packages/rules/src/spells.ts";
+import { catalogSpells } from "../../../packages/rules/src/spell-catalog-2024.ts";
+import { materialInventoryLabel } from "../../../packages/rules/src/spell-components.ts";
 import { mayExecute } from "./access.ts";
-import type { Spell } from "../../../packages/rules/src/spells.ts";
 import { validatePublishedPng } from "./png.ts";
 
 type Actor = { name: string; role: string; x: number; y: number; connected: boolean; appearanceId: string };
@@ -30,13 +37,10 @@ type Host = {
   /** Players only learn about points in places the party has explored. */
   explored: (cell: { x: number; y: number }) => boolean;
   changed: () => void;
+  custom: () => CustomView;
   /** Combatants as this session is allowed to see them, and every player session. */
   fighters: (sessionId: string) => readonly { id: string; kind: string }[];
   players: () => readonly string[];
-  /** Charges a player for a grimoire spell: why not, or what was spent. */
-  pay: (sessionId: string, spell: { name: string; level: number; castingTime: string; id?: string; concentration?: boolean; ability?: AbilityId }, slot?: number, at?: { x: number; y: number }) => { refused: string } | { spent: string; slot?: number };
-  /** The table's own record of a spell, which is trusted over what the caster says about it. */
-  spell: (name: string) => Spell | undefined;
   /** Uploaded sounds live in their own files, too large to rewrite with every step. */
   audio: { put: (id: string, data: string) => void; get: (id: string) => string | undefined; remove: (id: string) => void };
   /** Combat numbers move along with the sheet. */
@@ -44,12 +48,20 @@ type Host = {
     fighting: () => boolean;
     known: (memberId: string) => boolean;
     exhaustion: (memberId: string) => number;
+    useSlot: (memberId: string, slot: SlotChoice, min: number) => "spent"|"retained"|undefined;
+    useFreeSpell: (memberId:string,key:string,spellId:string)=>boolean;
+    conditions: (memberId:string)=>readonly string[];
     follow: (memberId: string, build: Build | undefined, next: (stats: StatBlock) => StatBlock, fresh?: boolean) => void;
   };
 };
 /** to is null for the whole table, "gm" for the master, or the member it was whispered to. */
 type StoredChat = { id: string; at: number; from: string; fromName: string; to: string | null; toName?: string; text: string };
 const MAX_HISTORY = 100;
+let castCatalog: Map<string, Spell> | undefined;
+function officialSpell(id: string) {
+  castCatalog ??= new Map(catalogSpells.map(spell => [spell.id, spell]));
+  return castCatalog.get(id);
+}
 type StoredNote = { id: string; title: string; text: string; by: string; author: string; shared: boolean; updatedAt: number };
 type NamedRoll = RollRecord & { actorName: string; label?: string };
 export type FeatureSnapshot = {
@@ -57,6 +69,8 @@ export type FeatureSnapshot = {
   scene: PoiScene; poi: PoiState; rolls: NamedRoll[];
   /** Absent in tables saved before character sheets existed. */
   sheets?: [string, Sheet][];
+  /** Private, unspent post-rest permissions; never included in PartySheet. */
+  preparation?: [string,string][];
   chat?: StoredChat[];
   notes?: StoredNote[];
   inventories?: [string, Inventory][];
@@ -87,6 +101,7 @@ export class TableFeatures {
   private poi: PoiState = initialPoiState(emptyScene());
   private last = new Map<string, number>();
   private sheets = new Map<string, Sheet>();
+  private preparation = new Map<string,string>();
   private chat: StoredChat[] = [];
   private notes: StoredNote[] = [];
   private bags = new Map<string, Inventory>();
@@ -205,16 +220,26 @@ export class TableFeatures {
     this.on(SHEET_SAVE, 300, (client, _actor, command) => {
       const sheet = parseSheet(command.sheet);
       if (!sheet) return this.notice(client, false, "Ficha inválida. Confira os valores e os ataques.");
-      const memberId = this.host.memberOf(client.sessionId), hero = this.sheets.get(memberId)?.hero;
-      // The form knows nothing about guided choices, so they are kept, unless the class they belong to is gone.
-      this.storeSheet(client, hero && this.sheets.get(memberId)!.classId === sheet.classId ? { ...sheet, hero } : sheet);
+      const memberId = this.host.memberOf(client.sessionId), previous = this.sheets.get(memberId), hero = previous?.hero;
+      if (hero && previous && (previous.level !== sheet.level || previous.classId !== sheet.classId)) {
+        this.sendSheet(client);
+        return this.notice(client, false, "Use a progressão guiada para alterar classe ou nível.");
+      }
+      // Guided choices only originate from server-validated creation/level-up.
+      const { hero: _untrusted, ...manual } = sheet;
+      const next = hero ? { ...manual, hero } : manual;
+      this.storeSheet(client, next);
+      if (hero && previous && client.sessionId !== this.host.hostId() && !this.host.combat.fighting()) {
+        this.host.combat.follow(memberId, buildOf(next), stats => this.host.combat.known(memberId) ? advanceStats(stats, previous, next) : combatStats(next, attackRange(next)));
+      }
       this.notice(client, true, "Ficha salva.");
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e salve de novo.") });
     this.on(SHEET_CREATE, 700, (client, _actor, command) => {
       if (this.host.combat.fighting()) return this.notice(client, false, "Termine o combate antes de criar um personagem.");
-      const result = applyCreation(command.creation);
+      const result = applyCreation(command.creation,buildSupplementalCatalog(this.host.custom()));
       if ("error" in result) return this.notice(client, false, result.error);
       const { sheet } = result;
+      this.preparation.delete(this.host.memberOf(client.sessionId));
       this.storeSheet(client, sheet);
       // A new character starts whole, whatever the previous one had been through.
       if (client.sessionId !== this.host.hostId()) this.host.combat.follow(this.host.memberOf(client.sessionId), buildOf(sheet), () => combatStats(sheet, attackRange(sheet)), true);
@@ -226,14 +251,27 @@ export class TableFeatures {
       if (before.level !== command.from) { this.sendSheet(client); return this.notice(client, false, "A ficha mudou. Confira o nível e tente de novo."); }
       if (this.host.combat.fighting()) return this.notice(client, false, "Termine o combate antes de subir de nível.");
       // The new sheet is computed here from the stored one; the client only sent what it picked.
-      const result = applyLevelUp(before, command.picks);
+      const result = applyLevelUp(before, command.picks, command.classId,buildSupplementalCatalog(this.host.custom()));
       if ("error" in result) return this.notice(client, false, result.error);
       const after = result.sheet;
+      this.preparation.delete(memberId);
       this.storeSheet(client, after);
       if (client.sessionId !== this.host.hostId()) this.host.combat.follow(memberId, buildOf(after), stats =>
         this.host.combat.known(memberId) ? advanceStats(stats, before, after) : combatStats(after, attackRange(after)));
       this.notice(client, true, `Nível ${after.level} alcançado!`);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
+    this.on(SHEET_PREPARE,700,(client,_actor,command)=>{
+      const memberId=this.host.memberOf(client.sessionId),before=this.sheets.get(memberId);
+      if(!before?.hero||this.host.combat.fighting()||this.preparation.get(memberId)!==command.ticket){
+        this.sendPreparation(client);return this.notice(client,false,"A preparação deste descanso não está mais disponível.");
+      }
+      const result=applyRestPreparation(before,command.picks);
+      if("error" in result)return this.notice(client,false,result.error);
+      this.preparation.delete(memberId);
+      this.storeSheet(client,result.sheet);
+      if(client.sessionId!==this.host.hostId())this.host.combat.follow(memberId,buildOf(result.sheet),stats=>stats);
+      this.notice(client,true,"Magias preparadas para este descanso longo.");
+    },{throttled:client=>this.notice(client,false,"Aguarde um instante e tente novamente.")});
     // Rolls answer on the dice channel, so they share the history and its visibility rules.
     this.on(SHEET_ROLL, 500, (client, actor, command) => {
       try {
@@ -244,10 +282,11 @@ export class TableFeatures {
         const check = kind && resolveCheck(sheet, { kind: kind as CheckKind, key: command.key }, exhaustionPenalty(tired));
         if (!check) throw new Error("Teste desconhecido.");
         const damage = check.purpose === "damage";
+        const mode=sheetCheckAdvantage(sheet,kind as CheckKind,command.advantage);
         const record = this.ledger.resolve({
           id: `${memberId}_${command.id}`, actorId: memberId, expression: check.expression,
           // Advantage only ever applies to the d20.
-          advantage: damage ? "normal" : command.advantage, purpose: check.purpose, visibility: command.visibility,
+          advantage: damage ? "normal" : mode, purpose: check.purpose, visibility: command.visibility,
         } as RollRequest);
         this.rollers.set(record.id, actor.name);
         this.labels.set(record.id, tired && !damage ? `${check.label} (exaustão −${exhaustionPenalty(tired)})` : check.label);
@@ -281,26 +320,49 @@ export class TableFeatures {
       const { spell } = command, grid = this.host.grid();
       if (this.host.state().paused && client.sessionId !== this.host.hostId()) return this.notice(client, false, "A mesa está pausada.");
       if (spell.x >= grid.width || spell.y >= grid.height) return this.notice(client, false, "Alvo fora do mapa.");
-      const known = this.host.spell(spell.name), level = known?.level ?? spell.level;
-      let slot = level && spell.slot ? Math.max(level, spell.slot) : undefined, spent = "";
-      if (client.sessionId !== this.host.hostId()) {
-        const paid = this.host.pay(client.sessionId, { name: spell.name, level, castingTime: known?.castingTime ?? "1 ação", ...(known ? { id: known.id, concentration: known.concentration } : {}), ...(spell.ability ? { ability: spell.ability } : {}) }, slot, { x: spell.x, y: spell.y });
-        if ("refused" in paid) return this.notice(client, false, paid.refused);
-        spent = paid.spent; slot = paid.slot;
-        this.host.changed();
+      const member = this.host.memberOf(client.sessionId);
+      const official = spell.spellId ? officialSpell(spell.spellId) : undefined;
+      let nextBag: Inventory | undefined;
+      const bag = this.bags.get(member) ?? emptyInventory(), messages: string[] = [];
+      const sheet=this.sheets.get(member),spellKey=official && spellRecordKey(official);
+      const source=sheet&&spellKey?(spell.ritual&&official?.ritual?ritualCastingSources(sheet,spellKey).find(s=>s.id===spell.sourceId):resolveCastingSource(sheet,spellKey,spell.sourceId,spell.freeUse)):undefined;
+      if(spell.ritual){
+        if(!official?.ritual||!sheet?.hero||!source||this.host.combat.fighting())return this.notice(client,false,"Ritual indisponível: confira o grimório, a preparação e o tempo fora de combate.");
+        messages.push("Ritual: 10 minutos adicionais; nenhum espaço de magia gasto.");
       }
-      // The dice grow with the slot, for whoever is caught in an area and as a reminder to the caster.
-      let hit = spell.hit, grown = "";
-      if (known && slot && slot > level) {
-        const own = spellHit(known.resolution, known.description);
-        if (own) hit = { ...own, dice: upcastDice(own.dice, known.upcast, level, slot) };
-        const healing = !known.resolution.damage;
-        const base = /\d{1,2}d\d{1,2}(?:\s*[+-]\s*\d{1,3})?/.exec(healing ? known.resolution.healing : known.resolution.damage)?.[0].replace(/\s/g, "");
-        const more = base && upcastDice(base, known.upcast, level, slot);
-        if (more && more !== base) grown = ` ${healing ? "Cura" : "Dano"} no nível ${slot}: ${more}.`;
+      if((spell.sourceId||spell.freeUse)&&!source)return this.notice(client,false,"Origem de conjuração inválida para essa magia.");
+      if (spell.componentMode === "inventory") {
+        if (!official) return this.notice(client, false, "Magia sem componentes oficiais verificados; resolva manualmente.");
+        const plan = inventoryComponentPlan(official, sheet, bag,this.host.combat.conditions(member),source?.id,spell.ritual);
+        nextBag = consumeSpellMaterials(bag, spell.inventoryRevision!, plan.proposedCharges);
+        if (!nextBag) { this.sendBag(client); return this.notice(client, false, "Inventário mudou. Confira os componentes e conjure novamente."); }
+        messages.push(...plan.proposedCharges.map(c => `Consumido: ${c.quantity} × ${materialInventoryLabel(c.itemId)}.`), ...plan.warnings.map(w => w.message));
+        if (!messages.length) messages.push("Componentes conferidos.");
+      } else if (spell.componentMode === "manual") {
+        messages.push("Materiais resolvidos manualmente: nenhum item debitado.");
       }
-      if (spent || grown) this.notice(client, true, `${spent ? `Você gastou ${spent}.` : ""}${grown}`.trim());
-      const effect: SpellEffect = { ...spell, ...(hit ? { hit } : {}), ...(slot ? { slot } : {}), caster: actor.name, from: { x: actor.x, y: actor.y } };
+      if (spell.slot || spell.freeUse) {
+        if (this.host.combat.fighting()) return this.notice(client, false, "Durante o combate, use o painel de combate ou combine uma resolução manual com o mestre.");
+        if (!official || !sheet?.hero || official.level === 0 || !source || !spellKey)
+          return this.notice(client, false, "A magia não está disponível na ficha para registrar o uso automaticamente.");
+        if(spell.freeUse){
+          if(!this.host.combat.useFreeSpell(member,spell.freeUse,spellKey))return this.notice(client,false,"Uso gratuito indisponível.");
+          messages.push("Conjuração sem espaço registrada.");
+        }else if(spell.slot){
+          if(source.slotAllowed===false)return this.notice(client,false,"Arcano Místico tem uso próprio, não usa espaços de magia.");
+          const result=this.host.combat.useSlot(member, spell.slot, official.level);
+          if(!result)return this.notice(client, false, "Espaço de magia indisponível ou abaixo do círculo da magia.");
+          messages.push(result==="retained"?"A Dádiva da Recordação de Magia preservou o espaço.":`Espaço de ${spell.slot.level}º círculo (${spell.slot.pool === "pact" ? "Pacto" : "normal"}) utilizado.`);
+        }
+      }
+      if (nextBag && nextBag !== bag) {
+        this.bags.set(member, nextBag); this.sendBag(client); this.sendBags(); this.host.changed();
+      }
+      this.closeRestPreparation(member);
+      if (messages.length) this.notice(client, true, messages.join(" "));
+      // Cosmetic effect only; damage/healing remain separate from resource accounting.
+      const { spellId: _id, componentMode: _mode, inventoryRevision: _revision, slot: _slot, sourceId:_source, freeUse:_free, ritual:_ritual, ...visual } = spell;
+      const effect: SpellEffect = { ...visual, caster: actor.name, from: { x: actor.x, y: actor.y } };
       this.room.broadcast(SPELL_EFFECT, effect);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });
     this.on(POI_GET, 200, client => { this.sendPoi(client); this.sendOffers(client); });
@@ -671,6 +733,30 @@ export class TableFeatures {
   }
   sheetOf(memberId: string): Sheet | undefined { return this.sheets.get(memberId); }
 
+  /** Called only after the master completes a long rest outside combat. */
+  openRestPreparation(){
+    this.preparation.clear();
+    for(const [id,sheet] of this.sheets)if(sheet.hero&&planRestPreparation(sheet).classes.length) this.preparation.set(id,randomUUID());
+    for(const client of this.room.clients)this.sendPreparation(client);
+    this.host.changed();
+  }
+  /** Close the window before further adventuring; never reveal another member's token. */
+  closeRestPreparation(memberId?:string){
+    if(memberId!==undefined){
+      if(!this.preparation.delete(memberId))return;
+      for(const client of this.room.clients)if(this.host.memberOf(client.sessionId)===memberId)this.sendPreparation(client);
+    }else{
+      if(!this.preparation.size)return;
+      this.preparation.clear();
+      for(const client of this.room.clients)this.sendPreparation(client);
+    }
+    this.host.changed();
+  }
+  private sendPreparation(client:Client){
+    const ticket=this.preparation.get(this.host.memberOf(client.sessionId));
+    client.send(PREPARATION_VIEW,ticket?{ticket}:null);
+  }
+
   private storeSheet(client: Client, sheet: Sheet) {
     this.sheets.set(this.host.memberOf(client.sessionId), sheet);
     this.host.changed();
@@ -679,6 +765,7 @@ export class TableFeatures {
   }
   private sendSheet(client: Client) {
     client.send(SHEET_VIEW, this.sheets.get(this.host.memberOf(client.sessionId)) ?? null);
+    this.sendPreparation(client);
     if (client.sessionId === this.host.hostId()) this.sendParty();
   }
   /** Other people's sheets leave the server only towards the host. */
@@ -697,6 +784,7 @@ export class TableFeatures {
     if (!remembered) {
       this.forgetSprite(sessionId);
       this.sheets.delete(this.host.memberOf(sessionId));
+      this.preparation.delete(this.host.memberOf(sessionId));
       this.bags.delete(this.host.memberOf(sessionId));
       this.seen.delete(this.host.memberOf(sessionId));
       this.returnItems(this.host.memberOf(sessionId));
@@ -706,6 +794,7 @@ export class TableFeatures {
   forget(memberId: string) {
     this.sprites.delete(memberId);
     this.sheets.delete(memberId);
+    this.preparation.delete(memberId);
     this.bags.delete(memberId);
     this.seen.delete(memberId);
     this.returnItems(memberId);
@@ -715,6 +804,7 @@ export class TableFeatures {
     return {
       sprites: [...this.sprites].filter(([id]) => members.has(id)),
       sheets: [...this.sheets].filter(([id]) => members.has(id)),
+      preparation:[...this.preparation].filter(([id])=>members.has(id)),
       chat: this.chat,
       notes: this.notes,
       inventories: [...this.bags].filter(([id]) => members.has(id)),
@@ -736,6 +826,7 @@ export class TableFeatures {
     this.notes = saved.notes ?? [];
     this.bags = new Map(saved.inventories ?? []);
     this.sheets = new Map(saved.sheets ?? []);
+    this.preparation = new Map(Array.isArray(saved.preparation)?saved.preparation.slice(0,32).filter((pair):pair is [string,string]=>Array.isArray(pair)&&pair.length===2&&typeof pair[0]==="string"&&this.sheets.has(pair[0])&&isPreparationTicket(pair[1])):[]);
     this.extras = new Map(saved.poiExtras ?? []);
     this.itemPhotos = new Map(saved.itemPhotos ?? []);
     this.art = saved.art ?? [];

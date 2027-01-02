@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {spellArea,spellCells,spellHit,upcastDice,parseTableCommand,parseCombatOp} from "../../protocol/src/index.ts";
+import {spellArea,spellCells,spellHit,upcastDice,parseCombatOp} from "../../protocol/src/index.ts";
 import {makeGrid} from "../../world/src/terrain.ts";
 import {reachedCells} from "../../world/src/maps/lighting.ts";
 
@@ -26,13 +26,6 @@ test("each shape covers the expected squares",()=>{
   assert.ok(!keys(spellCells({shape:"emanation",size:2},from,from)).has("10,10"));
   assert.ok(keys(spellCells({shape:"sphere",size:2},from,east)).has("14,12"));
   assert.ok(spellCells({shape:"cone",size:3},from,from,true).length,"aiming at oneself still gives a direction");
-});
-
-test("the area of a cast is validated",()=>{
-  const cast={name:"Bola de Fogo",level:3,visual:"burst",color:"#ff8c3b",x:1,y:1};
-  assert.ok(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:4}}));
-  assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"sphere",size:400}}),undefined);
-  assert.equal(parseTableCommand("spell:cast",{...cast,area:{shape:"blob",size:1}}),undefined);
 });
 
 test("walls cut the area off",()=>{

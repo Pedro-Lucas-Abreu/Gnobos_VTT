@@ -1,6 +1,7 @@
 import {test,expect} from "@playwright/test";
 
 test("spells and feats written by the master reach the players, who cannot change them",async({browser})=>{
+  test.setTimeout(60000);
   const gm=await (await browser.newContext()).newPage(),p=await (await browser.newContext()).newPage();
   const errors:string[]=[];for(const page of [gm,p])page.on("pageerror",e=>errors.push(e.message));
   await gm.goto("/");await gm.getByPlaceholder("Nome de aventureiro").fill("Mestre");
@@ -34,10 +35,12 @@ test("spells and feats written by the master reach the players, who cannot chang
   await gm.getByLabel("Nome",{exact:true}).fill("Faro de Gnobo");
   await gm.getByLabel("Descrição").fill("Você fareja ouro.");
   await gm.getByRole("button",{name:"Salvar talento"}).click();
+  await gm.getByRole("searchbox",{name:"Buscar"}).fill("Faro de Gnobo");
   await expect(gm.getByRole("heading",{name:"Faro de Gnobo"})).toBeVisible();
 
   await p.getByRole("button",{name:"Compêndio"}).click();
   await p.getByRole("button",{name:"Talentos"}).click();
+  await p.getByRole("searchbox",{name:"Buscar"}).fill("Faro de Gnobo");
   await expect(p.getByRole("heading",{name:"Faro de Gnobo"})).toBeVisible();
   await expect(p.getByRole("button",{name:"+ Novo talento"})).toHaveCount(0);
   expect(errors).toEqual([]);

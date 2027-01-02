@@ -5,6 +5,7 @@ import {DAMAGE_TYPES,type DamageType} from '../../../../../../packages/rules/src
 import {SIDES,type Sides} from '../../../../../../packages/rules/src/dice/roller.ts';
 import {ABILITIES,type Ability} from '../../../../../../packages/rules/src/sheets/sheet.ts';
 import {filterSpells} from '../../../../../../packages/rules/src/spells.ts';
+import {spellPt} from '../../../../../../packages/rules/src/spell-pt.ts';
 import './spellbook.css';
 const abilityNames={str:'Força',dex:'Destreza',con:'Constituição',int:'Inteligência',wis:'Sabedoria',cha:'Carisma'};
 const damageNames:Record<DamageType,string>={acid:'Ácido',bludgeoning:'Contundente',cold:'Frio',fire:'Fogo',force:'Energia',lightning:'Elétrico',necrotic:'Necrótico',piercing:'Perfurante',poison:'Veneno',psychic:'Psíquico',radiant:'Radiante',slashing:'Cortante',thunder:'Trovejante'};
@@ -32,7 +33,7 @@ export function SpellbookPanel({book,level,gm,canCast,targets,onChange,onCast,on
   {tab==='catalog'?<SpellCatalog onPick={s=>{change(()=>learnSpell(book,s));setSelected(s.id);}} isPicked={s=>hasSpell(book,s)}/>:<section className="rules-catalog gb-book">
     <div className="rules-layout"><aside className="rules-side">
       <label>Buscar no grimório<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Nome da magia"/></label>
-      <div className="rules-list">{found.map(s=><button key={s.id} className="rules-list-item" aria-pressed={current?.spell.id===s.id} onClick={()=>setSelected(s.id)}><span className="rules-level">{s.level||'T'}</span><span><strong>{s.name}</strong><small>{s.level?'Nível '+s.level:'Truque'}</small></span></button>)}</div>
+      <div className="rules-list">{found.map(s=><button key={s.id} className="rules-list-item" aria-pressed={current?.spell.id===s.id} onClick={()=>setSelected(s.id)}><span className="rules-level">{s.level||'T'}</span><span><strong>{spellPt(s).name}</strong><small>{s.level?'Nível '+s.level:'Truque'}</small></span></button>)}</div>
       {!found.length&&<p>Nenhuma magia. Use o catálogo para adicionar.</p>}
     </aside><main className="rules-main">{current?<SpellDetail spell={current.spell}>
       <div className="gb-cast">

@@ -2,20 +2,19 @@ import {useState} from "react";
 import {ABILITY_IDS,ABILITY_NAMES,BLAST_DICE,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,proficiencyBonus,type AbilityId,type DamageKind,type FighterViewV1} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
 import type {ActiveEffect} from "./use-features.ts";
-import {areaOn,caughtIn} from "./area.ts";
 
 type Outcome="roll"|"fail"|"save"|"out";
 
 /** For the master: who an area spell caught, and one button to settle the damage. */
 export function BlastPanel({session,effect,onDone}:{session:TableSession;effect:ActiveEffect;onDone:()=>void}){
-  const {grid}=session.published.scene,fighters=session.combat?.fighters??[];
-  const caught=effect.area?caughtIn(grid,areaOn(grid,effect.area,effect.from,effect),fighters):[];
+  const fighters=session.combat?.fighters??[];
+  const caught=fighters.filter(f=>effect.cells?.some(c=>c.x===f.x&&c.y===f.y));
   // The list is settled when the spell lands; whoever walks away afterwards was still hit.
   const [ids]=useState(()=>caught.map(f=>f.id));
   const targets=ids.flatMap(id=>fighters.filter(f=>f.id===id));
   const caster=fighters.find(f=>f.x===effect.from.x&&f.y===effect.from.y);
-  const [dice,setDice]=useState(effect.hit?.dice??""),[type,setType]=useState<DamageKind>(effect.hit?.type??"fire");
-  const [save,setSave]=useState<AbilityId|"">(effect.hit?effect.hit.save??"":"dex"),[half,setHalf]=useState(effect.hit?.half??true);
+  const [dice,setDice]=useState(""),[type,setType]=useState<DamageKind>("fire");
+  const [save,setSave]=useState<AbilityId|"">("dex"),[half,setHalf]=useState(true);
   const [dc,setDc]=useState(()=>String(caster?.build?8+proficiencyBonus(caster.build.level)+caster.build.casting:13));
   const [outcomes,setOutcomes]=useState<Record<string,Outcome>>({});
   const outcome=(f:FighterViewV1)=>outcomes[f.id]??"roll";

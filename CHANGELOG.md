@@ -21,3 +21,17 @@
 ## Coordenação paralela — 2026-12-24
 
 - Central de agentes com áreas reservadas, issues iniciais, branches por tarefa, handoffs, contratos propostos, templates de PR e issue e regras de revisão. Sem alteração das funcionalidades do protótipo.
+
+## Integração em revisão — progressão (#55)
+
+- Progressão guiada multiclasse, talentos e atributos por classe; grimório pessoal em português e espaços de conjuração/Pacto por círculo.
+- Conferência de componentes e consumo opcional de materiais com revisão no servidor; status de automações de talentos.
+- Compêndio localizado, importação deduplicada de talentos e subclasses da mesa, seleção de origem e uso gratuito de magia; validação de recursos por turno.
+- Rituais sem espaços, recuperação de magias de linhagem e de classe de alto nível; catálogo padrão de referências de subclasses e lembrete de talentos.
+- 277 talentos/ASI deduplicados, referências especiais consultivas e cinco procedimentos adicionais automatizados; migração de mesas antigas sem perder conteúdo próprio.
+- Preparação por classe no descanso longo com autorização privada; restrições de troca, grimório e magias sempre preparadas. Conjuração de Cavaleiro Arcano e Trapaceiro Arcano revisada, sem duplicar registros.
+- Conjurador de Guerra, Tocado pelas Fadas e Tocado pelas Sombras com escolhas e efeitos revisados; teste de concentração e usos gratuitos independentes, além de melhoria dos seletores da progressão.
+- Mestre de Armas Grandes, Observador e Mente Aguçada; correções de preservação de gastos de Pacto e Arcano Místico por círculo, e recuperação de Magias Assinatura após descanso curto.
+- Importação/exportação de magias próprias autorizadas via JSON, com revisão antes de salvar e deduplicação por edição; Atleta, Ator, Durável e Matador de Magos ganham requisitos e atributos revisados.
+- Consulta compacta de detalhes das magias durante criação e avanço, com resumo em português, alcance, componentes e custos antes de selecionar.
+- Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).

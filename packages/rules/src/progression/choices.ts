@@ -2,9 +2,10 @@
  * One pass over a character's choices. Each choice is applied as soon as it is read, so the next one
  * already knows what was taken. The browser uses it to draw the screen, the server to accept the result.
  */
-import { SKILLS, type AbilityId, type Hero, type HeroList, type Picks, type Sheet, type SkillId } from "../../../protocol/src/index.ts";
+import { SKILLS, type AbilityId, type ClassId, type Hero, type HeroList, type Picks, type Sheet, type SkillId } from "../../../protocol/src/index.ts";
 import { ABILITY_IDS, ABILITY_NAMES, SKILL_IDS } from "../../../protocol/src/index.ts";
-import { listOf } from "./derive.ts";
+import { listOf, trainingOf } from "./derive.ts";
+import { EMPTY_SUPPLEMENTAL, type SupplementalCatalog } from "./supplemental.ts";
 
 export type Option = Readonly<{
   id: string; name: string; summary: string;
@@ -44,7 +45,28 @@ export class Run {
   private picks: Picks;
   private read = new Set<string>();
 
-  constructor(sheet: Sheet, picks: Picks) { this.sheet = { ...sheet, hero: sheet.hero ?? NO_HERO }; this.picks = picks; }
+  private readonly context?: { totalLevel: number; classLevels: Readonly<Partial<Record<ClassId, number>>> };
+  get totalLevel() { return this.context?.totalLevel ?? this.sheet.level; }
+  get classLevels(): Readonly<Partial<Record<ClassId, number>>> {
+    return this.context?.classLevels ?? (this.sheet.classId ? { [this.sheet.classId]: this.sheet.level } : {});
+  }
+  private readonly otherStyles: readonly string[];
+  private readonly otherMasteries: readonly string[];
+  private readonly entryTraining?: readonly string[];
+  readonly otherSpellcasting: boolean;
+  readonly supplemental: SupplementalCatalog;
+  get training() { return this.entryTraining ?? trainingOf(this.sheet); }
+  constructor(sheet: Sheet, picks: Picks, context?: {
+    totalLevel: number; classLevels: Readonly<Partial<Record<ClassId, number>>>; otherStyles: readonly string[]; otherMasteries?: readonly string[]; otherSpellcasting?: boolean; training?: readonly string[]; supplemental?: SupplementalCatalog;
+  }, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL) {
+    this.supplemental = context?.supplemental ?? supplemental;
+    this.sheet = { ...sheet, hero: sheet.hero ?? NO_HERO }; this.picks = picks;
+    this.context = context;
+    this.otherStyles = context?.otherStyles ?? [];
+    this.otherMasteries = context?.otherMasteries ?? [];
+    this.entryTraining = context?.training;
+    this.otherSpellcasting = context?.otherSpellcasting ?? false;
+  }
 
   /** Picks for choices that were never offered. */
   strays(): string[] { return Object.keys(this.picks).filter(id => !this.read.has(id) && this.picks[id]!.length > 0); }
@@ -69,7 +91,7 @@ export class Run {
 
   /** What was asked for, before any check. */
   peek(id: string): readonly string[] { return Object.hasOwn(this.picks, id) ? this.picks[id]! : []; }
-  has(list: HeroList, id: string) { return listOf(this.sheet, list).includes(id); }
+  has(list: HeroList, id: string) { return listOf(this.sheet, list).includes(id) || list === "styles" && this.otherStyles.includes(id) || list === "masteries" && this.otherMasteries.includes(id); }
   hero(patch: Partial<Hero>) { this.sheet = { ...this.sheet, hero: { ...this.sheet.hero!, ...patch } }; }
   set(list: HeroList, ids: readonly string[]) { this.hero({ lists: { ...this.sheet.hero!.lists, [list]: ids } }); }
   add(list: HeroList, ids: readonly string[]) { if (ids.length) this.set(list, [...listOf(this.sheet, list), ...ids]); }
