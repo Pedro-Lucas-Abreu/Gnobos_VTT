@@ -7,7 +7,7 @@ import { COMBAT_CONDITIONS, MAX_EXHAUSTION, type CombatCondition } from "./condi
 
 /** Slots for a character without a chosen class. */
 export const SPELL_SLOTS = 2;
-export const CLASS_IDS = ["barbarian", "bard", "cleric", "druid", "fighter", "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard"] as const;
+export const CLASS_IDS = ["artificer", "barbarian", "bard", "blood-hunter", "cleric", "druid", "fighter", "monk", "paladin", "ranger", "rogue", "sorcerer", "warlock", "wizard"] as const;
 export type ClassId = (typeof CLASS_IDS)[number];
 /** Class, level and spellcasting modifier chosen by the player. */
 export type SlotPools = Readonly<{ normal: readonly number[]; pact: readonly number[] }>;
@@ -41,7 +41,7 @@ export function spellSlots(build: Build | undefined): number {
   if (build.slotCount !== undefined) return build.slotCount;
   const { classId, level } = build;
   if (["bard", "cleric", "druid", "sorcerer", "wizard"].includes(classId)) return Math.min(4, level + 1);
-  if (classId === "paladin" || classId === "ranger") return level >= 5 ? 4 : level >= 3 ? 3 : 2;
+  if (classId === "paladin" || classId === "ranger" || classId === "artificer") return level >= 5 ? 4 : level >= 3 ? 3 : 2;
   return 0;
 }
 /** Cantrips grow at levels 5, 11 and 17; healing adds the spellcasting modifier. */

@@ -13,6 +13,7 @@ export type PreparationView = Readonly<{ ticket: string }> | null;
 export type RestPreparationPicks = Readonly<{
   prepared?: Readonly<Partial<Record<ClassId, readonly string[]>>>;
   wizardCantrips?: readonly string[];
+  artificerCantrips?: readonly string[];
 }>;
 export type PartySheet = Readonly<{ id: string; name: string; sheet: Sheet }>;
 export const ABILITY_IDS = ["str", "dex", "con", "int", "wis", "cha"] as const;
@@ -31,16 +32,18 @@ export type SkillId = keyof typeof SKILLS;
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[];
 
 export const CLASS_NAMES: Record<ClassId, string> = {
+  artificer: "Artífice", "blood-hunter": "Caçador de Sangue (Blood Hunter)",
   barbarian: "Bárbaro", bard: "Bardo", cleric: "Clérigo", druid: "Druida", fighter: "Guerreiro", monk: "Monge",
   paladin: "Paladino", ranger: "Patrulheiro", rogue: "Ladino", sorcerer: "Feiticeiro", warlock: "Bruxo", wizard: "Mago",
 };
 export const CLASS_SAVES: Record<ClassId, readonly AbilityId[]> = {
+  artificer: ["con", "int"], "blood-hunter": ["dex", "int"],
   barbarian: ["str", "con"], bard: ["dex", "cha"], cleric: ["wis", "cha"], druid: ["int", "wis"],
   fighter: ["str", "con"], monk: ["str", "dex"], paladin: ["wis", "cha"], ranger: ["str", "dex"],
   rogue: ["dex", "int"], sorcerer: ["con", "cha"], warlock: ["wis", "cha"], wizard: ["int", "wis"],
 };
 export const CASTING_ABILITY: Partial<Record<ClassId, AbilityId>> = {
-  bard: "cha", cleric: "wis", druid: "wis", paladin: "cha", ranger: "wis", sorcerer: "cha", warlock: "cha", wizard: "int",
+  artificer: "int", bard: "cha", cleric: "wis", druid: "wis", paladin: "cha", ranger: "wis", sorcerer: "cha", warlock: "cha", wizard: "int",
 };
 
 export const MAX_ATTACKS = 6;
@@ -80,20 +83,26 @@ export type Check = Readonly<{ kind: CheckKind; key: string }>;
 
 export const emptySheet = (): Sheet => ({ classId: "", level: 1, abilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, saves: [], skills: {}, attacks: [] });
 export const abilityMod = (score: number) => Math.floor((score - 10) / 2);
+const levelIn=(sheet:Sheet,id:ClassId)=>sheet.hero?.classHistory?.filter(c=>c===id).length??(sheet.classId===id?sheet.level:0);
+const subclassIn=(sheet:Sheet,id:ClassId)=>sheet.hero?.classProgress?.[id]?.subclass??(sheet.classId===id?sheet.hero?.subclass:"");
+const charismaCheckBonus=(sheet:Sheet)=>levelIn(sheet,"ranger")>=3&&subclassIn(sheet,"ranger")==="hb-s-ranger-fey-wanderer"?Math.max(1,abilityMod(sheet.abilities.wis)):0;
+export const abilityCheckMod=(sheet:Sheet,ability:AbilityId)=>abilityMod(sheet.abilities[ability])+(ability==="cha"?charismaCheckBonus(sheet):0);
 export const saveMod = (sheet: Sheet, ability: AbilityId) =>
-  abilityMod(sheet.abilities[ability]) + (sheet.saves.includes(ability) ? proficiencyBonus(sheet.level) : 0);
+  abilityMod(sheet.abilities[ability]) + (sheet.saves.includes(ability) ? proficiencyBonus(sheet.level) : 0)
+  + (levelIn(sheet,"blood-hunter")>=10&&["str","dex","con"].includes(ability)?Math.max(1,abilityMod(sheet.abilities.int)):0);
 export function skillMod(sheet: Sheet, skill: SkillId): number {
   const rank = sheet.skills[skill] ?? 0, bonus = proficiencyBonus(sheet.level);
   // Jack of All Trades: a bard of level 2+ adds half the bonus where not proficient.
   const half = !rank && (sheet.hero?.classHistory?.filter(id => id === "bard").length ?? (sheet.classId === "bard" ? sheet.level : 0)) >= 2 ? Math.floor(bonus / 2) : 0;
-  return abilityMod(sheet.abilities[SKILLS[skill][1]]) + rank * bonus + half;
+  return abilityCheckMod(sheet,SKILLS[skill][1]) + rank * bonus + half;
 }
 export const attackMod = (sheet: Sheet, attack: SheetAttack) =>
   abilityMod(sheet.abilities[attack.ability]) + (attack.proficient ? proficiencyBonus(sheet.level) : 0) + attack.bonus;
 
 /** The Alert feat adds the proficiency bonus. */
 export const initiativeMod = (sheet: Sheet) =>
-  abilityMod(sheet.abilities.dex) + (sheet.hero?.lists.feats?.includes("alert") ? proficiencyBonus(sheet.level) : 0);
+  abilityMod(sheet.abilities.dex) + (sheet.hero?.lists.feats?.includes("alert") ? proficiencyBonus(sheet.level) : 0)
+  + (levelIn(sheet,"ranger")>=3&&subclassIn(sheet,"ranger")==="hb-s-ranger-gloom-stalker"?abilityMod(sheet.abilities.wis):0);
 
 export const signed = (n: number) => (n < 0 ? "" : "+") + n;
 const plus = (dice: string, n: number) => dice + (n ? signed(n) : "");
@@ -103,7 +112,7 @@ export function resolveCheck(sheet: Sheet, check: Check, penalty = 0):
   // The penalty (exhaustion) touches d20 tests only, never damage.
   const d20 = (mod: number) => plus("1d20", mod - penalty);
   const ability = ABILITY_IDS.find(a => a === check.key);
-  if (check.kind === "ability") return ability && { expression: d20(abilityMod(sheet.abilities[ability])), label: `Teste de ${ABILITY_NAMES[ability]}`, purpose: "skill" };
+  if (check.kind === "ability") return ability && { expression: d20(abilityCheckMod(sheet,ability)), label: `Teste de ${ABILITY_NAMES[ability]}`, purpose: "skill" };
   if (check.kind === "save") return ability && { expression: d20(saveMod(sheet, ability)), label: `Resistência de ${ABILITY_NAMES[ability]}`, purpose: "save" };
   if (check.kind === "concentration") return check.key === "con" ? { expression: d20(saveMod(sheet, "con")), label: "Concentração", purpose: "save" } : undefined;
   if (check.kind === "skill") {
@@ -146,7 +155,7 @@ export function parsePicks(value: unknown): Picks | undefined {
 /** Limit lists and reject malformed class keys before the domain validates eligibility. */
 export function parseRestPreparationPicks(value: unknown): RestPreparationPicks | undefined {
   const d=record(value);
-  if(!d||Object.keys(d).some(k=>k!=="prepared"&&k!=="wizardCantrips"))return;
+  if(!d||Object.keys(d).some(k=>k!=="prepared"&&k!=="wizardCantrips"&&k!=="artificerCantrips"))return;
   const list=(v:unknown):v is string[]=>Array.isArray(v)&&v.length<=60&&v.every(s=>typeof s==="string"&&/^[a-z0-9-]{1,60}$/.test(s))&&new Set(v).size===v.length;
   let prepared:RestPreparationPicks["prepared"];
   if(d.prepared!==undefined){
@@ -156,7 +165,8 @@ export function parseRestPreparationPicks(value: unknown): RestPreparationPicks 
     prepared=Object.fromEntries(allowed) as RestPreparationPicks["prepared"];
   }
   if(d.wizardCantrips!==undefined&&!list(d.wizardCantrips))return;
-  return {...(prepared?{prepared}:{}),...(d.wizardCantrips!==undefined?{wizardCantrips:d.wizardCantrips as string[]}: {})};
+  if(d.artificerCantrips!==undefined&&!list(d.artificerCantrips))return;
+  return {...(prepared?{prepared}:{}),...(d.wizardCantrips!==undefined?{wizardCantrips:d.wizardCantrips as string[]}: {}),...(d.artificerCantrips!==undefined?{artificerCantrips:d.artificerCantrips as string[]}: {})};
 }
 export const isPreparationTicket=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 

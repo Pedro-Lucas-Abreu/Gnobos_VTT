@@ -30,7 +30,7 @@ function cantrips(run: Run, before: number) {
   const have = listOf(run.sheet, "cantrips").length, total = table.cantrips[level - 1]! + bonus;
   const pool: Filter = s => s.level === 0 && s.classes.includes(borrowed || classId);
   // The wizard changes cantrips when resting, not when gaining a level.
-  if (before && classId !== "wizard") run.swap("cantrips", `cantrip-${classId}`, "Trocar um truque", "Opcional, a cada nível.", name(run), () => spellOptions(run, pool));
+  if (before && classId !== "wizard" && classId!=="artificer") run.swap("cantrips", `cantrip-${classId}`, "Trocar um truque", "Opcional, a cada nível.", name(run), () => spellOptions(run, pool));
   // Bonus cantrips come along with a choice made in this same pass, so they are always due now.
   const due = table.cantrips[level - 1]! - (before ? table.cantrips[before - 1]! : 0) + (run.fresh.has("bonus-cantrips") ? bonus : 0), max = Math.max(0, total - have);
   run.add("cantrips", run.ask({ id: `cantrips-${classId}`, title: "Truques", hint: "Magias simples, sem gastar espaço.", min: Math.min(due, max), max, options: max ? spellOptions(run, pool) : [] }));

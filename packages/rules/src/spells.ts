@@ -7,7 +7,7 @@ export const SCHOOLS = {
   necromancy: "Necromancia", transmutation: "Transmutação",
 } as const;
 export const CLASSES = {
-  bard: "Bardo", cleric: "Clérigo", druid: "Druida", paladin: "Paladino", ranger: "Patrulheiro",
+  artificer:"Artífice", bard: "Bardo", cleric: "Clérigo", druid: "Druida", paladin: "Paladino", ranger: "Patrulheiro",
   sorcerer: "Feiticeiro", warlock: "Bruxo", wizard: "Mago",
 } as const;
 export const ABILITIES = {
@@ -118,7 +118,7 @@ export function validateSpell(value:unknown):Spell{
     schemaVersion:1,id,source,edition,
     name:string(s.name,"nome",120), aliases:list(s.aliases,"apelidos",12,x=>string(x,"apelido",120)),
     level:s.level, school:choice(s.school,Object.keys(SCHOOLS) as School[],"escola"),
-    classes:list(s.classes,"classes",8,x=>choice(x,Object.keys(CLASSES) as SpellClass[],"classe")),
+    classes:list(s.classes,"classes",9,x=>choice(x,Object.keys(CLASSES) as SpellClass[],"classe")),
     castingTime:string(s.castingTime,"conjuração",160),range:string(s.range,"alcance",160),
     area:string(s.area,"área",160,true),target:string(s.target,"alvo",160,true),
     duration:string(s.duration,"duração",160),concentration:bool(s.concentration,"concentração"),

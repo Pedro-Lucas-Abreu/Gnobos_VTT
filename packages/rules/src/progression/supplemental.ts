@@ -96,7 +96,7 @@ const description = (s: ManualSource, detail = "") => [
 export const manualFeatText = (feat: ManualFeat): string => description(feat, feat.text)+(feat.referenceOnly?" · Apenas referência no compêndio; o mestre deve habilitar a seleção.":"");
 export const manualSubclassText = (subclass: ManualSubclass): string => description(subclass, subclass.summary);
 export function supplementalSubclassName(id: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string | undefined {
-  return supplemental.subclasses.find(s => s.id === id)?.name ?? SUBCLASSES[id]?.[0] ?? (isManualSubclass(id) ? "Subclasse da mesa (registro removido)" : undefined);
+  return CLASS_IDS.flatMap(cls=>subclassesFor(cls)).find(s=>s.id===id)?.name ?? supplemental.subclasses.find(s => s.id === id)?.name ?? SUBCLASSES[id]?.[0] ?? (isManualSubclass(id) ? "Subclasse da mesa (registro removido)" : undefined);
 }
 export function supplementalFeatName(id: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string | undefined {
   return supplemental.feats.find(f => f.id === id)?.name ?? (isManualFeat(id) ? "Talento da mesa (registro removido)" : undefined);
@@ -145,7 +145,7 @@ function checkedArray(value: unknown, max: number, optional = false): unknown[] 
   if (!Array.isArray(value) || value.length > max) throw new Error(`Lista de catálogo inválida (máximo ${max}).`);
   return value;
 }
-const rawClass = (s: unknown) => typeof s === "string" ? CLASS_IDS.find(c => c === normal(s)) : undefined;
+const rawClass = (s: unknown) => typeof s === "string" ? CLASS_IDS.find(c => c === (normal(s)==="blood-hunter-homebrew"?"blood-hunter":normal(s))) : undefined;
 function candidatePack(data: Record<string, unknown>): Import {
   if (data.schema_version !== 1) throw new Error("Versão de lista de referências não suportada.");
   const records: TableSubclass[] = [], warnings: string[] = [];
@@ -157,8 +157,9 @@ function candidatePack(data: Record<string, unknown>): Import {
       const entry = obj(raw), classId = rawClass(entry.class);
       if (!classId || rawClass(group.class_name) !== classId) { unsupported++; continue; }
       const rawId = field(entry, "id", 120, true)!, name = field(entry, "name", 120, true)!;
-      if (!rawId.startsWith(`${classId}:`)) throw new Error("ID da referência não corresponde à classe.");
-      const lineage = compact("", "long-", normal(rawId.slice(classId.length + 1)));
+      const [prefix, suffix] = rawId.split(":");
+      if (rawClass(prefix) !== classId || !suffix || rawId.split(":").length !== 2) throw new Error("ID da referência não corresponde à classe.");
+      const lineage = compact("", "long-", normal(suffix));
       if (!lineage) throw new Error("Linhagem de subclasse ausente.");
       const id = compact(`${classId}-`, `${classId}-long-`, lineage, 64);
       const edition = typeof entry.edition === "string" && /^\d{4}$/.test(entry.edition) ? Number(entry.edition) : entry.edition;
@@ -179,7 +180,7 @@ function candidatePack(data: Record<string, unknown>): Import {
     }
   }
   if (unsupported) warnings.push(`${unsupported} referências de classes ainda não suportadas foram ignoradas.`);
-  if (builtin) warnings.push(`${builtin} referências já correspondem ao SRD e mantiveram a implementação revisada de 2024.`);
+  if (builtin) warnings.push(`${builtin} referências já correspondem ao catálogo revisado (SRD e outras fontes) e mantiveram sua implementação.`);
   if (unknownSource) warnings.push(`${unknownSource} referências sem publicação identificada exigem conferência do mestre.`);
   if (nonHttps) warnings.push(`${nonHttps} referências não HTTPS foram mantidas apenas como texto.`);
   const subclasses = dedup(records, manualSubclassId);

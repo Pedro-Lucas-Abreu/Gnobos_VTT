@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { emptySheet, proficiencyBonus, type Picks, type Sheet } from "../../protocol/src/index.ts";
-import { CATALOG } from "../src/progression/catalog.ts";
+import { emptySheet, proficiencyBonus, type ClassId, type Picks, type Sheet } from "../../protocol/src/index.ts";
+import { CATALOG, subclassesFor, subclassText } from "../src/progression/catalog.ts";
 import { advanceStats, maxHp } from "../src/progression/derive.ts";
-import { FEATS, FEATURES, SUBCLASSES } from "../src/progression/features-pt.ts";
+import { FEATS, FEATURES } from "../src/progression/features-pt.ts";
 import { MASTERY_NAMES, WEAPON_NAMES } from "../src/progression/gear-pt.ts";
 import { applyLevelUp, planLevelUp } from "../src/progression/level-up.ts";
 
@@ -21,8 +21,9 @@ const refused = (sheet: Sheet, picks: Picks) => { const result = applyLevelUp(sh
 
 test("every feature, subclass, feat and weapon has a Portuguese name", () => {
   for (const [id, table] of Object.entries(CATALOG.classes)) {
-    assert.ok(SUBCLASSES[table.subclass.id], id);
-    for (const [feature] of [...table.features, ...table.subclass.features])
+    const subclasses = subclassesFor(id as ClassId);
+    for (const subclass of subclasses) assert.ok(subclassText(subclass).every(Boolean), subclass.id);
+    for (const [feature] of [...table.features, ...subclasses.flatMap(s=>s.features)])
       if (!/-(subclass|ability-score-improvement|epic-boon)$/.test(feature)) assert.ok(FEATURES[feature], feature);
   }
   for (const feat of CATALOG.feats) assert.ok(FEATS[feat.id], feat.id);

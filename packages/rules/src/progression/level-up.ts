@@ -47,9 +47,10 @@ export function advance(run: Run, from: number) {
     const { min, max } = shortage(table.resources.weapon_mastery, level, from, listOf(run.sheet, "masteries").length);
     run.add("masteries", run.ask({ id: `masteries-${classId}`, title: "Maestria com armas", hint: "Você pode trocar uma delas a cada descanso longo.", min, max, options: max ? masteryOptions(run, table) : [] }));
   }
-  if (table.featLevels.includes(level) || level === 19) {
+  const epic=level===19&&classId!=="blood-hunter";
+  if (table.featLevels.includes(level) || epic) {
     run.step = "feat";
-    const [feat] = run.ask({ id: "feat", title: level === 19 ? "Dádiva épica ou talento" : "Aumento de atributo ou talento", max: 1, options: featOptionsForLevel(run, level === 19) });
+    const [feat] = run.ask({ id: "feat", title: epic ? "Dádiva épica ou talento" : "Aumento de atributo ou talento", max: 1, options: featOptionsForLevel(run, epic).filter(o=>classId!=="blood-hunter"||o.group!=="Dádivas épicas") });
     if (feat) takeFeat(run, feat, `feat-${feat}`);
   }
   spellChoices(run, from);
@@ -61,16 +62,17 @@ export function gainsAt(classId: ClassId, level: number, subclass: string, suppl
   const table = CATALOG.classes[classId];
   const own = table.features.filter(([id, at]) => at === level && !/-(subclass|ability-score-improvement|epic-boon)$/.test(id));
   const reviewed=reviewedCastingSubclass(classId,subclass);
+  const chosen=subclassFor(classId,subclass);
   const extra = subclassFor(classId, subclass || table.subclass.id)?.features.filter(([, at]) => at === level) ?? [];
   const gains: Gain[] = [...own, ...extra].map(([id]) => ({ id, name: FEATURES[id]?.[0] ?? id, summary: FEATURES[id]?.[1] ?? "", choice: false }));
   if (isManualSubclass(subclass) && (level === 3 || table.subclass.features.some(([, at]) => at === level))) gains.push({
-    id: "manual-subclass", name: supplementalSubclassName(subclass, supplemental) ?? "Subclasse da mesa",
-    summary: reviewed?"A conjuração da subclasse é implementada. Confira com o mestre os demais benefícios deste nível.":"Confira com o mestre os benefícios da subclasse neste nível. Nenhuma característica suplementar é aplicada automaticamente.", choice: false,
+    id: "manual-subclass", name: chosen?subclassText(chosen)[0]:supplementalSubclassName(subclass, supplemental) ?? "Subclasse da mesa",
+    summary: reviewed?"A conjuração da subclasse é implementada. Confira com o mestre os demais benefícios deste nível.":chosen?"Confira os efeitos situacionais deste nível com o mestre; apenas os procedimentos indicados como automáticos são aplicados.":"Confira com o mestre os benefícios da subclasse neste nível. Nenhuma característica suplementar é aplicada automaticamente.", choice: false,
   });
   if (reviewed&&level===3) gains.push({id:"subclass-spellcasting",name:"Conjuração da subclasse",summary:"Inteligência · lista de mago, sem grimório · espaços por nível da classe.",choice:true});
   if (level === 3) gains.unshift({ id: "subclass", name: "Subclasse", summary: "O caminho que define seu estilo daqui em diante.", choice: true });
   if (table.featLevels.includes(level)) gains.push({ id: "feat", name: "Aumento de atributo ou talento", summary: "+2 em atributos, ou um talento cujos requisitos você cumpra.", choice: true });
-  if (level === 19) gains.push({ id: "boon", name: "Dádiva épica", summary: "Um talento épico, ou outro cujos requisitos você cumpra.", choice: true });
+  if (level === 19 && classId!=="blood-hunter") gains.push({ id: "boon", name: "Dádiva épica", summary: "Um talento épico, ou outro cujos requisitos você cumpra.", choice: true });
   return gains;
 }
 
@@ -94,13 +96,15 @@ export function availableLevelUpClasses(sheet: Sheet): {id: ClassId; name: strin
 /** Only the limited proficiency package of a newly added class, never its starting gear or saves. */
 function entryChoices(run: Run, id: ClassId) {
   run.step = "skills";
-  if (["bard", "ranger", "rogue"].includes(id)) run.train(run.ask({
+  if (["artificer", "bard", "ranger", "rogue"].includes(id)) run.train(run.ask({
     id: `multiclass-skill-${id}`, title: "Multiclasse: perícia", max: 1,
     options: run.skillOptions(CATALOG.classes[id].skills.from)
   }), 1);
   if (id === "bard") run.add("tools", run.ask({ id: "multiclass-instrument-bard", title: "Multiclasse: instrumento musical", max: 1,
     options: INSTRUMENTS.map(tool => ({ id: tool, name: TOOL_NAMES[tool] ?? tool, summary: "", ...(run.has("tools", tool) ? { locked: "Você já é proficiente" } : {}) }))
   }));
+  if(id==="artificer"&&!run.has("tools","tinkers-tools"))run.add("tools",["tinkers-tools"]);
+  if(id==="blood-hunter"&&!run.has("tools","alchemists-supplies"))run.add("tools",["alchemists-supplies"]);
   if (id === "rogue" && !run.has("tools", "thieves-tools")) run.add("tools", ["thieves-tools"]);
 }
 

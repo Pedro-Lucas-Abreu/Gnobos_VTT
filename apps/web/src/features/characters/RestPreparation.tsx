@@ -48,6 +48,7 @@ function PreparationChoices({id,title,selection,mode,picked,onPick,texts}:{id:st
   </section>;
 }
 
+const cantripKey=(classId:ClassId)=>classId==="artificer"?"artificerCantrips":classId==="wizard"?"wizardCantrips":undefined;
 function summary(classPlan:RestPreparationClass,picks:RestPreparationPicks){
   const selected=picks.prepared?.[classPlan.classId]??classPlan.current;
   return {out:removed(classPlan.current,selected),into:removed(selected,classPlan.current)};
@@ -63,7 +64,8 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
   const preview=useMemo(()=>planRestPreparation(sheet,picks),[sheet,picks]);
   const selected=initial.classes.find(c=>c.classId===classId)??initial.classes[0];
   const texts=useSpellTexts(initial.classes.length>0);
-  const hasChanges=Object.keys(picks.prepared??{}).length>0||picks.wizardCantrips!==undefined;
+  const selectedCantripKey=selected?cantripKey(selected.classId):undefined;
+  const hasChanges=Object.keys(picks.prepared??{}).length>0||picks.wizardCantrips!==undefined||picks.artificerCantrips!==undefined;
   const newNotice=notice&&notice!==openingNotice.current?notice:null;
   useEffect(()=>top.current?.focus(),[]);
   useEffect(()=>{if(newNotice){setSending(false);setTimedOut(false);}},[newNotice]);
@@ -76,13 +78,14 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
     });
   }
   function pickCantrips(next:readonly string[]){
-    const original=selected?.cantrips?.current??[];
-    setPicks(old=>({...old,wizardCantrips:unchanged(original,next)?undefined:next}));
+    if(!selected)return;
+    const original=selected.cantrips?.current??[],key=cantripKey(selected.classId);
+    if(key)setPicks(old=>({...old,[key]:unchanged(original,next)?undefined:next}));
   }
   function confirm(){
     if(preview.error||sending||!session.online||session.features.preparation?.ticket!==ticket)return;
     setTimedOut(false);setSending(true);
-    const clean:RestPreparationPicks={...(Object.keys(picks.prepared??{}).length?{prepared:picks.prepared}:{}),...(picks.wizardCantrips!==undefined?{wizardCantrips:picks.wizardCantrips}:{})};
+    const clean:RestPreparationPicks={...(Object.keys(picks.prepared??{}).length?{prepared:picks.prepared}:{}),...(picks.wizardCantrips!==undefined?{wizardCantrips:picks.wizardCantrips}:{}),...(picks.artificerCantrips!==undefined?{artificerCantrips:picks.artificerCantrips}:{})};
     session.features.send(SHEET_PREPARE,{ticket,picks:clean});
   }
   if(!selected)return <main className="customization guided"><div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à ficha</button></div>
@@ -96,7 +99,7 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
         <legend className="sr">Escolhas de preparação</legend>
         {initial.classes.length>1&&<section className="level-class-picker"><h2>Classes</h2>
           <div className="level-class-grid">{initial.classes.map(c=>{
-            const changed=!!picks.prepared?.[c.classId]||(c.classId==="wizard"&&picks.wizardCantrips!==undefined);
+            const key=cantripKey(c.classId),changed=!!picks.prepared?.[c.classId]||(key!==undefined&&picks[key]!==undefined);
             return <button key={c.classId} className={selected.classId===c.classId?"level-class selected":"level-class"} aria-pressed={selected.classId===c.classId} onClick={()=>setClassId(c.classId)}>
               <strong>{CLASS_NAMES[c.classId]}</strong><small>Nível {c.classLevel}{changed?" · Alterada":""}</small></button>;
           })}</div>
@@ -108,12 +111,12 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
             selection={selected} mode={selected.mode} picked={picks.prepared?.[selected.classId]??selected.current} onPick={next=>pick(selected,next)} texts={texts}/>
           {selected.alwaysPrepared.length>0&&<section className="rest-always"><h3>Sempre preparadas</h3><p className="muted">Estas magias não ocupam as escolhas acima.</p>
             <div className="pills">{selected.alwaysPrepared.map(o=><span key={o.id}>{o.name}</span>)}</div></section>}
-          {selected.cantrips&&<><h2>Truques de Mago</h2><PreparationChoices key="wizard:cantrips" id="rest-wizard-cantrips" title="Truques de Mago"
-            selection={selected.cantrips} mode="one" picked={picks.wizardCantrips??selected.cantrips.current} onPick={pickCantrips} texts={texts}/></>}
+          {selected.cantrips&&selectedCantripKey&&<><h2>Truques de {CLASS_NAMES[selected.classId]}</h2><PreparationChoices key={`${selected.classId}:cantrips`} id={`rest-${selected.classId}-cantrips`} title={`Truques de ${CLASS_NAMES[selected.classId]}`}
+            selection={selected.cantrips} mode="one" picked={picks[selectedCantripKey]??selected.cantrips.current} onPick={pickCantrips} texts={texts}/></>}
         </div><aside className="rest-summary">
           <h2>Resumo das mudanças</h2>
           {initial.classes.map(c=>{
-            const changes=summary(c,picks),cantrips=c.cantrips&&picks.wizardCantrips?{out:removed(c.cantrips.current,picks.wizardCantrips),into:removed(picks.wizardCantrips,c.cantrips.current)}:undefined;
+            const changes=summary(c,picks),key=cantripKey(c.classId),next=key?picks[key]:undefined,cantrips=c.cantrips&&next?{out:removed(c.cantrips.current,next),into:removed(next,c.cantrips.current)}:undefined;
             return <section key={c.classId}><h3>{CLASS_NAMES[c.classId]}</h3>
               {!changes.out.length&&!changes.into.length&&!cantrips&&<p className="muted">Sem alterações.</p>}
               {[...changes.out,...(cantrips?.out??[])].length>0&&<p><b>Saem:</b> {[...changes.out,...(cantrips?.out??[])].map(spellNamePt).join(", ")}</p>}

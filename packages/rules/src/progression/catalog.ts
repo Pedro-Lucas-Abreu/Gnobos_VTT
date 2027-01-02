@@ -2,6 +2,9 @@
 import type { AbilityId, ClassId, SkillId } from "../../../protocol/src/index.ts";
 import data from "../data/srd-5.2-progression.ts";
 import { SUBCLASSES } from "./features-pt.ts";
+import {ARTIFICER_TABLE,ARTIFICER_SPELL_IDS} from "./artificer.ts";
+import {REVIEWED_SUBCLASSES} from "./reviewed-subclasses.ts";
+import {BLOOD_HUNTER_TABLE} from "./blood-hunter.ts";
 import { spellPt } from "../spell-pt.ts";
 
 /** Twenty entries, one per level. */
@@ -55,7 +58,7 @@ export const REVIEWED_FEATS: readonly FeatRef[] = [
   {id:"hb-f-mage-slayer",name:"Mage Slayer",type:"general",level:4,feature:"",repeatable:false},
 ];
 const SRD_CATALOG = data as Readonly<{
-  classes: Readonly<Record<ClassId, ClassTable>>;
+  classes: Readonly<Record<Exclude<ClassId,"artificer"|"blood-hunter">, ClassTable>>;
   spells: readonly SpellRef[]; feats: readonly FeatRef[]; weapons: readonly WeaponRef[]; armor: readonly ArmorRef[];
   species: readonly SpeciesRef[]; backgrounds: readonly BackgroundRef[]; beasts: readonly BeastRef[];
 }>;
@@ -72,7 +75,7 @@ export const reviewedCastingSubclass = (classId: ClassId, subclass: string): Sub
   const row=REVIEWED_CASTING_SUBCLASSES[classId];
   return row.id===subclass?row:undefined;
 };
-export const CATALOG = {...SRD_CATALOG,feats:[...SRD_CATALOG.feats,...REVIEWED_FEATS]};
+export const CATALOG = {...SRD_CATALOG,classes:{...SRD_CATALOG.classes,artificer:ARTIFICER_TABLE,"blood-hunter":BLOOD_HUNTER_TABLE},spells:SRD_CATALOG.spells.map(s=>ARTIFICER_SPELL_IDS.has(s.id)?{...s,classes:[...s.classes,"artificer"]}:s),feats:[...SRD_CATALOG.feats,...REVIEWED_FEATS]};
 const index = <T extends { id: string }>(items: readonly T[]): ReadonlyMap<string, T> => new Map(items.map(item => [item.id, item]));
 export const SPELLS = index(CATALOG.spells), FEAT_REFS = index(CATALOG.feats), WEAPONS = index(CATALOG.weapons), ARMOR = index(CATALOG.armor);
 /** Progression stores stable SRD spell IDs, not the localized display names. */
@@ -96,7 +99,7 @@ export function newestSubclasses(entries: readonly SubclassRef[]): SubclassRef[]
   return [...byId.values()];
 }
 export function subclassesFor(classId: ClassId, table: ClassTable = CATALOG.classes[classId]): readonly SubclassRef[] {
-  return newestSubclasses([table.subclass, ...(table.subclasses ?? []), ...(classId==="fighter"||classId==="rogue"?[REVIEWED_CASTING_SUBCLASSES[classId]]:[])]);
+  return newestSubclasses([table.subclass, ...(table.subclasses ?? []), ...(table===CATALOG.classes[classId]?(REVIEWED_SUBCLASSES[classId]??[]):[]), ...(classId==="fighter"||classId==="rogue"?[REVIEWED_CASTING_SUBCLASSES[classId]]:[])]);
 }
 export function subclassFor(classId: ClassId, id?: string): SubclassRef | undefined {
   return subclassesFor(classId).find(s => s.id === id);

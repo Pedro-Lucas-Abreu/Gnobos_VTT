@@ -6,7 +6,7 @@ import type { Option } from "./choices.ts";
 import { alwaysPreparedForClass, classSlotsOf } from "./derive.ts";
 import { SCHOOL_NAMES } from "./gear-pt.ts";
 
-const FULL = ["cleric", "druid", "wizard"] as const;
+const FULL = ["artificer", "cleric", "druid", "wizard"] as const;
 const ONE = ["paladin", "ranger"] as const;
 const SUPPORTED = [...FULL, ...ONE] as const;
 type RestClassId = (typeof SUPPORTED)[number];
@@ -52,9 +52,9 @@ function preparationClasses(sheet: Sheet): RestPreparationClass[] {
       classId, classLevel, mode:(FULL as readonly string[]).includes(classId)?"all":"one", limit:table.prepared[classLevel-1] ?? 0,
       current, alwaysPrepared:[...always].map(alwaysOption),
       options:options(spell => spell.level > 0 && spell.level <= top && spell.classes.includes(classId) && !always.has(spell.id) && (!book || book.has(spell.id))),
-      ...(classId === "wizard" ? { cantrips:{
-        current:classListOf(sheet, "wizard", "cantrips"), limit:table.cantrips[classLevel-1] ?? 0,
-        options:options(spell => !spell.level && spell.classes.includes("wizard")),
+      ...((classId === "wizard" || classId === "artificer") ? { cantrips:{
+        current:classListOf(sheet, classId, "cantrips"), limit:table.cantrips[classLevel-1] ?? 0,
+        options:options(spell => !spell.level && spell.classes.includes(classId) && !always.has(spell.id)),
       }} : {}),
     }];
   });
@@ -96,7 +96,7 @@ export function planRestPreparation(sheet: Sheet, rawPicks: unknown = {}): RestP
   const picks=parseRestPreparationPicks(rawPicks);
   if(!picks) return failure("Escolhas de preparação inválidas.");
   const entries=Object.entries(picks.prepared??{});
-  if(!entries.length && picks.wizardCantrips===undefined) return {classes,sheet};
+  if(!entries.length && picks.wizardCantrips===undefined && picks.artificerCantrips===undefined) return {classes,sheet};
   if(!sheet.hero) return failure("A ficha ainda não tem escolhas de classe registradas.");
   if(!validClassHistory(sheet)) return failure("O histórico de classes não corresponde ao nível do personagem.");
   if(sheet.hero.classProgress && Object.keys(classLevelsOf(sheet)).some(id=>!sheet.hero!.classProgress![id as ClassId]))
@@ -115,6 +115,13 @@ export function planRestPreparation(sheet: Sheet, rawPicks: unknown = {}): RestP
     const error=checkSelection(cantrips,picks.wizardCantrips,"one","Mago · truques");
     if(error) return failure(error);
     updates.set("wizard",{...updates.get("wizard"),cantrips:[...picks.wizardCantrips]});
+  }
+  if(picks.artificerCantrips!==undefined) {
+    const cantrips=classes.find(c=>c.classId==="artificer")?.cantrips;
+    if(!cantrips) return failure("Só artífices podem trocar um truque do Artífice neste descanso.");
+    const error=checkSelection(cantrips,picks.artificerCantrips,"one","Artífice · truques");
+    if(error) return failure(error);
+    updates.set("artificer",{...updates.get("artificer"),cantrips:[...picks.artificerCantrips]});
   }
   return {classes,sheet:replaceLists(sheet,updates)};
 }

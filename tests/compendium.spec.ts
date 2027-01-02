@@ -37,7 +37,7 @@ test("classes and feats can be read at the table",async({page})=>{
   // Default references are shared from the start, deduplicated by class and lineage.
   await page.getByRole("button",{name:"Subclasses",exact:true}).click();
   const subclasses=page.locator(".rules-list").getByRole("button");
-  await expect(subclasses).toHaveCount(156,{timeout:15000});
+  await expect(subclasses).toHaveCount(166,{timeout:15000});
   await page.getByRole("searchbox",{name:"Buscar"}).fill("Fogo Selvagem");
   await expect(subclasses).toHaveCount(1);
   await subclasses.first().click();

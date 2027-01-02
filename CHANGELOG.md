@@ -35,3 +35,4 @@
 - Importação/exportação de magias próprias autorizadas via JSON, com revisão antes de salvar e deduplicação por edição; Atleta, Ator, Durável e Matador de Magos ganham requisitos e atributos revisados.
 - Consulta compacta de detalhes das magias durante criação e avanço, com resumo em português, alcance, componentes e custos antes de selecionar.
 - Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).
+- Artífice (2025) e Caçador de Sangue (2022, parceiro/homebrew) passam a integrar criação e avanço multiclasse; catálogo com 14 classes e 166 subclasses únicas. Seis especializações de Artífice, quatro ordens do Caçador e 14 subclasses adicionais recebem progressão estruturada, escolhas e/ou benefícios revisados, mantendo efeitos especiais explícitos como manuais.

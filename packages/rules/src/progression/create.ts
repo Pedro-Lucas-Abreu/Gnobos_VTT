@@ -27,6 +27,7 @@ export const POINT_COST: Readonly<Record<number, number>> = { 8: 0, 9: 1, 10: 2,
 const scores = (...[str, dex, con, int, wis, cha]: [number, number, number, number, number, number]) => ({ str, dex, con, int, wis, cha });
 /** The document's own suggestion of where to put the standard array. */
 export const SUGGESTED: Readonly<Record<ClassId, Sheet["abilities"]>> = {
+  artificer: scores(8,14,13,15,12,10), "blood-hunter": scores(12,15,14,13,10,8),
   barbarian: scores(15, 13, 14, 10, 12, 8), bard: scores(8, 14, 12, 13, 10, 15), cleric: scores(14, 8, 13, 10, 15, 12), druid: scores(8, 12, 14, 13, 15, 10),
   fighter: scores(15, 14, 13, 8, 10, 12), monk: scores(12, 15, 13, 10, 14, 8), paladin: scores(15, 10, 13, 8, 12, 14), ranger: scores(12, 15, 13, 8, 14, 10),
   rogue: scores(12, 15, 13, 14, 10, 8), sorcerer: scores(10, 13, 14, 8, 12, 15), warlock: scores(8, 14, 13, 12, 10, 15), wizard: scores(8, 12, 13, 15, 14, 10),
@@ -138,6 +139,12 @@ export function planCreation({ method, scores: abilities, picks }: Creation, sup
     const picked = run.ask({ id: "tools-monk", title: "Ferramenta ou instrumento", max: 1, options: [...toolCards(run, ARTISAN_TOOLS), ...toolCards(run, INSTRUMENTS)] });
     run.add("tools", picked); if (picked[0]) open["any-tool"] = picked[0];
   }
+  if(classId==="artificer"){
+    run.add("tools",["thieves-tools","tinkers-tools"].filter(t=>!run.has("tools",t)));
+    const [tool]=run.ask({id:"tools-artificer",title:"Ferramenta de artesão",max:1,options:toolCards(run,ARTISAN_TOOLS)});
+    if(tool){run.add("tools",[tool]);open["any-artisan-tool"]=tool;}
+  }
+  if(classId==="blood-hunter"&&!run.has("tools","alchemists-supplies"))run.add("tools",["alchemists-supplies"]);
   if (classId === "druid" || classId === "rogue") run.add("tools", [classId === "druid" ? "herbalism-kit" : "thieves-tools"].filter(t => !run.has("tools", t)));
 
   run.step = "feat";

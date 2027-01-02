@@ -9,6 +9,8 @@ import { WEAPON_NAMES } from "./progression/gear-pt.ts";
 import { listOf } from "./progression/derive.ts";
 import { classLevelOf } from "./progression/class-levels.ts";
 import { featIsOwned, featModifiers, hasGreatWeaponMaster } from "./progression/feat-mechanics.ts";
+import {reviewedSubclassPassives} from "./progression/reviewed-subclasses.ts";
+import {classLevelsOf,subclassOf} from "./progression/class-levels.ts";
 import type { Resolved } from "./dice/roller.ts";
 
 /** What an effect may look at: the sheet and the main attack, the one the table rolls. */
@@ -81,6 +83,10 @@ export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> 
   if (!sheet) return total;
   const context = contextOf(sheet);
   total.damageType = weaponType(sheet);
+  for(const [id,n] of Object.entries(classLevelsOf(sheet))){
+    const subclass=subclassOf(sheet,id as import("../../protocol/src/index.ts").ClassId),passive=reviewedSubclassPassives(subclass,n,Math.floor((sheet.abilities.wis-10)/2));
+    if(passive.resistance.length){total.resist.push(...passive.resistance);total.defence.push("Resistência da subclasse");}
+  }
   const mods = featModifiers(sheet);
   total.savageAttacker = !!total.damageType && mods.savageAttacker;
   total.ignoreResistance = [...mods.ignoreResistance];

@@ -140,3 +140,37 @@ test("wizard with high combined slots still cannot prepare a spell above their o
   refused(sheet,{prepared:{wizard:[...book.slice(0,4),"fireball"]}},/círculo permitido/);
   assert.deepEqual(applied(sheet,{prepared:{wizard:book.slice(3,8)}}).hero!.classProgress!.wizard?.lists.book,book);
 });
+
+test("Artificer fully reprepares class spells and replaces only one selected cantrip, preserving the fixed Mending grant",()=>{
+  const artificer=start("artificer",3,{spells:["cure-wounds"],cantrips:["fire-bolt","light"]},"hb-s-artificer-alchemist");
+  const plan=optionsFor(artificer,"artificer");
+  assert.equal(plan.mode,"all");assert.equal(plan.limit,4);
+  assert.ok(plan.alwaysPrepared.some(s=>s.id==="mending"));assert.ok(plan.alwaysPrepared.some(s=>s.id==="healing-word"));
+  assert.ok(plan.cantrips);assert.equal(plan.cantrips.limit,2);
+  assert.ok(plan.cantrips.options.some(s=>s.id==="guidance"));
+  for(const id of ["mending","eldritch-blast"])assert.ok(!plan.cantrips.options.some(s=>s.id===id));
+  const next=plan.options.slice(0,plan.limit).map(s=>s.id);
+  const result=applied(artificer,{prepared:{artificer:next},artificerCantrips:["guidance","light"]});
+  assert.deepEqual(result.hero!.lists.spells,next);
+  assert.deepEqual(result.hero!.lists.cantrips,["guidance","light"]);
+  assert.ok(optionsFor(result,"artificer").alwaysPrepared.some(s=>s.id==="mending"));
+  refused(artificer,{artificerCantrips:["guidance","message"]},/uma escolha/);
+  refused(artificer,{artificerCantrips:["fire-bolt","mending"]},/não pertence/);
+  refused(artificer,{artificerCantrips:["fire-bolt","eldritch-blast"]},/não pertence/);
+  refused(artificer,{artificerCantrips:["fire-bolt","fire-bolt"]},/inválidas/);
+  refused(artificer,{artificerCantrips:["fire-bolt"]},/uma escolha/);
+});
+
+test("multiclass Artificer and Wizard can each make one independent cantrip exchange after a long rest",()=>{
+  const sheet=multi(["artificer","wizard"],{
+    artificer:{subclass:"",lists:{cantrips:["light","fire-bolt"]}},
+    wizard:{subclass:"",lists:{cantrips:["light","mage-hand","ray-of-frost"],book:[]}},
+  });
+  const after=applied(sheet,{artificerCantrips:["guidance","fire-bolt"],wizardCantrips:["light","minor-illusion","ray-of-frost"]});
+  assert.deepEqual(classListOf(after,"artificer","cantrips"),["guidance","fire-bolt"]);
+  assert.deepEqual(classListOf(after,"wizard","cantrips"),["light","minor-illusion","ray-of-frost"]);
+  assert.deepEqual(after.hero!.lists.cantrips,["guidance","fire-bolt","light","minor-illusion","ray-of-frost"]);
+  assert.deepEqual(slotsOf(after),slotsOf(sheet));
+  refused(sheet,{artificerCantrips:["guidance","fire-bolt"],wizardCantrips:["guidance","minor-illusion","ray-of-frost"]},/não pertence/);
+  refused(start("wizard",1,{cantrips:["light"]}),{artificerCantrips:["guidance"]},/Só artífices/);
+});

@@ -24,7 +24,7 @@ test("multiple subclass rows share only explicit lineage ids and newest edition 
   assert.deepEqual(newestSubclasses([future, old, alternative]), [future, alternative]);
   assert.deepEqual(subclassText(future), ["Terra nova", "Regras revisadas"]);
   assert.deepEqual(subclassesFor("druid", { ...CATALOG.classes.druid, subclasses: [old, alternative] }), [land, alternative]);
-  assert.equal(Object.keys(CATALOG.classes).length, 12);
+  assert.equal(Object.keys(CATALOG.classes).length, 14);
   for (const [id, table] of Object.entries(CATALOG.classes)) assert.equal(subclassesFor(id as keyof typeof CATALOG.classes)[0], table.subclass);
 });
 

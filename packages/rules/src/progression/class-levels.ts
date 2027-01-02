@@ -60,6 +60,7 @@ export function mergeClassAdvance(before: Sheet, advanced: Sheet, id: ClassId): 
 
 /** The requirements apply to the new class and all the character's current classes. */
 const REQUIREMENTS: Record<ClassId, readonly (readonly AbilityId[])[]> = {
+  artificer: [["int"]], "blood-hunter": [["str","dex"],["int"]],
   barbarian: [["str"]], bard: [["cha"]], cleric: [["wis"]], druid: [["wis"]], fighter: [["str", "dex"]],
   monk: [["dex"], ["wis"]], paladin: [["str"], ["cha"]], ranger: [["dex"], ["wis"]], rogue: [["dex"]],
   sorcerer: [["cha"]], warlock: [["cha"]], wizard: [["int"]],

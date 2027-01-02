@@ -5,6 +5,8 @@ import {
 } from "../../../protocol/src/index.ts";
 import { ARMOR, CATALOG, SPECIES, reviewedCastingSubclass, subclassFor, type ClassTable, type TraitRef, type WeaponRef } from "./catalog.ts";
 
+import {ARTIFICER_SUBCLASS_TRAINING,ARTIFICER_EXTRA_ATTACK_SUBCLASSES} from "./artificer.ts";
+import {reviewedSubclassPassives} from "./reviewed-subclasses.ts";
 import { magicInitiateGrants, touchedFeatGrants } from "./feat-mechanics.ts";
 import { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
 export { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
@@ -13,6 +15,7 @@ export const listOf = (sheet: Sheet, list: HeroList): readonly string[] => sheet
 export const classOf = (sheet: Sheet): ClassTable | undefined => sheet.classId ? CATALOG.classes[sheet.classId] : undefined;
 /** RAW 2024 entry packages omit starting armor/weapon proficiencies not explicitly granted by the class. */
 const MULTICLASS_TRAINING: Record<ClassId, readonly string[]> = {
+  artificer: ["light-armor", "medium-armor", "shields"], "blood-hunter": ["simple-weapons", "martial-weapons", "light-armor", "medium-armor", "shields"],
   barbarian: ["martial-weapons", "shields"], bard: ["light-armor"], cleric: ["light-armor", "medium-armor", "shields"],
   druid: ["light-armor", "shields"], fighter: ["martial-weapons", "light-armor", "medium-armor", "shields"],
   monk: [], paladin: ["martial-weapons", "light-armor", "medium-armor", "shields"],
@@ -24,14 +27,15 @@ export function trainingOf(sheet: Sheet, entering?: ClassId): readonly string[] 
   if (entering) known.add(entering);
   const training = new Set<string>(sheet.classId ? CATALOG.classes[sheet.classId].training : []);
   for (const id of known) if (id !== sheet.classId) for (const item of MULTICLASS_TRAINING[id]) training.add(item);
+  if(classLevelOf(sheet,"artificer")>=3)for(const item of ARTIFICER_SUBCLASS_TRAINING[subclassOf(sheet,"artificer")]??[])training.add(item);
   const options = listOf(sheet, "options");
   if (options.includes("divine-order:protector")) { training.add("martial-weapons"); training.add("heavy-armor"); }
   if (options.includes("primal-order:warden")) { training.add("martial-weapons"); training.add("medium-armor"); }
   return [...training];
 }
-export const usesWeapon = (training: readonly string[], w: WeaponRef) => training.includes(w.martial ? "martial-weapons" : "simple-weapons") || training.includes(`${w.id}s`);
+export const usesWeapon = (training: readonly string[], w: WeaponRef) => training.includes(w.martial ? "martial-weapons" : "simple-weapons") || training.includes(`${w.id}s`) || (w.martial&&w.ranged&&training.includes("martial-ranged-weapons"));
 
-const HALF_CASTERS = ["paladin", "ranger"] as const;
+const HALF_CASTERS = ["artificer", "paladin", "ranger"] as const;
 export type ClassCastingProgression = Readonly<{
   ability: AbilityId; factor: "full"|"half"|"third"|"pact";
   prepared: readonly number[]; cantrips: readonly number[]; slots: readonly (readonly number[])[];
@@ -98,7 +102,7 @@ export function alwaysPreparedForClass(sheet: Sheet, classId: ClassId): string[]
   const subclass = subclassFor(classId, subclassOf(sheet, classId));
   if (subclass) for (const [from, ids] of Object.entries(subclass.always)) if (Number(from) <= level) found.push(...ids);
   const granted: [ClassId, number, string][] = [
-    ["druid", 1, "speak-with-animals"], ["ranger", 1, "hunters-mark"], ["paladin", 2, "divine-smite"], ["paladin", 5, "find-steed"],
+    ["artificer",1,"mending"], ["druid", 1, "speak-with-animals"], ["ranger", 1, "hunters-mark"], ["paladin", 2, "divine-smite"], ["paladin", 5, "find-steed"],
     ["warlock", 9, "contact-other-plane"], ["bard", 20, "power-word-heal"], ["bard", 20, "power-word-kill"],
   ];
   for (const [owner, from, id] of granted) if (owner === classId && level >= from) found.push(id);
@@ -146,7 +150,9 @@ export function speedFeet(sheet: Sheet): number {
   const monk = classLevelOf(sheet, "monk"), barbarian = classLevelOf(sheet, "barbarian"), ranger = classLevelOf(sheet, "ranger");
   const bonus = (monk && !armored ? Number(CATALOG.classes.monk.resources.unarmored_movement_bonus![monk - 1]) : 0)
     + (barbarian >= 5 && !heavy ? 10 : 0) + (ranger >= 6 && !heavy ? 10 : 0);
-  return (wood ? 35 : SPECIES.get(sheet.hero?.species ?? "")?.speed ?? 30) + bonus + (listOf(sheet,"feats").includes("speedy")?10:0);
+  const passive=Object.entries(classLevelsOf(sheet)).reduce((sum,[id,n])=>sum+reviewedSubclassPassives(subclassOf(sheet,id as ClassId),n,abilityMod(sheet.abilities.wis)).speedFeet,0);
+  const blood=classLevelOf(sheet,"blood-hunter")>=10?5:0;
+  return passive+blood+(wood ? 35 : SPECIES.get(sheet.hero?.species ?? "")?.speed ?? 30) + bonus + (listOf(sheet,"feats").includes("speedy")?10:0);
 }
 
 export function armorClass(sheet: Sheet): number {
@@ -165,11 +171,14 @@ export function armorClass(sheet: Sheet): number {
 
 export const attacksPerAction = (sheet: Sheet): number => {
   const fighter = classLevelOf(sheet, "fighter");
-  return Math.max(1 + Number(fighter >= 5) + Number(fighter >= 11) + Number(fighter >= 20),
-    (["barbarian", "monk", "paladin", "ranger"] as const).some(id => classLevelOf(sheet, id) >= 5) ? 2 : 1);
+  const art=classLevelOf(sheet,"artificer")>=5&&ARTIFICER_EXTRA_ATTACK_SUBCLASSES.has(subclassOf(sheet,"artificer"));
+  return Math.max(art?2:1,1 + Number(fighter >= 5) + Number(fighter >= 11) + Number(fighter >= 20),
+    (["barbarian", "monk", "paladin", "ranger", "blood-hunter"] as const).some(id => classLevelOf(sheet, id) >= 5) ? 2 : 1);
 };
 
 const RESOURCES: Readonly<Record<string, readonly [label: string, show?: (v: number | string) => string]>> = {
+  artificer_plans:["Projetos de itens mágicos"], artificer_items:["Itens replicados"], artificer_attunements:["Limite de sintonização (conferir com mestre)"],
+  hemocraft_die:["Dado de Hemocraft",v=>`d${v}`], blood_curses_known:["Maldições conhecidas"], blood_maledict_uses:["Usos de maldição"], crimson_rites_known:["Ritos carmesins"],
   rage_count: ["Fúrias"], rage_damage_bonus: ["Bônus de dano da Fúria", v => `+${v}`], weapon_mastery: ["Maestrias com armas"],
   bardic_inspiration_die: ["Dado de Inspiração", v => `d${v}`], channel_divinity_charges: ["Usos de Canalizar Divindade"],
   wild_shape_uses: ["Usos de Forma Selvagem"], second_wind_uses: ["Usos de Retomar o Fôlego"], martial_arts_die: ["Dado marcial", v => `d${v}`],

@@ -2,9 +2,13 @@
  * Portuguese names and one-line summaries, written for this project from the SRD 5.2.1 text
  * (CC BY 4.0, see ../SOURCES.md). They are reminders: the full text stays in the compendium.
  */
+import {ARTIFICER_FEATURES_PT} from "./artificer.ts";
+import {REVIEWED_SUBCLASS_FEATURES} from "./reviewed-subclasses.ts";
+import {BLOOD_HUNTER_FEATURES_PT} from "./blood-hunter.ts";
 type Text = readonly [name: string, summary: string];
 
 export const FEATURES: Readonly<Record<string, Text>> = {
+  ...ARTIFICER_FEATURES_PT,...BLOOD_HUNTER_FEATURES_PT,...REVIEWED_SUBCLASS_FEATURES,
   // Barbarian
   "barbarian-rage": ["Fúria", "Ação bônus: resistência a dano físico e bônus de dano em ataques com Força. Não funciona com armadura pesada."],
   "barbarian-unarmored-defense": ["Defesa sem Armadura", "Sem armadura, sua CA é 10 + Destreza + Constituição. Pode usar escudo."],

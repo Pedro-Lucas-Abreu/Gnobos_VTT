@@ -56,6 +56,8 @@ export const TRAIT_TEXT: Readonly<Record<string, Text>> = {
   "otherworldly-presence": ["Presença Sobrenatural", "Você conhece Thaumaturgy."],
 };
 export const CLASS_BLURBS: Readonly<Record<string, string>> = {
+  artificer: "Engenhos, ferramentas e magia arcana baseada em Inteligência (Eberron 2025).",
+  "blood-hunter": "Caçador marcial com hemocraft; conteúdo parceiro de Matt Mercer, com efeitos especiais adjudicados pela mesa.",
   barbarian: "Linha de frente. Aguenta muito e bate forte em Fúria. Simples de jogar.", bard: "Magia e lábia. Ajuda o grupo e faz um pouco de tudo.",
   cleric: "Magia divina: cura, protege e luta de perto.", druid: "Magia da natureza e transformação em animais.",
   fighter: "Mestre das armas. Sempre útil e fácil de aprender.", monk: "Rápido, luta desarmado com golpes em sequência.",

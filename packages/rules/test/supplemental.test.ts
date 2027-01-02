@@ -70,8 +70,11 @@ test("candidate metadata imports only references and skips unsupported classes, 
   const result = parseSupplementalImport({schema_version:1,kind:"subclass-candidates",classes:[
     {class_name:"Fighter",subclasses:[entry("mist","Névoa", "2014","http://example.test/old"),entry("mist","Nova Névoa","2024"),entry("champion","Champion","2024")]},
     {class_name:"Artificer",subclasses:[entry("original","Original","2024","https://example.test","Artificer")]},
+    {class_name:"Mystic",subclasses:[entry("original","Original","2024","https://example.test","Mystic")]},
+    {class_name:"Blood Hunter (Homebrew)",subclasses:[{...entry("ghostslayer","Ghostslayer","2022","https://example.test","Blood Hunter (Homebrew)"),id:"blood-hunter-homebrew:ghostslayer"}]},
   ]});
-  assert.equal(result.subclasses.length,1);
+  assert.equal(result.subclasses.length,2);
+  assert.equal(result.subclasses[1]!.classId,"artificer");
   assert.equal(result.subclasses[0]!.name,"Nova Névoa");
   assert.equal(result.subclasses[0]!.sourceUrl,"https://example.test/book");
   assert.match(result.subclasses[0]!.requires!,/teste/);

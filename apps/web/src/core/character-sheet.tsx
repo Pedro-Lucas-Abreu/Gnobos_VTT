@@ -5,7 +5,7 @@ import {CLASS_IDS,CLASS_NAMES,proficiencyBonus,type Build,type ClassId,type Stat
 import {castingAbilityForClass} from "../../../../packages/rules/src/progression/derive.ts";
 
 export {CLASS_NAMES};
-const HIT_DIE:Record<ClassId,number>={barbarian:12,bard:8,cleric:8,druid:8,fighter:10,monk:8,paladin:10,ranger:10,rogue:8,sorcerer:6,warlock:8,wizard:6};
+const HIT_DIE:Record<ClassId,number>={artificer:8,"blood-hunter":10,barbarian:12,bard:8,cleric:8,druid:8,fighter:10,monk:8,paladin:10,ranger:10,rogue:8,sorcerer:6,warlock:8,wizard:6};
 type Weapon={name:string;die:string;range:number;use:"str"|"dex"|"best"};
 const WEAPONS:Weapon[]=[
   {name:"Desarmado / bordão",die:"1d6",range:1,use:"str"},{name:"Adaga",die:"1d4",range:1,use:"best"},

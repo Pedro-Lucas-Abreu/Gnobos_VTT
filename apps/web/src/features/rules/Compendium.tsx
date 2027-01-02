@@ -8,27 +8,31 @@ import {buildSupplementalCatalog,parseSupplementalImport,manualFeatId,manualSubc
 import {FEATS} from "../../../../../packages/rules/src/progression/features-pt.ts";
 import {featAutomation} from "../../../../../packages/rules/src/progression/feat-mechanics.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
-import {REVIEWED_FEATS,subclassesFor,subclassText} from "../../../../../packages/rules/src/progression/catalog.ts";
+import {CATALOG,REVIEWED_FEATS,subclassesFor,subclassText} from "../../../../../packages/rules/src/progression/catalog.ts";
 import "./rules.css";
 
 const FEAT_TYPES={origin:"Origem",general:"Geral","fighting-style":"Estilo de luta","epic-boon":"Dádiva épica"} as const;
 const MIN_LEVEL:Record<FeatCategory,number>={origin:1,general:4,"fighting-style":1,"epic-boon":19};
 const reviewed=REVIEWED_FEATS.map(f=>({...f,requires:f.id==="speedy"?"Nível 4+, Destreza ou Constituição 13+":f.id==="hb-f-war-caster"?"Nível 4+, Conjuração ou Magia de Pacto":f.id==="hb-f-great-weapon-master"?"Nível 4+, Força 13+":f.id==="hb-f-observant"?"Nível 4+, Inteligência ou Sabedoria 13+":f.id==="hb-f-keen-mind"?"Nível 4+, Inteligência 13+":f.id==="hb-f-athlete"?"Nível 4+, Força ou Destreza 13+":f.id==="hb-f-actor"?"Nível 4+, Carisma 13+":f.level>1?`Nível ${f.level}+`:"",description:""} satisfies Feat));
+const supplementalClasses:CharacterClass[]=[
+  {id:"artificer",name:"Artificer",hitDie:8,primary:"Inteligência",saves:["Constituição","Inteligência"],proficiencies:[],choices:[],features:[],levels:[],subclasses:[]},
+  {id:"blood-hunter",name:"Blood Hunter",hitDie:10,primary:"Força ou Destreza e Inteligência",saves:["Destreza","Inteligência"],proficiencies:[],choices:[],features:[],levels:[],subclasses:[]},
+];
 const names=(item:CharacterClass|Feat)=>"levels" in item?CLASS_NAMES[item.id as ClassId]??item.name:FEATS[item.id]?.[0]??item.name;
 const Text=({value}:{value:string})=><p className="rules-description">{value.split("**").map((part,i)=>i%2?<strong key={i}>{part}</strong>:part)}</p>;
 const Traits=({items}:{items:Trait[]})=><>{items.map((t,i)=><details key={t.name+i}><summary>Nível {t.level} · {t.name}</summary><Text value={t.description}/></details>)}</>;
 function ClassDetail({item}:{item:CharacterClass}){
-  const classId=item.id as ClassId;
+  const classId=item.id as ClassId,optional=classId==="artificer"||classId==="blood-hunter";
   return <article className="rules-detail">
     <h2>{names(item)} <small>({item.name})</small></h2>
-    <p>Dado de Vida: d{item.hitDie}</p><h3>Progressão</h3>
+    <p>Dado de Vida: d{item.hitDie}</p>{optional&&<p>{classId==="artificer"?"Eberron 2025 · revisão das regras de 2024; Reanimador 2026.":"Matt Mercer · conteúdo parceiro/homebrew de 2020 com errata de 2022. Confirme a adoção com o mestre."} Os benefícios especiais marcados como manuais dependem da mesa.</p>}<h3>Progressão</h3>
     {Array.from({length:20},(_,i)=>i+1).map(level=><details key={level}><summary>Nível {level}</summary>{gainsAt(classId,level,"none").map(g=><p key={g.id}><strong>{g.name}</strong> · {g.summary}</p>)}</details>)}
-    <details><summary>Regra integral do SRD (inglês)</summary>
+    {!optional?<><details><summary>Regra integral do SRD (inglês)</summary>
       <dl className="rules-stats">{[["Atributo principal",item.primary],["Testes de resistência",item.saves.join(", ")],["Proficiências",item.proficiencies.join(", ")],["Escolhas",item.choices.join(" ")]].filter(([,v])=>v).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {item.levels.map(row=><p key={row.level}><strong>{row.level}</strong> · Proficiência +{row.proficiency}{row.values.map(([k,v])=>` · ${k}: ${v}`).join("")}</p>)}<Traits items={item.features}/>
       {item.subclasses.map(sub=><section key={sub.name}><h3>Subclasse: {sub.name}</h3><Text value={sub.description}/><Traits items={sub.features}/></section>)}
     </details>
-    <small className="rules-attribution">{SRD_52_ATTRIBUTION}</small>
+    <small className="rules-attribution">{SRD_52_ATTRIBUTION}</small></>:<p><a href={classId==="artificer"?"https://www.dndbeyond.com/posts/2106-whats-new-with-the-artificer-in-eberron-forge-of":"https://www.dndbeyond.com/classes/357975-blood-hunter"} target="_blank" rel="noreferrer noopener">Referência da classe</a></p>}
   </article>;
 }
 function FeatDetail({item}:{item:Feat}){
@@ -97,7 +101,7 @@ export function Compendium({table}:{table?:TableFeats}){
   const load=()=>{setFailed(false);void loadOptions2024().then(setData,()=>setFailed(true));};
   useEffect(load,[]);
   const wanted=normalizeSearch(query),matches=(...v:string[])=>normalizeSearch(v.join(" ")).includes(wanted);
-  const list:(CharacterClass|Feat)[]=tab==="subclasses"?[]:(tab==="feats"?[...data?.feats??[],...reviewed]:data?.classes??[]).filter(x=>matches(x.name,names(x)));
+  const list:(CharacterClass|Feat)[]=tab==="subclasses"?[]:(tab==="feats"?[...data?.feats??[],...reviewed]:[...data?.classes??[],...supplementalClasses]).filter(x=>matches(x.name,names(x)));
   const mine=tab==="feats"?catalog.feats.filter(x=>matches(x.name,x.source)).sort((a,b)=>Number(a.recordId.startsWith("ref-"))-Number(b.recordId.startsWith("ref-"))):tab==="subclasses"?catalog.subclasses.filter(x=>matches(x.name,x.source,CLASS_NAMES[x.classId])):[];
   const coreSubs=tab==="subclasses"?CLASS_IDS.flatMap(classId=>subclassesFor(classId).map(sub=>({classId,sub,name:subclassText(sub)[0]}))).filter(x=>matches(x.name,CLASS_NAMES[x.classId],x.sub.id)):[];
   const own=mine.find(x=>x.id===selected)??(list.some(x=>x.id===selected)||coreSubs.some(x=>x.sub.id===selected)?undefined:mine[0]);

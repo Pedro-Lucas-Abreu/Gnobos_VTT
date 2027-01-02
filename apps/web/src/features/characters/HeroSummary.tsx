@@ -6,6 +6,7 @@ import {entryName,heroLines,originLine,speciesTraits} from "../../../../../packa
 import {buildSupplementalCatalog,manualFeatText,supplementalSubclassName} from "../../../../../packages/rules/src/progression/supplemental.ts";
 import {FEATS,SUBCLASSES} from "../../../../../packages/rules/src/progression/features-pt.ts";
 import {featAutomation,reviewedFeatNeedsVerification} from "../../../../../packages/rules/src/progression/feat-mechanics.ts";
+import {subclassFor,subclassText} from "../../../../../packages/rules/src/progression/catalog.ts";
 import {gainsAt} from "../../../../../packages/rules/src/progression/level-up.ts";
 import "./guided.css";
 
@@ -20,7 +21,7 @@ export default function HeroSummary({sheet,custom}:{sheet:Sheet;custom?:CustomVi
   const features=levels.flatMap(([id,n])=>Array.from({length:n},(_,i)=>gainsAt(id,i+1,subclassOf(sheet,id),supplemental).filter(g=>!g.choice).map(g=>({...g,level:i+1,classId:id}))).flat()
     .filter(g=>subclassOf(sheet,g.classId)||gainsAt(g.classId,g.level,"none").some(own=>own.id===g.id)));
   return <details className="hero-summary"><summary>Classes, traços e magias<small>{levels.map(([id,n])=>`${CLASS_NAMES[id]} ${n}`).join(" / ")}</small></summary>
-    <ul className="gains">{levels.map(([id,n])=><li key={id}><strong>{CLASS_NAMES[id]} · nível {n}</strong><span>{SUBCLASSES[subclassOf(sheet,id)]?.[0]??supplementalSubclassName(subclassOf(sheet,id),supplemental)??"Sem subclasse escolhida"}</span></li>)}</ul>
+    <ul className="gains">{levels.map(([id,n])=><li key={id}><strong>{CLASS_NAMES[id]} · nível {n}</strong><span>{(subclassFor(id,subclassOf(sheet,id))?subclassText(subclassFor(id,subclassOf(sheet,id))!)[0]:undefined)??SUBCLASSES[subclassOf(sheet,id)]?.[0]??supplementalSubclassName(subclassOf(sheet,id),supplemental)??"Sem subclasse escolhida"}</span></li>)}</ul>
     <p className="pills"><span>PV pela média: <b>{maxHp(sheet)}</b></span>
       {levels.map(([id])=>{const ability=castingAbilityForClass(sheet,id);if(!ability)return null;const magic=abilityMod(sheet.abilities[ability])+proficiencyBonus(level);return <span key={id}>{CLASS_NAMES[id]} · CD <b>{8+magic}</b> · ataque mágico <b>{signed(magic)}</b></span>;})}
       {slots.map((n,i)=>n?<span key={i}>Espaços nv. {i+1}: <b>{n}</b></span>:null)}

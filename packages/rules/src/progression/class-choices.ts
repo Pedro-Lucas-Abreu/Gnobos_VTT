@@ -6,7 +6,9 @@ import { listOf, topSlot } from "./derive.ts";
 import { existingFeatOption, featOptions } from "./feats.ts";
 import { touchedFeatGrants } from "./feat-mechanics.ts";
 import { OPTIONS } from "./features-pt.ts";
-import { LANGUAGE_NAMES } from "./gear-pt.ts";
+import {ARTIFICER_SUBCLASS_TOOLS} from "./artificer.ts";
+import {BLOOD_HUNTER_CURSES,BLOOD_HUNTER_RITES,BLOOD_HUNTER_PATRONS,BLOOD_HUNTER_MUTAGENS,BLOOD_HUNTER_MUTAGEN_FORMULAS} from "./blood-hunter.ts";
+import { ARTISAN_TOOLS,TOOL_NAMES,LANGUAGE_NAMES } from "./gear-pt.ts";
 import { METAMAGIC } from "./options-pt.ts";
 import { spellOptions } from "./spells.ts";
 
@@ -43,6 +45,34 @@ export function classChoices(run: Run, before: number) {
     if (extra && picked.includes(extra)) run.fresh.add("bonus-cantrips");
   };
   switch (classId) {
+    case "artificer":
+      if(now(3)&&subclass){
+        for(const tool of ARTIFICER_SUBCLASS_TOOLS[subclass]??[]){
+          if(!run.has("tools",tool))run.add("tools",[tool]);
+          else {
+            const [replacement]=run.ask({id:`artisan-replacement-${tool}`,title:"Ferramenta adicional de artesão",max:1,options:ARTISAN_TOOLS.map(id=>({id,name:TOOL_NAMES[id]!,summary:"",...(run.has("tools",id)?{locked:"Já é proficiente"}:{})}))});
+            if(replacement)run.add("tools",[replacement]);
+          }
+        }
+      }
+      break;
+    case "blood-hunter": {
+      const choose=(prefix:string,title:string,wanted:number,options:readonly {id:string;name:string}[])=>{
+        const existing=listOf(run.sheet,"options").filter(o=>o.startsWith(prefix+":"));
+        const count=Math.max(0,wanted-existing.length);
+        if(count)run.add("options",run.ask({id:prefix,title,max:count,options:options.map(o=>({id:`${prefix}:${o.id}`,name:o.name,summary:"Aplicação manual dos efeitos.",...(existing.includes(`${prefix}:${o.id}`)?{locked:"Já escolhido"}:{})}))}));
+      };
+      choose("bh-curse","Maldições de sangue",Number(table.resources.blood_curses_known?.[level-1]??0),BLOOD_HUNTER_CURSES.map(([id,name])=>({id,name})));
+      choose("bh-rite","Ritos carmesins",Number(table.resources.crimson_rites_known?.[level-1]??0),BLOOD_HUNTER_RITES.filter(r=>r.level<=level));
+      if(subclass==="hb-s-blood-hunter-profane-soul")choose("bh-patron","Patrono da Alma Profana",1,BLOOD_HUNTER_PATRONS.map(([id,name])=>({id,name})));
+      if(subclass==="hb-s-blood-hunter-mutant")choose("bh-mutagen","Fórmulas mutagênicas",BLOOD_HUNTER_MUTAGEN_FORMULAS[level-1]??0,BLOOD_HUNTER_MUTAGENS.filter(r=>r.level<=level));
+      if(now(2)){
+        const choices=[{id:"archery",name:"Arquearia",summary:"+2 em ataques com arma à distância."},{id:"bh-style:dueling",name:"Duelo",summary:"Bônus de dano condicional; aplicação manual."},{id:"bh-style:great-weapon-fighting",name:"Combate com Armas Grandes (2022)",summary:"Regra antiga de rerrolagem; aplicação manual."},{id:"two-weapon-fighting",name:"Combate com Duas Armas",summary:"Aplicação manual no ataque adicional."}];
+        const [style]=run.ask({id:"style-blood-hunter",title:"Estilo de luta do Caçador de Sangue",max:1,options:choices.map(c=>({...c,...(run.has("styles",c.id)?{locked:"Já possui este estilo"}:{})}))});
+        if(style)run.add("styles",[style]);
+      }
+      break;
+    }
     case "barbarian":
       if (now(3)) run.train(run.ask({ id: "primal-knowledge", title: "Conhecimento Primitivo: perícia", max: 1, options: run.skillOptions(table.skills.from) }), 1);
       if (now(20)) { run.raise("str", 4, 25); run.raise("con", 4, 25); }
@@ -94,6 +124,7 @@ export function classChoices(run: Run, before: number) {
       break;
     case "paladin": style(1, "blessed-warrior"); break;
     case "ranger":
+      if(now(3)&&subclass==="hb-s-ranger-fey-wanderer")run.train(run.ask({id:"fey-wanderer-skill",title:"Perícia do Andarilho Feérico",max:1,options:run.skillOptions(["deception","performance","persuasion"])}),1);
       style(1, "druidic-warrior"); expertise(2, 1); languages(2, 2); expertise(9, 2);
       if (subclass === "hunter") { pickOne(3, "hunters-prey", "Presa do Caçador", "Pode ser trocada em qualquer descanso."); pickOne(7, "defensive-tactics", "Táticas Defensivas", "Pode ser trocada em qualquer descanso."); }
       break;
