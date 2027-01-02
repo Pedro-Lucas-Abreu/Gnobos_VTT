@@ -3,11 +3,14 @@
  * state remain manual. 2014 subclasses use the 2024 base-class subclass entry level. */
 import type { ClassId, DamageKind } from "../../../protocol/src/index.ts";
 import type { SubclassRef } from "./catalog.ts";
+import {registerMartialSubclasses} from "./reviewed-martials.ts";
+import {registerDivineSubclasses} from "./reviewed-divine.ts";
+import {registerArcaneSubclasses} from "./reviewed-arcane.ts";
 import data from "../data/srd-5.2-progression.ts";
 
-type Stage = readonly [level: number, slug: string, title: string, summary: string];
+export type Stage = readonly [level: number, slug: string, title: string, summary: string];
 type SpellRow = readonly [id: string, name: string];
-type SpellTable = Readonly<Record<number, readonly SpellRow[]>>;
+export type SpellTable = Readonly<Record<number, readonly SpellRow[]>>;
 export type ReviewedSubclass = SubclassRef & Readonly<{
   sourceUrl: string;
   missingSpells: Readonly<Record<number, readonly string[]>>;
@@ -17,7 +20,7 @@ const spell = (id: string, name = id) => [id,name] as const;
 const spells = (...ids: string[]) => ids.map(id=>spell(id));
 const featureText: Record<string, readonly [string,string]> = {};
 const manual = "Aplicação manual: ";
-function reviewed(classId: ClassId,lineage:string,name:string,edition:number,sourceUrl:string,stages:readonly Stage[],table:SpellTable={},note=""):ReviewedSubclass {
+function reviewed(classId: ClassId,lineage:string,name:string,edition:number,sourceUrl:string,stages:readonly Stage[],table:SpellTable={},note="",sourceLabel?:string):ReviewedSubclass {
   const id = `hb-s-${classId}-${lineage}`;
   const always:Record<number,string[]>={}, missingSpells:Record<number,string[]>={};
   for(const [level,entries] of Object.entries(table)) {
@@ -42,15 +45,16 @@ function reviewed(classId: ClassId,lineage:string,name:string,edition:number,sou
     featureText[key]=["Magias da subclasse","As magias disponíveis no SRD previstas para o seu nível de classe ficam preparadas sem ocupar sua cota."];
     features.push([key,first]);
   }
-  const source=edition===2014?"Tasha's Cauldron of Everything · edição legada":"Player’s Handbook 2024";
+  const source=sourceLabel??(edition===2014?"Tasha's Cauldron of Everything · edição legada":"Player’s Handbook 2024");
   const missing=Object.values(missingSpells).flat();
   const summary=[Object.keys(table).length?"Magias de subclasse do catálogo SRD preparadas automaticamente por nível.":"Características por nível revisadas; seus efeitos dependem da mesa.",note,missing.length?`Magias ainda fora do catálogo: ${missing.join(", ")}.`:""].filter(Boolean).join(" ");
   return {id,name,edition,source,sourceUrl,summary,always,missingSpells,features:features.sort((a,b)=>a[1]-b[1])};
 }
+export type ReviewedBuilder = typeof reviewed;
 const roll20=(name:string)=>`https://roll20.net/compendium/dnd5e/Subclasses%3A${encodeURIComponent(name)}?expansion=32231`;
 const druid:ReviewedSubclass[]=[
   reviewed("druid","moon","Círculo da Lua (Circle of the Moon)",2024,roll20("Circle of the Moon"),[
-    [3,"circle-forms","Formas lunares",manual+"melhor categoria de desafio, CA e pontos temporários durante a forma animal."],
+    [3,"circle-forms","Formas lunares","Limite de ND igual ao nível de Druida dividido por 3 (arredondado para baixo), respeitando restrição de voo. CA e pontos temporários durante transformação ainda manuais."],
     [6,"improved-forms","Formas lunares aprimoradas",manual+"opção de dano radiante e bônus de Sabedoria nos testes de Constituição em forma animal."],
     [10,"moonlight-step","Passo lunar",manual+"teleporte e vantagem no ataque, com usos limitados."],
     [14,"lunar-form","Forma lunar",manual+"dano radiante adicional e teleporte de uma criatura com você."],
@@ -127,7 +131,7 @@ const ranger:ReviewedSubclass[]=[
   reviewed("ranger","gloom-stalker","Espreitador Sombrio (Gloom Stalker)",2024,roll20("Gloom Stalker"),[
     [3,"ambusher","Emboscador", "Adiciona Sabedoria à iniciativa. Movimento inicial e dano psíquico extra dependem de turno e uso disponível."],
     [3,"umbral-sight","Visão umbral",manual+"amplia a visão no escuro e protege contra a visão no escuro inimiga quando você está em escuridão."],
-    [7,"iron-mind","Mente de ferro",manual+"proficiência em resistência de Sabedoria ou, se já a tiver, escolha Inteligência ou Carisma."],
+    [7,"iron-mind","Mente de ferro","Proficiência em resistência de Sabedoria, ou escolha Inteligência ou Carisma se já tiver Sabedoria."],
     [11,"stalker-flurry","Arremetida sombria",manual+"amplia o dano da emboscada e permite efeitos adicionais."],
     [15,"shadowy-dodge","Esquiva das sombras",manual+"reação que dificulta o ataque do adversário e permite teleporte."],
   ],{3:spells("disguise-self"),5:spells("rope-trick"),9:spells("fear"),13:spells("greater-invisibility"),17:spells("seeming")}),
@@ -147,19 +151,32 @@ const sorcerer:ReviewedSubclass[]=[
     [18,"cavalcade","Cavalgada da ordem",manual+"espíritos reparam objetos, curam criaturas e dissipam efeitos mágicos."],
   ],{3:spells("aid","alarm","lesser-restoration","protection-from-evil-and-good"),5:spells("dispel-magic","protection-from-energy"),7:[spell("freedom-of-movement"),spell("summon-construct","Summon Construct")],9:spells("greater-restoration","wall-of-force")}),
 ];
-export const REVIEWED_SUBCLASSES: Readonly<Partial<Record<ClassId,readonly ReviewedSubclass[]>>>={druid,cleric,paladin,ranger,sorcerer};
+const prior:Partial<Record<ClassId,readonly ReviewedSubclass[]>>={druid,cleric,paladin,ranger,sorcerer};
+const divine=registerDivineSubclasses(reviewed);
+export const REVIEWED_SUBCLASSES: Readonly<Partial<Record<ClassId,readonly ReviewedSubclass[]>>>={
+  ...Object.fromEntries(Object.entries(prior).map(([id,rows])=>[id,[...rows,...(divine[id as ClassId]??[])]])),
+  ...registerMartialSubclasses(reviewed),...registerArcaneSubclasses(reviewed),
+};
 export const REVIEWED_SUBCLASS_FEATURES: Readonly<Record<string,readonly [string,string]>>=featureText;
 export const isReviewedSupplementalSubclass = (id:string):boolean => Object.values(REVIEWED_SUBCLASSES).some(rows=>rows.some(s=>s.id===id));
 
 /** Passive grants are scoped to the class level, not a multiclass character's total level.
  * This calculation is separate from timed effects, reactions and auras. */
 export function reviewedSubclassPassives(id:string,classLevel:number,wisdomModifier:number) {
-  const resistance:DamageKind[]=[];
+  const resistance:DamageKind[]=[], immunity:DamageKind[]=[];
+  if(id==="hb-s-fighter-psi-warrior"&&classLevel>=10)resistance.push("psychic");
+  if(id==="hb-s-wizard-necromancer"&&classLevel>=3)resistance.push("necrotic");
+  if(id==="hb-s-warlock-undead"&&classLevel>=10)resistance.push("necrotic");
+  if(id==="hb-s-warlock-celestial"&&classLevel>=6)resistance.push("radiant");
+  if(id==="hb-s-warlock-great-old-one"&&classLevel>=10)resistance.push("psychic");
+  if(id==="hb-s-cleric-forge"&&classLevel>=6)(classLevel>=17?immunity:resistance).push("fire");
+  if(id==="hb-s-sorcerer-storm-sorcery"&&classLevel>=6)(classLevel>=18?immunity:resistance).push("lightning","thunder");
+  if(id==="hb-s-ranger-winter-walker"&&classLevel>=3)resistance.push("cold");
   if(id==="hb-s-cleric-war"&&classLevel>=17)resistance.push("bludgeoning","piercing","slashing");
   if(id==="hb-s-sorcerer-aberrant"&&classLevel>=6)resistance.push("psychic");
   return {
-    resistance,
-    speedFeet:id==="hb-s-paladin-glory"&&classLevel>=7?10:0,
+    resistance, immunity,
+    speedFeet:(id==="hb-s-paladin-glory"&&classLevel>=7||id==="hb-s-rogue-scout"&&classLevel>=9)?10:0,
     initiative:id==="hb-s-ranger-gloom-stalker"&&classLevel>=3?wisdomModifier:0,
     charismaChecks:id==="hb-s-ranger-fey-wanderer"&&classLevel>=3?Math.max(1,wisdomModifier):0,
   };

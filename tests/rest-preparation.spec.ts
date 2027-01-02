@@ -74,7 +74,7 @@ test("a long rest privately lets a wizard exchange prepared spells and one cantr
     expect(await p.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await p.screenshot({path:test.info().outputPath("rest-preparation-phone.png")});
     await confirm.click();
-    await expect(p.getByText("Magias preparadas para este descanso longo.")).toBeVisible();
+    await expect(p.getByText("Escolhas de classe preparadas para este descanso longo.")).toBeVisible();
     await expect(prepare).toHaveCount(0);
 
     await p.getByText(/Classes, traços e magias/).click();
@@ -109,7 +109,7 @@ test("a long rest privately lets a wizard exchange prepared spells and one cantr
     await expect(p.getByRole("button",{name:"Retirar Detectar Magia de Magias de Mago"})).toBeVisible();
     await expect(p.getByRole("button",{name:"Retirar Raio de Gelo de Truques de Mago"})).toBeVisible();
     await p.getByRole("button",{name:"Manter escolhas atuais"}).click();
-    await expect(p.getByText("Magias preparadas para este descanso longo.")).toBeVisible();
+    await expect(p.getByText("Escolhas de classe preparadas para este descanso longo.")).toBeVisible();
     await expect(p.getByText(/Guerreiro 1 \/ Mago 1 · Proficiência/)).toBeVisible();
     await expect(prepare).toHaveCount(0);
     expect(errors).toEqual([]);

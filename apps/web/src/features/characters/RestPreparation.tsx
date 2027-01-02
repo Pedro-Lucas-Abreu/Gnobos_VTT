@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {CLASS_NAMES,SHEET_PREPARE,type ClassId,type RestPreparationPicks,type Sheet} from "@gnobos/protocol";
 import type {Choice,Option} from "../../../../../packages/rules/src/progression/choices.ts";
 import {planRestPreparation,type RestPreparationClass} from "../../../../../packages/rules/src/progression/rest-preparation.ts";
-import {spellNamePt} from "../../../../../packages/rules/src/progression/catalog.ts";
+import {BEASTS,spellNamePt} from "../../../../../packages/rules/src/progression/catalog.ts";
 import {SRD_52_ATTRIBUTION} from "../../../../../packages/rules/src/spells.ts";
 import type {TableSession} from "../../core/session.ts";
 import {ChoicePanel,type SpellTexts} from "./ChoicePanel.tsx";
@@ -13,6 +13,7 @@ type Selection=Pick<RestPreparationClass,"current"|"options"|"limit">;
 const unchanged=(a:readonly string[],b:readonly string[])=>a.length===b.length&&a.every(id=>b.includes(id));
 const removed=(from:readonly string[],to:readonly string[])=>from.filter(id=>!to.includes(id));
 const empty:RestPreparationPicks={};
+const choiceName=(id:string)=>BEASTS.get(id)?.name??spellNamePt(id);
 
 /** For classes limited to one exchange, allow the intermediate removal of a spell,
  * but never allow two removals or replacements at once. */
@@ -25,7 +26,7 @@ function PreparationChoices({id,title,selection,mode,picked,onPick,texts}:{id:st
   // Legacy sheets may contain a choice that no longer appears in the permitted list.
   // Let the player remove it and replace it with a valid entry.
   const source:Option[]=[...options,...current.filter(id=>!options.some(o=>o.id===id)).map(id=>({
-    id,name:spellNamePt(id),summary:"Escolha anterior fora da lista atual.",locked:picked.includes(id)?undefined:"Não está disponível nesta classe.",
+    id,name:choiceName(id),summary:"Escolha anterior fora da lista atual.",locked:picked.includes(id)?undefined:"Não está disponível nesta classe.",
   }))];
   const canRemove=(id:string)=>withinExchange(current,picked.filter(p=>p!==id),mode);
   const locked=(o:Option)=>{
@@ -38,9 +39,9 @@ function PreparationChoices({id,title,selection,mode,picked,onPick,texts}:{id:st
     {target>0&&<div className="rest-picked">
       <h3>Seleção atual <small>{picked.length}/{target}</small></h3>
       <div className="rest-pills">{picked.map(id=><button className="subtle" key={id} type="button" disabled={!canRemove(id)}
-        aria-label={`Retirar ${spellNamePt(id)} de ${title}`} title={canRemove(id)?"Retirar da seleção":"Só uma troca por descanso"}
-        onClick={()=>onPick(picked.filter(p=>p!==id))}>{spellNamePt(id)} <span aria-hidden="true">×</span></button>)}
-        {!picked.length&&<p className="muted">Nenhuma magia selecionada.</p>}</div>
+        aria-label={`Retirar ${choiceName(id)} de ${title}`} title={canRemove(id)?"Retirar da seleção":"Só uma troca por descanso"}
+        onClick={()=>onPick(picked.filter(p=>p!==id))}>{choiceName(id)} <span aria-hidden="true">×</span></button>)}
+        {!picked.length&&<p className="muted">Nenhuma escolha selecionada.</p>}</div>
       {!unchanged(current,picked)&&<button type="button" className="subtle" onClick={()=>onPick(current)}>Restaurar escolhas desta lista</button>}
     </div>}
     {target>0?<ChoicePanel choice={choice} spells={texts} searchable selectionChips={false} onPick={next=>{if(withinExchange(current,next,mode))onPick(next);}}/>:
@@ -65,7 +66,7 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
   const selected=initial.classes.find(c=>c.classId===classId)??initial.classes[0];
   const texts=useSpellTexts(initial.classes.length>0);
   const selectedCantripKey=selected?cantripKey(selected.classId):undefined;
-  const hasChanges=Object.keys(picks.prepared??{}).length>0||picks.wizardCantrips!==undefined||picks.artificerCantrips!==undefined;
+  const hasChanges=Object.keys(picks.prepared??{}).length>0||picks.wizardCantrips!==undefined||picks.artificerCantrips!==undefined||picks.druidForms!==undefined;
   const newNotice=notice&&notice!==openingNotice.current?notice:null;
   useEffect(()=>top.current?.focus(),[]);
   useEffect(()=>{if(newNotice){setSending(false);setTimedOut(false);}},[newNotice]);
@@ -85,7 +86,7 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
   function confirm(){
     if(preview.error||sending||!session.online||session.features.preparation?.ticket!==ticket)return;
     setTimedOut(false);setSending(true);
-    const clean:RestPreparationPicks={...(Object.keys(picks.prepared??{}).length?{prepared:picks.prepared}:{}),...(picks.wizardCantrips!==undefined?{wizardCantrips:picks.wizardCantrips}:{}),...(picks.artificerCantrips!==undefined?{artificerCantrips:picks.artificerCantrips}:{})};
+    const clean:RestPreparationPicks={...(Object.keys(picks.prepared??{}).length?{prepared:picks.prepared}:{}),...(picks.wizardCantrips!==undefined?{wizardCantrips:picks.wizardCantrips}:{}),...(picks.artificerCantrips!==undefined?{artificerCantrips:picks.artificerCantrips}:{}),...(picks.druidForms!==undefined?{druidForms:picks.druidForms}:{})};
     session.features.send(SHEET_PREPARE,{ticket,picks:clean});
   }
   if(!selected)return <main className="customization guided"><div className="publication-bar"><button className="subtle" onClick={onClose}>Voltar à ficha</button></div>
@@ -99,7 +100,7 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
         <legend className="sr">Escolhas de preparação</legend>
         {initial.classes.length>1&&<section className="level-class-picker"><h2>Classes</h2>
           <div className="level-class-grid">{initial.classes.map(c=>{
-            const key=cantripKey(c.classId),changed=!!picks.prepared?.[c.classId]||(key!==undefined&&picks[key]!==undefined);
+            const key=cantripKey(c.classId),changed=(c.classId==="druid"&&picks.druidForms!==undefined)||!!picks.prepared?.[c.classId]||(key!==undefined&&picks[key]!==undefined);
             return <button key={c.classId} className={selected.classId===c.classId?"level-class selected":"level-class"} aria-pressed={selected.classId===c.classId} onClick={()=>setClassId(c.classId)}>
               <strong>{CLASS_NAMES[c.classId]}</strong><small>Nível {c.classLevel}{changed?" · Alterada":""}</small></button>;
           })}</div>
@@ -113,14 +114,16 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
             <div className="pills">{selected.alwaysPrepared.map(o=><span key={o.id}>{o.name}</span>)}</div></section>}
           {selected.cantrips&&selectedCantripKey&&<><h2>Truques de {CLASS_NAMES[selected.classId]}</h2><PreparationChoices key={`${selected.classId}:cantrips`} id={`rest-${selected.classId}-cantrips`} title={`Truques de ${CLASS_NAMES[selected.classId]}`}
             selection={selected.cantrips} mode="one" picked={picks[selectedCantripKey]??selected.cantrips.current} onPick={pickCantrips} texts={texts}/></>}
+          {selected.forms&&<><h2>Forma Selvagem</h2><PreparationChoices key="druid-forms" id="rest-druid-forms" title="Formas conhecidas" selection={selected.forms} mode="one" picked={picks.druidForms??selected.forms.current}
+            onPick={next=>setPicks(old=>({...old,druidForms:unchanged(selected.forms!.current,next)?undefined:next}))}/></>}
         </div><aside className="rest-summary">
           <h2>Resumo das mudanças</h2>
           {initial.classes.map(c=>{
-            const changes=summary(c,picks),key=cantripKey(c.classId),next=key?picks[key]:undefined,cantrips=c.cantrips&&next?{out:removed(c.cantrips.current,next),into:removed(next,c.cantrips.current)}:undefined;
+            const changes=summary(c,picks),key=cantripKey(c.classId),next=key?picks[key]:undefined,cantrips=c.cantrips&&next?{out:removed(c.cantrips.current,next),into:removed(next,c.cantrips.current)}:undefined,forms=c.forms&&picks.druidForms?{out:removed(c.forms.current,picks.druidForms),into:removed(picks.druidForms,c.forms.current)}:undefined;
             return <section key={c.classId}><h3>{CLASS_NAMES[c.classId]}</h3>
-              {!changes.out.length&&!changes.into.length&&!cantrips&&<p className="muted">Sem alterações.</p>}
-              {[...changes.out,...(cantrips?.out??[])].length>0&&<p><b>Saem:</b> {[...changes.out,...(cantrips?.out??[])].map(spellNamePt).join(", ")}</p>}
-              {[...changes.into,...(cantrips?.into??[])].length>0&&<p><b>Entram:</b> {[...changes.into,...(cantrips?.into??[])].map(spellNamePt).join(", ")}</p>}
+              {!changes.out.length&&!changes.into.length&&!cantrips&&!forms&&<p className="muted">Sem alterações.</p>}
+              {[...changes.out,...(cantrips?.out??[]),...(forms?.out??[])].length>0&&<p><b>Saem:</b> {[...changes.out,...(cantrips?.out??[]),...(forms?.out??[])].map(choiceName).join(", ")}</p>}
+              {[...changes.into,...(cantrips?.into??[]),...(forms?.into??[])].length>0&&<p><b>Entram:</b> {[...changes.into,...(cantrips?.into??[]),...(forms?.into??[])].map(choiceName).join(", ")}</p>}
             </section>;
           })}
         </aside></div>
@@ -128,7 +131,7 @@ export default function RestPreparation({session,sheet,ticket,onClose}:{session:
       </fieldset>
     </div>
     <footer className="guided-confirm rest-confirm">
-      <span role="status">{sending?"Aguardando resposta da mesa…":newNotice&&!newNotice.ok?newNotice.text:timedOut?"A mesa não respondeu. Confira a conexão antes de confirmar de novo.":preview.error??(hasChanges?"Tudo pronto para atualizar suas magias.":"Você pode manter as escolhas atuais.")}</span>
+      <span role="status">{sending?"Aguardando resposta da mesa…":newNotice&&!newNotice.ok?newNotice.text:timedOut?"A mesa não respondeu. Confira a conexão antes de confirmar de novo.":preview.error??(hasChanges?"Tudo pronto para atualizar suas escolhas.":"Você pode manter as escolhas atuais.")}</span>
       <button className="primary" disabled={!session.online||sending||!!preview.error} onClick={confirm}>{sending?"Aplicando…":hasChanges?"Confirmar preparação":"Manter escolhas atuais"}</button>
     </footer>
   </main>;

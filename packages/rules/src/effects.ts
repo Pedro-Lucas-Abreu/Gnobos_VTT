@@ -78,13 +78,14 @@ export function togglesOf(sheet: Sheet): (Effect & { uses: number })[] {
 
 /** Everything that applies to this character right now; `on` holds the switched-on ids. */
 export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> = new Set()) {
-  const total = { attack: 0, damage: 0, minDie: 1, resist: [] as DamageKind[], offence: [] as string[], defence: [] as string[],
+  const total = { attack: 0, damage: 0, minDie: 1, resist: [] as DamageKind[], immune: [] as DamageKind[], offence: [] as string[], defence: [] as string[],
     damageType: undefined as DamageKind | undefined, savageAttacker: false, ignoreResistance: [] as DamageKind[], naturalTwentyDamage: 0 };
   if (!sheet) return total;
   const context = contextOf(sheet);
   total.damageType = weaponType(sheet);
   for(const [id,n] of Object.entries(classLevelsOf(sheet))){
     const subclass=subclassOf(sheet,id as import("../../protocol/src/index.ts").ClassId),passive=reviewedSubclassPassives(subclass,n,Math.floor((sheet.abilities.wis-10)/2));
+    if(passive.immunity.length){total.immune.push(...passive.immunity);total.defence.push("Imunidade da subclasse");}
     if(passive.resistance.length){total.resist.push(...passive.resistance);total.defence.push("Resistência da subclasse");}
   }
   const mods = featModifiers(sheet);

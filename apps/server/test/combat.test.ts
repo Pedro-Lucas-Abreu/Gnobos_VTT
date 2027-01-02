@@ -198,3 +198,20 @@ test("exhaustion lowers d20 tests and speed, a long rest removes one level and s
   assert.equal(me().health,"down");assert.equal(me().exhaustion,6);
   assert.equal(parseCombatOp({op:"exhaustion",id:"ana",level:7}),undefined);
 });
+
+test("typed damage respects subclass resistance and immunity on server, untyped master override remains final",()=>{
+  const hero={id:"forge",name:"Forja",x:1,y:1};
+  let sheet={...emptySheet(),classId:"cleric" as const,level:6,hero:{subclass:"hb-s-cleric-forge",species:"",lineage:"",background:"",size:"",lists:{}}};
+  const combat=new Combat({heroes:()=>[hero],grid:()=>open,seen:()=>true,sheetOf:()=>sheet});
+  const player={id:hero.id,gm:false,paused:false},gm={id:"gm",gm:true,paused:false};
+  combat.apply(player,{op:"stats",stats:{...stats,hpMax:30}});
+  const hp=()=>combat.viewFor("gm",true).fighters.find(f=>f.id===hero.id)!.hp;
+  const before=hp()!;
+  combat.apply(gm,{op:"hp",id:hero.id,delta:-6,type:"fire"});
+  assert.equal(hp(),before-3);
+  sheet={...sheet,level:17};
+  combat.apply(gm,{op:"hp",id:hero.id,delta:-6,type:"fire"});
+  assert.equal(hp(),before-3);
+  combat.apply(gm,{op:"hp",id:hero.id,delta:-1});
+  assert.equal(hp(),before-4);
+});

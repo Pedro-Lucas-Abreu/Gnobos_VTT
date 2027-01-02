@@ -226,3 +226,31 @@ test("the master imports one latest version and the player chooses the shared ma
     await expect(p.getByRole("button",{name:/^Força\s*\+3/})).toBeVisible();
   }finally{await gm.close();await p.close();}
 });
+
+test("a Battle Master chooses and saves three maneuvers at level 3",async({browser})=>{
+  test.setTimeout(60000);
+  const gm=await browser.newPage(),p=await browser.newPage({viewport:{width:390,height:844}});
+  const errors:string[]=[];p.on("pageerror",e=>errors.push(e.message));
+  try {
+    const code=await join(gm,"Mestre");await join(p,"Guerreiro",code);await p.waitForTimeout(1500);
+    await p.getByRole("button",{name:"Ficha",exact:true}).click();
+    await p.getByLabel("Classe").selectOption("fighter");await p.getByLabel("Nível").selectOption("2");
+    await p.getByRole("button",{name:"Salvar ficha"}).click();await p.getByRole("button",{name:"Subir de nível"}).click();
+    await choice(p,"Subclasse").getByRole("button",{name:/Mestre de Batalha/}).click();
+    const maneuvers=choice(p,"Manobras do Mestre de Batalha"),confirm=p.getByRole("button",{name:"Confirmar nível 3"});
+    await expect(confirm).toBeDisabled();
+    await choice(p,"Estudioso da Guerra: perícia").getByRole("button",{name:/Atletismo/}).click();
+    await choice(p,"Estudioso da Guerra: ferramenta de artesão").getByRole("button",{name:/Ferramentas de ferreiro/}).click();
+    await maneuvers.getByRole("button",{name:/^Emboscada/}).click();
+    await maneuvers.getByRole("button",{name:/^Ataque desarmante/}).click();
+    await expect(confirm).toBeDisabled();
+    await maneuvers.getByRole("button",{name:/^Aparar/}).click();
+    await choice(p,"Estilo de luta").getByRole("button",{name:/Defesa/}).click();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();await expect(p.getByText("Nível 3 alcançado!")).toBeVisible();
+    await p.getByText(/Classes, traços e magias/).click();
+    await expect(p.locator(".hero-summary")).toContainText("Emboscada");
+    await expect(p.locator(".hero-summary")).toContainText("Aparar");
+    expect(errors).toEqual([]);
+  } finally {await gm.close();await p.close();}
+});

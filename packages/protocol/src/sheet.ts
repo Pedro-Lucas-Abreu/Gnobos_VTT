@@ -14,6 +14,7 @@ export type RestPreparationPicks = Readonly<{
   prepared?: Readonly<Partial<Record<ClassId, readonly string[]>>>;
   wizardCantrips?: readonly string[];
   artificerCantrips?: readonly string[];
+  druidForms?: readonly string[];
 }>;
 export type PartySheet = Readonly<{ id: string; name: string; sheet: Sheet }>;
 export const ABILITY_IDS = ["str", "dex", "con", "int", "wis", "cha"] as const;
@@ -94,7 +95,8 @@ export function skillMod(sheet: Sheet, skill: SkillId): number {
   const rank = sheet.skills[skill] ?? 0, bonus = proficiencyBonus(sheet.level);
   // Jack of All Trades: a bard of level 2+ adds half the bonus where not proficient.
   const half = !rank && (sheet.hero?.classHistory?.filter(id => id === "bard").length ?? (sheet.classId === "bard" ? sheet.level : 0)) >= 2 ? Math.floor(bonus / 2) : 0;
-  return abilityCheckMod(sheet,SKILLS[skill][1]) + rank * bonus + half;
+  const samurai=skill==="persuasion"&&levelIn(sheet,"fighter")>=7&&subclassIn(sheet,"fighter")==="hb-s-fighter-samurai"?abilityMod(sheet.abilities.wis):0;
+  return abilityCheckMod(sheet,SKILLS[skill][1]) + rank * bonus + half + samurai;
 }
 export const attackMod = (sheet: Sheet, attack: SheetAttack) =>
   abilityMod(sheet.abilities[attack.ability]) + (attack.proficient ? proficiencyBonus(sheet.level) : 0) + attack.bonus;
@@ -155,7 +157,7 @@ export function parsePicks(value: unknown): Picks | undefined {
 /** Limit lists and reject malformed class keys before the domain validates eligibility. */
 export function parseRestPreparationPicks(value: unknown): RestPreparationPicks | undefined {
   const d=record(value);
-  if(!d||Object.keys(d).some(k=>k!=="prepared"&&k!=="wizardCantrips"&&k!=="artificerCantrips"))return;
+  if(!d||Object.keys(d).some(k=>k!=="prepared"&&k!=="wizardCantrips"&&k!=="artificerCantrips"&&k!=="druidForms"))return;
   const list=(v:unknown):v is string[]=>Array.isArray(v)&&v.length<=60&&v.every(s=>typeof s==="string"&&/^[a-z0-9-]{1,60}$/.test(s))&&new Set(v).size===v.length;
   let prepared:RestPreparationPicks["prepared"];
   if(d.prepared!==undefined){
@@ -166,7 +168,8 @@ export function parseRestPreparationPicks(value: unknown): RestPreparationPicks 
   }
   if(d.wizardCantrips!==undefined&&!list(d.wizardCantrips))return;
   if(d.artificerCantrips!==undefined&&!list(d.artificerCantrips))return;
-  return {...(prepared?{prepared}:{}),...(d.wizardCantrips!==undefined?{wizardCantrips:d.wizardCantrips as string[]}: {}),...(d.artificerCantrips!==undefined?{artificerCantrips:d.artificerCantrips as string[]}: {})};
+  if(d.druidForms!==undefined&&!list(d.druidForms))return;
+  return {...(d.druidForms!==undefined?{druidForms:d.druidForms as string[]}:{}),...(prepared?{prepared}:{}),...(d.wizardCantrips!==undefined?{wizardCantrips:d.wizardCantrips as string[]}: {}),...(d.artificerCantrips!==undefined?{artificerCantrips:d.artificerCantrips as string[]}: {})};
 }
 export const isPreparationTicket=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 

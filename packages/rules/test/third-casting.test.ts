@@ -42,7 +42,7 @@ function up(sheet:Sheet,id:ClassId,wish:Picks={}):Sheet {
 test("reviewed subclass IDs replace existing manual references, not add duplicate variants",()=>{
   const supplemental=buildSupplementalCatalog({subclasses:DEFAULT_SUBCLASSES});
   const core=CLASS_IDS.flatMap(id=>subclassesFor(id));
-  assert.equal(core.length,38);assert.equal(supplemental.subclasses.length,128);
+  assert.equal(core.length,108);assert.equal(supplemental.subclasses.length,58);
   assert.equal(core.length+supplemental.subclasses.length,166);
   assert.ok(!supplemental.subclasses.some(s=>s.id===EK||s.id===AT));
   assert.equal(supplementalSubclassName(EK),REVIEWED_CASTING_SUBCLASSES.fighter.name);

@@ -270,7 +270,7 @@ export class TableFeatures {
       this.preparation.delete(memberId);
       this.storeSheet(client,result.sheet);
       if(client.sessionId!==this.host.hostId())this.host.combat.follow(memberId,buildOf(result.sheet),stats=>stats);
-      this.notice(client,true,"Magias preparadas para este descanso longo.");
+      this.notice(client,true,"Escolhas de classe preparadas para este descanso longo.");
     },{throttled:client=>this.notice(client,false,"Aguarde um instante e tente novamente.")});
     // Rolls answer on the dice channel, so they share the history and its visibility rules.
     this.on(SHEET_ROLL, 500, (client, actor, command) => {
@@ -282,7 +282,7 @@ export class TableFeatures {
         const check = kind && resolveCheck(sheet, { kind: kind as CheckKind, key: command.key }, exhaustionPenalty(tired));
         if (!check) throw new Error("Teste desconhecido.");
         const damage = check.purpose === "damage";
-        const mode=sheetCheckAdvantage(sheet,kind as CheckKind,command.advantage);
+        const mode=sheetCheckAdvantage(sheet,kind as CheckKind,command.advantage,command.key);
         const record = this.ledger.resolve({
           id: `${memberId}_${command.id}`, actorId: memberId, expression: check.expression,
           // Advantage only ever applies to the d20.

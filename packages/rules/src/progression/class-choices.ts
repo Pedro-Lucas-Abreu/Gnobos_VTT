@@ -1,15 +1,17 @@
 /** Choices that only one class or subclass asks for. Levels and lists follow the SRD 5.2.1 feature texts. */
-import { ABILITY_IDS, type ClassId, type SkillId } from "../../../protocol/src/index.ts";
-import { BEASTS, CATALOG, SPELLS, spellNamePt } from "./catalog.ts";
+import { ABILITY_IDS, ABILITY_NAMES, type AbilityId, type ClassId, type SkillId } from "../../../protocol/src/index.ts";
+import { CATALOG, SPELLS, spellNamePt } from "./catalog.ts";
 import { shortage, type Option, type Run } from "./choices.ts";
 import { listOf, topSlot } from "./derive.ts";
 import { existingFeatOption, featOptions } from "./feats.ts";
 import { touchedFeatGrants } from "./feat-mechanics.ts";
 import { OPTIONS } from "./features-pt.ts";
+import {BATTLE_MASTER_MANEUVERS,battleMasterManeuversKnown} from "./reviewed-martials.ts";
 import {ARTIFICER_SUBCLASS_TOOLS} from "./artificer.ts";
 import {BLOOD_HUNTER_CURSES,BLOOD_HUNTER_RITES,BLOOD_HUNTER_PATRONS,BLOOD_HUNTER_MUTAGENS,BLOOD_HUNTER_MUTAGEN_FORMULAS} from "./blood-hunter.ts";
 import { ARTISAN_TOOLS,TOOL_NAMES,LANGUAGE_NAMES } from "./gear-pt.ts";
 import { METAMAGIC } from "./options-pt.ts";
+import {wildShapeOptions} from "./wild-shape.ts";
 import { spellOptions } from "./spells.ts";
 
 const METAMAGIC_KNOWN = Array.from({ length: 20 }, (_, i) => i < 1 ? 0 : i < 9 ? 2 : i < 16 ? 4 : 6);
@@ -44,6 +46,55 @@ export function classChoices(run: Run, before: number) {
     run.add("styles", picked);
     if (extra && picked.includes(extra)) run.fresh.add("bonus-cantrips");
   };
+  // Subclass grants are evaluated on the owning class projection.
+  const grantTool=(id:string)=>{if(!run.has("tools",id))run.add("tools",[id]);};
+  const grantSkill=(id:SkillId)=>{if(!run.sheet.skills[id])run.train([id],1);};
+  const savingProficiency=(at:number, preferred:AbilityId, alternatives:readonly AbilityId[])=>{
+    if(!now(at))return;
+    if(!run.sheet.saves.includes(preferred))run.save([preferred]);
+    else run.save(run.ask({id:`subclass-save-${subclass}`,title:"Proficiência em resistência da subclasse",max:1,
+      options:alternatives.map(id=>({id,name:ABILITY_NAMES[id],summary:"",...(run.sheet.saves.includes(id)?{locked:"Já é proficiente"}:{})}))}) as AbilityId[]);
+  };
+  if(now(3)){
+    if(subclass==="hb-s-rogue-assassin"){grantTool("disguise-kit");grantTool("poisoners-kit");}
+    if(subclass==="hb-s-monk-mercy"){grantSkill("insight");grantSkill("medicine");grantTool("herbalism-kit");}
+    if(subclass==="hb-s-cleric-forge")grantTool("smiths-tools");
+    if(subclass==="hb-s-fighter-rune-knight"){grantTool("smiths-tools");if(!run.has("languages","giant"))run.add("languages",["giant"]);}
+    if(subclass==="hb-s-monk-drunken-master"){grantSkill("performance");grantTool("brewers-supplies");}
+    if(subclass==="hb-s-rogue-scout"){grantSkill("nature");grantSkill("survival");run.train(["nature","survival"],2);}
+    const divineSkill:Partial<Record<string,readonly SkillId[]>>={
+      "hb-s-cleric-nature":["animalHandling","nature","survival"],"hb-s-cleric-order":["intimidation","persuasion"],"hb-s-cleric-peace":["insight","performance","persuasion"]
+    };
+    if(divineSkill[subclass])run.train(run.ask({id:"subclass-divine-skill",title:"Perícia da subclasse",max:1,options:run.skillOptions(divineSkill[subclass])}),1);
+    const envoy=subclass==="hb-s-fighter-banneret",samurai=subclass==="hb-s-fighter-samurai";
+    if(envoy||samurai){
+      const selected=run.ask({id:"subclass-social-proficiency",title:"Treinamento social da subclasse",max:1,options:[
+        ...run.skillOptions(envoy?["insight","intimidation","persuasion","performance"]:["history","insight","performance","persuasion"]),
+        ...(!envoy?Object.entries(LANGUAGE_NAMES).map(([id,name])=>({id:`lang:${id}`,name,summary:"Idioma",...(run.has("languages",id)?{locked:"Já conhece"}:{})})):[])
+      ]});
+      for(const id of selected)if(id.startsWith("lang:"))run.add("languages",[id.slice(5)]);else run.train([id],1);
+      if(envoy)run.add("languages",run.ask({id:"banneret-language",title:"Idioma do Emissário",max:1,options:Object.entries(LANGUAGE_NAMES).map(([id,name])=>({id,name,summary:"",...(run.has("languages",id)?{locked:"Já conhece"}:{})}))}));
+    }
+    if(subclass==="hb-s-fighter-battle-master"){
+      run.train(run.ask({id:"battle-master-skill",title:"Estudioso da Guerra: perícia",max:1,options:run.skillOptions(table.skills.from)}),1);
+      run.add("tools",run.ask({id:"battle-master-tool",title:"Estudioso da Guerra: ferramenta de artesão",max:1,options:ARTISAN_TOOLS.map(id=>({id,name:TOOL_NAMES[id]!,summary:"",...(run.has("tools",id)?{locked:"Já é proficiente"}:{})}))}));
+    }
+  }
+  if(subclass==="hb-s-fighter-battle-master"){
+    let have=listOf(run.sheet,"options").filter(id=>id.startsWith("bm-maneuver:"));
+    if([7,10,15].some(now)&&have.length){
+      const [out]=run.ask({id:"battle-master-maneuver-out",title:"Trocar uma manobra",min:0,max:1,options:have.map(id=>({id,name:BATTLE_MASTER_MANEUVERS.find(m=>`bm-maneuver:${m.id}`===id)?.name??id,summary:""}))});
+      if(out){
+        const [next]=run.ask({id:"battle-master-maneuver-in",title:"Nova manobra",max:1,options:BATTLE_MASTER_MANEUVERS.map(m=>({...m,id:`bm-maneuver:${m.id}`,...(have.includes(`bm-maneuver:${m.id}`)?{locked:"Já conhece"}:{})}))});
+        if(next){run.set("options",listOf(run.sheet,"options").map(id=>id===out?next:id));have=have.map(id=>id===out?next:id);}
+      }
+    }
+    const wanted=battleMasterManeuversKnown(level), due=Math.max(0,wanted-battleMasterManeuversKnown(before));
+    if(wanted>have.length)run.add("options",run.ask({id:"battle-master-maneuvers",title:"Manobras do Mestre de Batalha",min:Math.min(due,wanted-have.length),max:wanted-have.length,options:BATTLE_MASTER_MANEUVERS.map(m=>({...m,id:`bm-maneuver:${m.id}`,...(have.includes(`bm-maneuver:${m.id}`)?{locked:"Já conhece"}:{})}))}));
+  }
+  if(subclass==="hb-s-fighter-samurai")savingProficiency(7,"wis",["int","cha"]);
+  if(subclass==="hb-s-ranger-gloom-stalker")savingProficiency(7,"wis",["int","cha"]);
+  if(subclass==="hb-s-cleric-knowledge")savingProficiency(6,"int",ABILITY_IDS.filter(id=>id!=="int"));
   switch (classId) {
     case "artificer":
       if(now(3)&&subclass){
@@ -108,10 +159,9 @@ export function classChoices(run: Run, before: number) {
     case "druid": {
       if (pickOne(1, "primal-order", "Ordem Primitiva") === "primal-order:magician") run.fresh.add("bonus-cantrips");
       pickOne(7, "elemental-fury", "Fúria Elemental");
-      const { min, max } = shortage(FORMS, level, before, listOf(run.sheet, "forms").length), cr = level >= 8 ? 1 : level >= 4 ? 0.5 : 0.25;
-      run.add("forms", run.ask({ id: "forms", title: "Formas de Forma Selvagem", hint: "Rato, cavalo de montaria, aranha e lobo são as sugestões do SRD. Uma pode mudar a cada descanso longo.", min, max,
-        options: max ? [...BEASTS.values()].sort((a, b) => a.cr - b.cr).map(b => ({ id: b.id, name: b.name, summary: b.fly ? "Voa" : "", group: `ND ${b.cr === 0.125 ? "1/8" : b.cr === 0.25 ? "1/4" : b.cr === 0.5 ? "1/2" : b.cr}`,
-          ...(run.has("forms", b.id) ? { locked: "Você já conhece" } : b.cr > cr ? { locked: b.cr > 1 ? "Forte demais para Forma Selvagem" : `Exige nível ${b.cr > 0.5 ? 8 : 4}` } : b.fly && level < 8 ? { locked: "Formas que voam exigem nível 8" } : {}) })) : [] }));
+      const { min, max } = shortage(FORMS, level, before, listOf(run.sheet, "forms").length);
+      run.add("forms",run.ask({id:"forms",title:"Formas de Forma Selvagem",hint:"Uma forma pode ser trocada a cada descanso longo.",min,max,
+        options:max?wildShapeOptions(level,subclass,listOf(run.sheet,"forms")):[]}));
       break;
     }
     case "fighter":

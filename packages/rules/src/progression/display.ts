@@ -6,6 +6,7 @@ import { alwaysPrepared, classLevelsOf, listOf, traitsOf } from "./derive.ts";
 import { FEATS, OPTIONS } from "./features-pt.ts";
 import { EMPTY_SUPPLEMENTAL, supplementalFeatName, type SupplementalCatalog } from "./supplemental.ts";
 import { BLOOD_HUNTER_CURSES, BLOOD_HUNTER_RITES, BLOOD_HUNTER_PATRONS, BLOOD_HUNTER_MUTAGENS } from "./blood-hunter.ts";
+import {BATTLE_MASTER_MANEUVERS} from "./reviewed-martials.ts";
 import { invocationName } from "./invocations.ts";
 import { BACKGROUND_NAMES, LINEAGE_TEXT, SPECIES_TEXT, TRAIT_TEXT } from "./origins-pt.ts";
 import { METAMAGIC } from "./options-pt.ts";
@@ -21,6 +22,7 @@ function optionName(id: string): string {
   const found = OPTIONS[id];
   if (found) return found[0];
   const [kind, value] = id.split(":") as [string, string];
+  if(kind==="bm-maneuver")return BATTLE_MASTER_MANEUVERS.find(m=>m.id===value)?.name??id;
   if (kind === "bh-curse") return "Maldição de Sangue: " + (BLOOD_HUNTER_CURSES.find(([k])=>k===value)?.[1] ?? value);
   if (kind === "bh-rite") return BLOOD_HUNTER_RITES.find(r=>r.id===value)?.name ?? id;
   if (kind === "bh-patron") return "Patrono: " + (BLOOD_HUNTER_PATRONS.find(([k])=>k===value)?.[1] ?? value);

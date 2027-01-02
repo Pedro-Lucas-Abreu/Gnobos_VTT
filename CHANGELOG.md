@@ -36,3 +36,4 @@
 - Consulta compacta de detalhes das magias durante criação e avanço, com resumo em português, alcance, componentes e custos antes de selecionar.
 - Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).
 - Artífice (2025) e Caçador de Sangue (2022, parceiro/homebrew) passam a integrar criação e avanço multiclasse; catálogo com 14 classes e 166 subclasses únicas. Seis especializações de Artífice, quatro ordens do Caçador e 14 subclasses adicionais recebem progressão estruturada, escolhas e/ou benefícios revisados, mantendo efeitos especiais explícitos como manuais.
+- Mais 70 subclasses com progressão estruturada em português, preservando 166 identidades únicas. Escolhas de manobras, treinamento, resistências/imunidades, vantagens, ataques extras e escolas de magia; Forma Selvagem da Lua com ND por nível de druida e troca de uma forma no descanso longo.

@@ -6,6 +6,7 @@ import {
 import { ARMOR, CATALOG, SPECIES, reviewedCastingSubclass, subclassFor, type ClassTable, type TraitRef, type WeaponRef } from "./catalog.ts";
 
 import {ARTIFICER_SUBCLASS_TRAINING,ARTIFICER_EXTRA_ATTACK_SUBCLASSES} from "./artificer.ts";
+import {superiorityDice,psionicDice,zealotHealingDice} from "./reviewed-martials.ts";
 import {reviewedSubclassPassives} from "./reviewed-subclasses.ts";
 import { magicInitiateGrants, touchedFeatGrants } from "./feat-mechanics.ts";
 import { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
@@ -28,6 +29,12 @@ export function trainingOf(sheet: Sheet, entering?: ClassId): readonly string[] 
   const training = new Set<string>(sheet.classId ? CATALOG.classes[sheet.classId].training : []);
   for (const id of known) if (id !== sheet.classId) for (const item of MULTICLASS_TRAINING[id]) training.add(item);
   if(classLevelOf(sheet,"artificer")>=3)for(const item of ARTIFICER_SUBCLASS_TRAINING[subclassOf(sheet,"artificer")]??[])training.add(item);
+  const cleric=subclassOf(sheet,"cleric"), bard=subclassOf(sheet,"bard");
+  if(classLevelOf(sheet,"cleric")>=3){
+    if(["hb-s-cleric-forge","hb-s-cleric-tempest","hb-s-cleric-twilight","hb-s-cleric-nature","hb-s-cleric-order"].includes(cleric))training.add("heavy-armor");
+    if(["hb-s-cleric-tempest","hb-s-cleric-twilight","hb-s-cleric-death"].includes(cleric))training.add("martial-weapons");
+  }
+  if(classLevelOf(sheet,"bard")>=3&&bard==="hb-s-bard-valor"){training.add("medium-armor");training.add("shields");training.add("martial-weapons");}
   const options = listOf(sheet, "options");
   if (options.includes("divine-order:protector")) { training.add("martial-weapons"); training.add("heavy-armor"); }
   if (options.includes("primal-order:warden")) { training.add("martial-weapons"); training.add("medium-armor"); }
@@ -159,12 +166,15 @@ export function armorClass(sheet: Sheet): number {
   const gear = listOf(sheet, "gear").map(id => ARMOR.get(id)).filter(a => a !== undefined);
   const shield = gear.some(a => a.kind === "shield") ? 2 : 0, worn = gear.filter(a => a.kind !== "shield");
   const mod = (a: AbilityId) => abilityMod(sheet.abilities[a]), defense = (listOf(sheet, "styles").includes("defense") || listOf(sheet, "feats").includes("defense")) ? 1 : 0;
-  const armored = worn.map(a => a.base + Math.min(a.dex, mod("dex")) + defense + shield);
+  const forge=classLevelOf(sheet,"cleric")>=6&&subclassOf(sheet,"cleric")==="hb-s-cleric-forge";
+  const armored = worn.map(a => a.base + Math.min(a.dex, mod("dex")) + defense + shield + Number(forge&&a.kind==="heavy"));
   if (armored.length) return Math.max(...armored);
   const bare = [10 + mod("dex") + shield];
   const defenseClass = classHistoryOf(sheet).find(id => id === "barbarian" || id === "monk");
   if (defenseClass === "barbarian") bare.push(10 + mod("dex") + mod("con") + shield);
   if (defenseClass === "monk" && !shield) bare.push(10 + mod("dex") + mod("wis"));
+  if (classLevelOf(sheet,"bard")>=3&&subclassOf(sheet,"bard")==="hb-s-bard-college-of-dance"&&!shield)bare.push(10+mod("dex")+mod("cha"));
+  if(classLevelOf(sheet,"paladin")>=3&&subclassOf(sheet,"paladin")==="hb-s-paladin-oath-of-the-noble-genies")bare.push(10+mod("dex")+mod("cha")+shield);
   if (isSubclass(sheet, "draconic-sorcery")) bare.push(10 + mod("dex") + mod("cha") + shield);
   return Math.max(...bare);
 }
@@ -172,7 +182,7 @@ export function armorClass(sheet: Sheet): number {
 export const attacksPerAction = (sheet: Sheet): number => {
   const fighter = classLevelOf(sheet, "fighter");
   const art=classLevelOf(sheet,"artificer")>=5&&ARTIFICER_EXTRA_ATTACK_SUBCLASSES.has(subclassOf(sheet,"artificer"));
-  return Math.max(art?2:1,1 + Number(fighter >= 5) + Number(fighter >= 11) + Number(fighter >= 20),
+  return Math.max(art?2:1,(classLevelOf(sheet,"bard")>=6&&subclassOf(sheet,"bard")==="hb-s-bard-valor"||classLevelOf(sheet,"wizard")>=6&&subclassOf(sheet,"wizard")==="hb-s-wizard-bladesinger")?2:1,1 + Number(fighter >= 5) + Number(fighter >= 11) + Number(fighter >= 20),
     (["barbarian", "monk", "paladin", "ranger", "blood-hunter"] as const).some(id => classLevelOf(sheet, id) >= 5) ? 2 : 1);
 };
 
@@ -194,6 +204,10 @@ export function resourcesOf(sheet: Sheet): [label: string, value: string][] {
       const value = column[level - 1], known = RESOURCES[key];
       if (known && value) found.push([multi ? `${known[0]} (${CLASS_NAMES[id]})` : known[0], known[1]?.(value) ?? String(value)]);
     }
+    const sub=subclassOf(sheet,id);
+    if(sub==="hb-s-fighter-battle-master"&&level>=3){const d=superiorityDice(level);found.push(["Dados de superioridade (controle manual)",`${d.count}d${d.faces}`]);}
+    if((sub==="hb-s-fighter-psi-warrior"||sub==="hb-s-rogue-soulknife")&&level>=3){const d=psionicDice(level);found.push(["Dados de energia psiônica (controle manual)",`${d.count}d${d.faces}`]);}
+    if(sub==="hb-s-barbarian-zealot"&&level>=3)found.push(["Reserva de cura do Fanático (controle manual)",`${zealotHealingDice(level)}d12`]);
     if (id === "paladin") found.push(["Reserva de Cura pelas Mãos", `${level * 5} PV`]);
   }
   return found;

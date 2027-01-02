@@ -1,9 +1,10 @@
 /** Long-rest choices (SRD 5.2.1). This module changes selections, not rest resources or timing. */
 import { CLASS_NAMES, parseRestPreparationPicks, type ClassId, type Sheet } from "../../../protocol/src/index.ts";
 import { CATALOG, SPELLS, spellNamePt, type SpellRef } from "./catalog.ts";
-import { classLevelOf, classLevelsOf, classListOf, validClassHistory } from "./class-levels.ts";
+import { classLevelOf, classLevelsOf, classListOf, validClassHistory, subclassOf } from "./class-levels.ts";
 import type { Option } from "./choices.ts";
 import { alwaysPreparedForClass, classSlotsOf } from "./derive.ts";
+import {wildShapeOptions} from "./wild-shape.ts";
 import { SCHOOL_NAMES } from "./gear-pt.ts";
 
 const FULL = ["artificer", "cleric", "druid", "wizard"] as const;
@@ -20,6 +21,7 @@ export type RestPreparationClass = Readonly<{
   current: readonly string[];
   options: readonly Option[];
   alwaysPrepared: readonly Option[];
+  forms?: Readonly<{current:readonly string[];options:readonly Option[];limit:number}>;
   cantrips?: Readonly<{ current: readonly string[]; options: readonly Option[]; limit: number }>;
 }>;
 export type RestPreparationPlan = Readonly<{
@@ -52,6 +54,7 @@ function preparationClasses(sheet: Sheet): RestPreparationClass[] {
       classId, classLevel, mode:(FULL as readonly string[]).includes(classId)?"all":"one", limit:table.prepared[classLevel-1] ?? 0,
       current, alwaysPrepared:[...always].map(alwaysOption),
       options:options(spell => spell.level > 0 && spell.level <= top && spell.classes.includes(classId) && !always.has(spell.id) && (!book || book.has(spell.id))),
+      ...(classId==="druid"&&classLevel>=2?{forms:{current:classListOf(sheet,classId,"forms"),limit:classLevel>=8?8:classLevel>=4?6:4,options:wildShapeOptions(classLevel,subclassOf(sheet,classId)).filter(o=>!o.locked)}}:{}),
       ...((classId === "wizard" || classId === "artificer") ? { cantrips:{
         current:classListOf(sheet, classId, "cantrips"), limit:table.cantrips[classLevel-1] ?? 0,
         options:options(spell => !spell.level && spell.classes.includes(classId) && !always.has(spell.id)),
@@ -70,7 +73,7 @@ function checkSelection({current,options,limit}: Pick<RestPreparationClass,"curr
   }
 }
 
-type Replacement = Readonly<Partial<Record<"spells"|"cantrips",readonly string[]>>>;
+type Replacement = Readonly<Partial<Record<"spells"|"cantrips"|"forms",readonly string[]>>>;
 function replaceLists(sheet: Sheet, updates: ReadonlyMap<ClassId,Replacement>): Sheet {
   const hero=sheet.hero;
   if (!hero || !updates.size) return sheet;
@@ -83,7 +86,7 @@ function replaceLists(sheet: Sheet, updates: ReadonlyMap<ClassId,Replacement>): 
     progress[classId]={...prior,lists:{...prior.lists,...lists}};
   }
   const aggregate={...hero.lists};
-  for(const key of ["spells","cantrips"] as const) if([...updates.values()].some(update=>Object.hasOwn(update,key))) {
+  for(const key of ["spells","cantrips","forms"] as const) if([...updates.values()].some(update=>Object.hasOwn(update,key))) {
     aggregate[key]=[...new Set(Object.keys(classLevelsOf(sheet)).flatMap(id=>progress[id as ClassId]?.lists[key]??[]))];
   }
   return {...sheet,hero:{...hero,classProgress:progress,lists:aggregate}};
@@ -96,7 +99,7 @@ export function planRestPreparation(sheet: Sheet, rawPicks: unknown = {}): RestP
   const picks=parseRestPreparationPicks(rawPicks);
   if(!picks) return failure("Escolhas de preparação inválidas.");
   const entries=Object.entries(picks.prepared??{});
-  if(!entries.length && picks.wizardCantrips===undefined && picks.artificerCantrips===undefined) return {classes,sheet};
+  if(!entries.length && picks.wizardCantrips===undefined && picks.artificerCantrips===undefined && picks.druidForms===undefined) return {classes,sheet};
   if(!sheet.hero) return failure("A ficha ainda não tem escolhas de classe registradas.");
   if(!validClassHistory(sheet)) return failure("O histórico de classes não corresponde ao nível do personagem.");
   if(sheet.hero.classProgress && Object.keys(classLevelsOf(sheet)).some(id=>!sheet.hero!.classProgress![id as ClassId]))
@@ -122,6 +125,14 @@ export function planRestPreparation(sheet: Sheet, rawPicks: unknown = {}): RestP
     const error=checkSelection(cantrips,picks.artificerCantrips,"one","Artífice · truques");
     if(error) return failure(error);
     updates.set("artificer",{...updates.get("artificer"),cantrips:[...picks.artificerCantrips]});
+  }
+  if(picks.druidForms!==undefined){
+    const forms=classes.find(c=>c.classId==="druid")?.forms;
+    if(!forms)return failure("Só druidas com Forma Selvagem podem trocar uma forma.");
+    const next=picks.druidForms;
+    if(next.length!==forms.current.length||next.length>forms.limit||forms.current.filter(id=>!next.includes(id)).length>1||next.filter(id=>!forms.current.includes(id)).length>1)return failure("Forma Selvagem: só uma troca por descanso longo.");
+    if(next.some(id=>!forms.options.some(o=>o.id===id)))return failure("Forma Selvagem: criatura fora dos limites de ND ou voo do nível de druida.");
+    updates.set("druid",{...updates.get("druid"),forms:[...next]});
   }
   return {classes,sheet:replaceLists(sheet,updates)};
 }

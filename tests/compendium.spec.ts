@@ -42,11 +42,11 @@ test("classes and feats can be read at the table",async({page})=>{
   await expect(subclasses).toHaveCount(1);
   await subclasses.first().click();
   await expect(page.getByRole("heading",{name:/Fogo Selvagem/})).toBeVisible();
-  await expect(page.locator(".rules-detail").getByText(/2014.*Aplicação manual/)).toBeVisible();
+  await expect(page.locator(".rules-detail").getByText(/Magias de subclasse do catálogo SRD preparadas automaticamente/)).toBeVisible();
   await page.getByRole("searchbox",{name:"Buscar"}).fill("Círculo das Estrelas");
   await expect(subclasses).toHaveCount(1);
   await subclasses.first().click();
   await expect(page.getByRole("heading",{name:/Círculo das Estrelas/})).toBeVisible();
-  await expect(page.locator(".rules-detail").getByText(/2024.*Aplicação manual/)).toBeVisible();
+  await expect(page.locator(".rules-detail").getByText(/Mapa estelar.*segurar o mapa/)).toBeVisible();
   expect(errors).toEqual([]);
 });

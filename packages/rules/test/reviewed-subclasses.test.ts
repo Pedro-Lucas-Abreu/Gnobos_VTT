@@ -8,7 +8,7 @@ import data from "../src/data/srd-5.2-progression.ts";
 
 const rows=Object.entries(REVIEWED_SUBCLASSES).flatMap(([classId,subclasses])=>subclasses.map(row=>({classId,...row})));
 test("reviewed subclass lineage IDs match the existing table catalog, without collisions",()=>{
-  assert.equal(rows.length,14);
+  assert.equal(rows.length,84);
   assert.equal(new Set(rows.map(s=>s.id)).size,rows.length);
   for(const row of rows){
     const old=DEFAULT_SUBCLASSES.find(s=>row.id===`hb-s-${s.classId}-${s.lineage}`);
@@ -34,7 +34,7 @@ test("automatic spell access contains only actual SRD spells of valid circles fo
       for(const id of ids){
         const record=bySpell.get(id);
         assert.ok(record,`${row.id}: ${id}`);
-        assert.ok(!record.level||(slots[record.level-1]??0)>0,`${row.id}: ${id}, level ${level}`);
+        assert.ok(!record.level||slots.some((count,index)=>count>0&&index+1>=record.level),`${row.id}: ${id}, level ${level}`);
         assert.ok(!seen.has(id),`${row.id}: duplicated ${id}`);
         seen.add(id);
       }

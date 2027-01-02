@@ -37,15 +37,17 @@ function cantrips(run: Run, before: number) {
 }
 
 function spellbook(run: Run, before: number) {
-  const { level } = run.sheet, top = topSlot(run.sheet), evoker = run.sheet.hero!.subclass === "evoker";
+  const { level } = run.sheet, top = topSlot(run.sheet);
+  const schools: Record<string,string>={evoker:"evocation","hb-s-wizard-abjurer":"abjuration","hb-s-wizard-diviner":"divination","hb-s-wizard-illusionist":"illusion","hb-s-wizard-conjurer":"conjuration","hb-s-wizard-enchanter":"enchantment","hb-s-wizard-necromancer":"necromancy","hb-s-wizard-transmuter":"transmutation"};
+  const school=schools[run.sheet.hero!.subclass];
   const inBook = (wanted: Filter, limit: number) => CATALOG.spells.filter(s => s.level > 0 && s.classes.includes("wizard") && wanted(s))
     .sort((a, b) => a.level - b.level).map((s): Option => ({ ...spellOption(run, s, limit, new Set()), ...(run.has("book", s.id) ? { locked: "Já está no grimório" } : {}) }));
   const opened = !before || top > slotsOf({ ...run.sheet, level: before }).filter(Boolean).length;
-  const gift = !evoker ? 0 : level === 3 ? 2 : level > 3 && opened ? 1 : 0;
-  const free = gift ? run.ask({ id: "book-evocation", title: "Grimório: evocação grátis", hint: "Presente do Sábio da Evocação.", max: gift, options: inBook(s => s.school === "evocation", level === 3 ? 2 : top) }) : [];
+  const gift = !school ? 0 : level === 3 ? 2 : level > 3 && opened ? 1 : 0;
+  const free = gift ? run.ask({ id: `book-${school}`, title: `Grimório: ${(SCHOOL_NAMES[school!]??school!).toLocaleLowerCase("pt-BR")} grátis`, hint: "Benefício de especialização da subclasse.", max: gift, options: inBook(s => s.school === school, level === 3 ? 2 : top) }) : [];
   run.add("book", free);
   // Two at level 3, then one for each new spell level after the second.
-  const gifts = evoker && level >= 3 ? top : 0;
+  const gifts = school && level >= 3 ? top : 0;
   const max = Math.max(0, 6 + 2 * (level - 1) + gifts - listOf(run.sheet, "book").length - (gift - free.length));
   run.add("book", run.ask({ id: "book", title: "Magias para o grimório", hint: "O grimório guarda o que você sabe; depois você escolhe quais preparar.", min: Math.min(before ? 2 : 6, max), max, options: inBook(() => true, top) }));
 }

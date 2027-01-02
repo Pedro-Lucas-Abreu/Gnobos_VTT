@@ -1,4 +1,5 @@
 import { reach } from "../../../packages/world/src/hex.ts";
+import {sheetCheckAdvantage} from "../../../packages/rules/src/progression/checks.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
 import { castingSourcesFor, freeSpellGrants, resolveCastingSource, migrateFreeUseKey } from "../../../packages/rules/src/progression/casting-sources.ts";
@@ -222,10 +223,11 @@ export class Combat {
    */
   private harm(id: string, type: DamageKind, amount: number, ignoreResistance = false): number {
     const stats = this.statsOf(id), held = this.conditions.get(id) ?? [];
-    const resist = resistsAll(held) ? [...DAMAGE_TYPES] : [...new Set([...stats.resist ?? [], ...this.effects(id).resist])];
+    const effects=this.effects(id);
+    const resist = resistsAll(held) ? [...DAMAGE_TYPES] : [...new Set([...stats.resist ?? [], ...effects.resist])];
     let dealt = 0;
     this.update(id, c => {
-      const result = applyDamage({ ...c, resistance: ignoreResistance ? resist.filter(t => t !== type) : resist, immunity: [...stats.immune ?? []], vulnerability: [...stats.vulnerable ?? []] }, [{ type, amount }]);
+      const result = applyDamage({ ...c, resistance: ignoreResistance ? resist.filter(t => t !== type) : resist, immunity: [...new Set([...stats.immune??[],...effects.immune])], vulnerability: [...stats.vulnerable ?? []] }, [{ type, amount }]);
       dealt = result.total;
       return { ...result.combatant, resistance: c.resistance, immunity: c.immunity, vulnerability: c.vulnerability };
     });
@@ -278,7 +280,9 @@ export class Combat {
     const ids = [...this.host.heroes().map(h => h.id), ...this.npcs.keys()];
     if (this.encounter || !ids.length) return false;
     const rolled = ids.map(id => {
-      const total = Math.max(-100, Math.min(100, rollExpression("1d20").total + this.statsOf(id).initiative - this.penalty(id)));
+      const sheet=this.npcs.has(id)?undefined:this.host.sheetOf?.(id);
+      const mode=sheet?sheetCheckAdvantage(sheet,"initiative","normal"):"normal";
+      const total = Math.max(-100, Math.min(100, rollExpression("1d20",mode).total + this.statsOf(id).initiative - this.penalty(id)));
       return { id, total };
     }).sort((a, b) => b.total - a.total);
     this.encounter = { schemaVersion: 1, round: 1, turn: 0, combatants: rolled.map(r => this.combatant(r.id, r.total)) };
