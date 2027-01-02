@@ -116,7 +116,7 @@ export type FighterViewV1 = Readonly<{
   /** Exact numbers: the master sees all, players see only the party's. */
   hp?: number; stats?: StatBlock; build?: Build; slots?: SlotPools; castingSources?: Readonly<Record<string,readonly CastingSourceView[]>>; freeSpells?: readonly FreeSpellView[]; slotUsedThisTurn?: boolean;
   /** Abilities to switch on, sent to the master and to the character's own player. */
-  toggles?: readonly { id: string; name: string; on: boolean; left: number; instant?: boolean }[];
+  toggles?: readonly { id: string; name: string; on: boolean; left: number; instant?: boolean; mode?: "heal" | "manual-die"; die?: number }[];
   /** What can be done with the reaction right now; for the master and the character's own player. */
   reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean; freeShield?: boolean }>;
 }>;

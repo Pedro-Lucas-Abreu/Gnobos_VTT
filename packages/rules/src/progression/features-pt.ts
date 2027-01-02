@@ -93,7 +93,7 @@ export const FEATURES: Readonly<Record<string, Text>> = {
   "champion-additional-fighting-style": ["Estilo de Luta Adicional", "Mais um talento de estilo de luta."],
   "champion-heroic-warrior": ["Guerreiro Heroico", "Em combate, ganhe Inspiração Heroica ao começar o turno sem ela."],
   "champion-superior-critical": ["Crítico Superior", "Seus ataques são críticos com 18, 19 ou 20."],
-  "champion-survivor": ["Sobrevivente", "Vantagem contra a morte e cura no início do turno enquanto estiver com metade dos PV ou menos."],
+  "champion-survivor": ["Sobrevivente", "Cura automática no início do turno enquanto tiver pelo menos 1 PV e até metade do máximo. Benefícios em testes contra a morte permanecem manuais."],
   // Monk
   "monk-martial-arts": ["Artes Marciais", "Lute com Destreza, use o dado marcial e ataque desarmado com a ação bônus."],
   "monk-unarmored-defense": ["Defesa sem Armadura", "Sem armadura nem escudo, sua CA é 10 + Destreza + Sabedoria."],

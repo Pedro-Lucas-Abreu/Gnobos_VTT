@@ -44,7 +44,7 @@ export function registerMartialSubclasses(reviewed:ReviewedBuilder):Partial<Reco
   ];
   const fighter=[
     reviewed("fighter","battle-master","Mestre de Batalha (Battle Master)",2024,roll20("Battle Master"),[
-      [3,"superiority","Superioridade de combate","Escolha três manobras inicialmente e mais duas nos níveis 7, 10 e 15. A ficha exibe a capacidade de dados; resolução e gasto das manobras manuais."],
+      [3,"superiority","Superioridade de combate","Escolha três manobras inicialmente e mais duas nos níveis 7, 10 e 15. A ficha exibe a capacidade de dados; o combate registra gasto e rolagem do dado, enquanto a resolução da manobra e seu custo de ação/reação são manuais."],
       [3,"student","Estudante da guerra","O avanço permite escolher proficiência em ferramenta de artesão e uma perícia da lista inicial de Guerreiro."],
       [7,"enemy","Conheça o inimigo",manual+"investiga defesas de criatura próxima; pode recuperar o uso gastando dado de superioridade."],
       [10,"improved-superiority","Superioridade aprimorada","Dados de superioridade passam a d10."],

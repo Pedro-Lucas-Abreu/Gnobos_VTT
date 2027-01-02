@@ -10,6 +10,7 @@ import { listOf } from "./progression/derive.ts";
 import { classLevelOf } from "./progression/class-levels.ts";
 import { featIsOwned, featModifiers, hasGreatWeaponMaster } from "./progression/feat-mechanics.ts";
 import {reviewedSubclassPassives} from "./progression/reviewed-subclasses.ts";
+import {superiorityDice} from "./progression/reviewed-martials.ts";
 import {classLevelsOf,subclassOf} from "./progression/class-levels.ts";
 import type { Resolved } from "./dice/roller.ts";
 
@@ -29,9 +30,9 @@ export type Effect = {
   resist?: readonly DamageKind[];
   /**
    * Present when it has to be switched on, with limited uses until a long rest. It costs a
-   * bonus action and stays on, unless `instant`: then it gives one more action right away.
+   * bonus action and stays on, unless instant. Instant effects have their own activation rules.
    */
-  toggle?: { uses: (sheet: Sheet) => number; instant?: boolean };
+  toggle?: { uses: (sheet: Sheet) => number; instant?: boolean; mode?: "heal" | "manual-die"; die?: (sheet: Sheet) => number; shortRest?: "all" | "one" };
 };
 
 export const EFFECTS: readonly Effect[] = [
@@ -42,11 +43,20 @@ export const EFFECTS: readonly Effect[] = [
     id: "rage", name: "Fúria", resist: ["bludgeoning", "piercing", "slashing"],
     damage: c => c.strength ? Number(CATALOG.classes.barbarian.resources.rage_damage_bonus?.[classLevelOf(c.sheet, "barbarian") - 1] ?? 0) : 0,
     when: c => classLevelOf(c.sheet, "barbarian") >= 1 && !listOf(c.sheet, "gear").some(id => ARMOR.get(id)?.kind === "heavy"),
-    toggle: { uses: sheet => Number(CATALOG.classes.barbarian.resources.rage_count?.[classLevelOf(sheet, "barbarian") - 1] ?? 0) },
+    toggle: { uses: sheet => Number(CATALOG.classes.barbarian.resources.rage_count?.[classLevelOf(sheet, "barbarian") - 1] ?? 0), shortRest: "one" },
   },
   {
     id: "action-surge", name: "Surto de Ação", when: c => classLevelOf(c.sheet, "fighter") >= 2,
-    toggle: { uses: sheet => classLevelOf(sheet, "fighter") >= 17 ? 2 : 1, instant: true },
+    toggle: { uses: sheet => classLevelOf(sheet, "fighter") >= 17 ? 2 : 1, instant: true, shortRest: "all" },
+  },
+  {
+    id: "second-wind", name: "Retomar o Fôlego", when: c => classLevelOf(c.sheet, "fighter") >= 1,
+    toggle: { uses: sheet => Number(CATALOG.classes.fighter.resources.second_wind_uses?.[classLevelOf(sheet,"fighter")-1] ?? 0), instant: true, mode: "heal", shortRest: "one" },
+  },
+  {
+    id: "superiority-die", name: "Dado de superioridade (resolver manobra)", 
+    when: c => classLevelOf(c.sheet,"fighter") >= 3 && subclassOf(c.sheet,"fighter") === "hb-s-fighter-battle-master",
+    toggle: { uses: sheet => superiorityDice(classLevelOf(sheet,"fighter")).count, die: sheet => superiorityDice(classLevelOf(sheet,"fighter")).faces, instant: true, mode: "manual-die", shortRest: "all" },
   },
 ];
 

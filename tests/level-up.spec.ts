@@ -251,6 +251,17 @@ test("a Battle Master chooses and saves three maneuvers at level 3",async({brows
     await p.getByText(/Classes, traços e magias/).click();
     await expect(p.locator(".hero-summary")).toContainText("Emboscada");
     await expect(p.locator(".hero-summary")).toContainText("Aparar");
+    await p.getByRole("button",{name:"Voltar à mesa"}).click();
+    await p.getByRole("tab",{name:"Combate"}).click();
+    await p.getByRole("region",{name:"Combate"}).getByRole("button",{name:/^Guerreiro.*PV/}).click({timeout:10000});
+    const die=p.getByRole("button",{name:/Dado de superioridade/});
+    await expect(die).toContainText("4d8");
+    await die.click();await expect(die).toContainText("3d8");
+    await expect(p.getByText(/d8 = [1-8]\./)).toBeVisible();
+    await gm.getByRole("tab",{name:"Combate"}).click();
+    await gm.getByRole("button",{name:"Descanso curto",exact:true}).click();
+    await expect(die).toContainText("4d8");
+
     expect(errors).toEqual([]);
   } finally {await gm.close();await p.close();}
 });

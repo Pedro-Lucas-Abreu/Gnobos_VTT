@@ -211,7 +211,7 @@ export function resourcesOf(sheet: Sheet): [label: string, value: string][] {
       if (known && value) found.push([multi ? `${known[0]} (${CLASS_NAMES[id]})` : known[0], known[1]?.(value) ?? String(value)]);
     }
     const sub=subclassOf(sheet,id);
-    if(sub==="hb-s-fighter-battle-master"&&level>=3){const d=superiorityDice(level);found.push(["Dados de superioridade (controle manual)",`${d.count}d${d.faces}`]);}
+    if(sub==="hb-s-fighter-battle-master"&&level>=3){const d=superiorityDice(level);found.push(["Dados de superioridade (capacidade máxima)",`${d.count}d${d.faces}`]);}
     if((sub==="hb-s-fighter-psi-warrior"||sub==="hb-s-rogue-soulknife")&&level>=3){const d=psionicDice(level);found.push(["Dados de energia psiônica (controle manual)",`${d.count}d${d.faces}`]);}
     if(sub==="hb-s-barbarian-zealot"&&level>=3)found.push(["Reserva de cura do Fanático (controle manual)",`${zealotHealingDice(level)}d12`]);
     if(sub==="hb-s-fighter-sorrow-knight"&&level>=3)found.push(["Dados de desespero (controle manual)",level>=15?"5d12":level>=10?"4d10":"3d8"]);

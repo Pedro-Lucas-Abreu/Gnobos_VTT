@@ -82,3 +82,12 @@ Limites: os 166 candidatos de subclasses da investigação #53/#54 são metadado
 - Talentos e expansão do catálogo de magias não foram alterados nesta etapa.
 
 - Validação: 288 testes Node, typecheck, build e 3 E2E (compêndio com Espadachim/Monge Místico, Mestre de Batalha e descanso de Mago) aprovados; aviso conhecido de bundle grande.
+
+## Décima terceira etapa — recursos ativos de Guerreiro e Bárbaro
+- Retomar o Fôlego: cura de 1d10 + nível individual de Guerreiro, limitada aos PV máximos; usa uma ação bônus em combate e uma carga. Fora do combate pode ser utilizado na ficha do participante. O servidor rejeita uso sem carga, com PV completos, fora do turno ou por personagem incapacitado; não permite gastar por outro jogador. Descanso curto recupera uma carga; longo, todas. Uso para testes e movimentação tática continua manual.
+- Fúria recupera uma carga por descanso curto e encerra efeitos ativos; Surto de Ação recupera todas as cargas. Descanso longo mantém a recuperação integral. Não altera a política de duração de Fúria durante combate.
+- Mestre de Batalha: reserva de dados de superioridade por nível individual, com gasto e rolagem no servidor, contagem privada ao jogador e ao mestre, persistência no backup e recuperação integral em descanso curto/longo. A manobra, o custo de ação/reação, a escolha de usar d8 gratuito a partir do nível 15 e efeitos no alvo continuam adjudicados pela mesa; o botão não presume que um ataque ou teste ocorreu.
+- Campeão: Sobrevivente de nível 18 recupera 5 + modificador de Constituição no início do seu turno, quando tem PV positivos e com no máximo metade dos PV. Não revive personagens com 0 PV nem se repete por atualização de tela/restauração. Testes contra a morte continuam manuais.
+- Catálogos inalterados: 14 classes, 143/166 subclasses estruturadas (23 referências manuais), 32/277 talentos revisados, 339 magias SRD nesta branch. PR #57 de magias continua separado.
+- Validação de domínio/servidor: 292 testes aprovados, typecheck e build aprovados (aviso conhecido de bundle).
+- Navegador Chromium (Playwright): cenário Mestre de Batalha com escolha de manobras, gasto de d8, sincronização e recuperação por descanso curto do mestre aprovado; primeira execução precisou ajustar a navegação do teste de volta à mesa.

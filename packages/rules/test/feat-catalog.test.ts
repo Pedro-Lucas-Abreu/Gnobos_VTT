@@ -82,7 +82,7 @@ test("style feats stored independently work in combat and do not double stack", 
 
 test("rage uses barbarian levels and class action surge remains available after multiclassing", () => {
   const sheet: Sheet = { ...character("greatsword"), level: 8, hero: hero({ classHistory: ["fighter", "fighter", "barbarian", "barbarian", "barbarian", "barbarian", "barbarian", "barbarian"] }) };
-  assert.deepEqual(togglesOf(sheet).map(t => t.id), ["rage", "action-surge"]);
+  assert.deepEqual(togglesOf(sheet).map(t => t.id), ["rage", "action-surge", "second-wind"]);
   assert.equal(attackEffects(sheet, new Set(["rage"])).damage, 2);
 });
 

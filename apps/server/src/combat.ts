@@ -1,14 +1,15 @@
 import { reach } from "../../../packages/world/src/hex.ts";
 import {championCriticalThreshold,assassinFirstRoundAdvantage} from "../../../packages/rules/src/progression/subclass-combat.ts";
 import {sheetCheckAdvantage} from "../../../packages/rules/src/progression/checks.ts";
+import { classLevelOf, subclassOf } from "../../../packages/rules/src/progression/class-levels.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
 import { castingSourcesFor, freeSpellGrants, resolveCastingSource, migrateFreeUseKey } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { featIsOwned } from "../../../packages/rules/src/progression/feat-mechanics.ts";
-import { attackEffects, togglesOf, heavyWeaponDamageBonus } from "../../../packages/rules/src/effects.ts";
+import { attackEffects, togglesOf, heavyWeaponDamageBonus, EFFECTS } from "../../../packages/rules/src/effects.ts";
 import type { Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, abilityMod, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -154,6 +155,7 @@ export class Combat {
     const next = active(this.encounter);
     this.encounter = replaceCombatant(this.encounter, { ...next, resources: { movement: next.speed, action: 1, bonus: 1, reaction: 1 } });
     this.unguard(this.active()!);
+    this.beginTurn();
     this.skipIdle();
   }
   /** Fighters that are no longer at the table, after a restart, cannot come back. */
@@ -205,9 +207,22 @@ export class Combat {
     if (this.state.turn !== turn) this.state = { ...this.state, turn, swings: 0, surged: false, surgeLeft:false, cast: false, savageUsed: [], slotUsers: [] };
     return this.state;
   }
+  /** Start-of-turn regeneration, never triggered by viewing or reconnecting. */
+  private beginTurn() {
+    const id = this.active();
+    if (!id || this.npcs.has(id) || !this.host.heroes().some(h=>h.id===id)) return;
+    const sheet = this.host.sheetOf?.(id), hp = this.hpOf(id);
+    if (!sheet || subclassOf(sheet,"fighter") !== "champion" || classLevelOf(sheet,"fighter") < 18 ||
+        hp <= 0 || hp > this.statsOf(id).hpMax / 2) return;
+    const amount = Math.max(0, 5 + abilityMod(sheet.abilities.con));
+    this.update(id, c=>heal(c,amount));
+    const gained = this.hpOf(id)-hp;
+    if (gained) this.record(`${this.nameOf(id)}: Sobrevivente recuperou ${gained} PV.`);
+  }
   private advance() {
     this.encounter = nextTurn(this.encounter!);
     this.unguard(active(this.encounter).id);
+    this.beginTurn();
   }
   private attacksOf(id: string) {
     const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id), build = this.builds.get(id);
@@ -290,6 +305,7 @@ export class Combat {
     }).sort((a, b) => b.total - a.total);
     this.encounter = { schemaVersion: 1, round: 1, turn: 0, combatants: rolled.map(r => this.combatant(r.id, r.total)) };
     this.record("Combate iniciado.");
+    this.beginTurn();
     this.skipIdle();
     return true;
   }
@@ -578,11 +594,30 @@ export class Combat {
         const effect = sheet && togglesOf(sheet).find(e => e.id === command.effect);
         if (!effect) return "Este personagem não tem essa habilidade.";
         const others = (this.on.get(id) ?? []).filter(e => e !== effect.id);
-        if (!command.on) { this.on.set(id, others); return; }
+        if (!command.on) { if (effect.toggle?.instant) return "Esta habilidade não pode ser desativada."; this.on.set(id, others); return; }
         if (this.on.get(id)?.includes(effect.id)) return;
         const key = this.usesKey(id, effect.id), used = this.spent.get(key) ?? 0;
-        if (this.hpOf(id) === 0) return "Caído não pode fazer isso.";
+        if (!this.canAct(id)) return "Você não pode agir agora.";
         if (used >= effect.uses) return "Sem usos. O mestre pode conceder um descanso.";
+        if (effect.toggle?.mode === "heal") {
+          if (this.encounter && this.active() !== id) return "Aguarde o seu turno.";
+          if (this.hpOf(id) >= this.statsOf(id).hpMax) return "Os PV já estão completos.";
+          if (this.encounter) {
+            try { this.encounter = spend(this.encounter, id, "bonus"); } catch { return "Sem ação bônus neste turno."; }
+          }
+          const before = this.hpOf(id), amount = rollExpression("1d10").total + classLevelOf(sheet!, "fighter");
+          this.update(id, c => heal(c, amount));
+          this.spent.set(key, used + 1);
+          const healed = this.hpOf(id) - before;
+          this.record(`${this.nameOf(id)}: ${effect.name}, recuperou ${healed} PV (rolagem + nível: ${amount}).`);
+          return;
+        }
+        if (effect.toggle?.mode === "manual-die") {
+          const faces = effect.toggle.die!(sheet!), result = rollExpression(`1d${faces}`).total;
+          this.spent.set(key, used + 1);
+          this.record(`${this.nameOf(id)}: ${effect.name}: d${faces} = ${result}. A mesa resolve a manobra e seu custo de ação/reação.`);
+          return;
+        }
         if (effect.toggle?.instant) {
           if (this.active() !== id) return this.encounter ? "Aguarde o seu turno." : "Só em combate.";
           const marks = this.now();
@@ -642,9 +677,20 @@ export class Combat {
         }
         // Consistent with Pact slots, the campaign rest also covers saved members
         // who are temporarily disconnected.
-        for(const id of new Set([...this.host.heroes().map(h=>h.id),...Array.from(this.spent.keys(),key=>key.split(":",1)[0]!) ]))
+        for(const id of new Set([...this.host.heroes().map(h=>h.id),...Array.from(this.spent.keys(),key=>key.split(":",1)[0]!) ])) {
           for(const grant of this.freeSpells(id))if(grant.recovery==="short")this.spent.delete(this.usesKey(id,grant.key));
-        this.record("Descanso curto: espaços de Pacto e Magias Assinatura recuperados. Outros recursos e Dados de Vida são resolvidos pelo mestre.");
+          for (const effect of EFFECTS) {
+            const key = this.usesKey(id, effect.id);
+            if (effect.toggle?.shortRest === "all") this.spent.delete(key);
+            if (effect.toggle?.shortRest === "one" && this.spent.has(key)) {
+              const left = Math.max(0, (this.spent.get(key) ?? 0) - 1);
+              if (left) this.spent.set(key, left); else this.spent.delete(key);
+            }
+          }
+          // A short rest exceeds the maximum duration of Rage.
+          this.on.delete(id);
+        }
+        this.record("Descanso curto: Pacto, Magias Assinatura, Surto de Ação e dados de superioridade recuperados; +1 uso de Fúria e Retomar o Fôlego. Demais recursos e Dados de Vida são resolvidos pelo mestre.");
         return;
       case "rest":
         if (this.encounter) return "Encerre o combate antes de descansar.";
@@ -712,7 +758,7 @@ export class Combat {
 
   private togglesFor(id: string) {
     const sheet = this.host.sheetOf?.(id), found = sheet ? togglesOf(sheet) : [];
-    return found.length ? { toggles: found.map(e => ({ id: e.id, name: e.name, on: !!this.on.get(id)?.includes(e.id) && this.hpOf(id) > 0, left: Math.max(0, e.uses - (this.spent.get(this.usesKey(id, e.id)) ?? 0)), ...(e.toggle?.instant ? { instant: true } : {}) })) } : {};
+    return found.length ? { toggles: found.map(e => ({ id: e.id, name: e.name, on: !!this.on.get(id)?.includes(e.id) && this.hpOf(id) > 0, left: Math.max(0, e.uses - (this.spent.get(this.usesKey(id, e.id)) ?? 0)), ...(e.toggle?.instant ? { instant: true } : {}), ...(e.toggle?.mode ? { mode: e.toggle.mode } : {}), ...(e.toggle?.die && sheet ? { die: e.toggle.die(sheet) } : {}) })) } : {};
   }
 
   private combatCastingSources(id:string){
