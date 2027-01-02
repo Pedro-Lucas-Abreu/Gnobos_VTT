@@ -273,6 +273,13 @@ export const SUBCLASSES: Readonly<Record<string, Text>> = {
 
 /** Options a class feature asks the player to pick from. */
 export const OPTIONS: Readonly<Record<string, Text>> = {
+  "storm-aura:desert":["Deserto","Resistência a fogo a partir do nível 6."],
+  "storm-aura:sea":["Mar","Resistência a elétrico a partir do nível 6."],
+  "storm-aura:tundra":["Tundra","Resistência a frio a partir do nível 6."],
+  "genie-kind:dao":["Dao","Resistência a contundente a partir do nível 6."],
+  "genie-kind:djinni":["Djinni","Resistência a trovão a partir do nível 6."],
+  "genie-kind:efreeti":["Efreeti","Resistência a fogo a partir do nível 6."],
+  "genie-kind:marid":["Marid","Resistência a frio a partir do nível 6."],
   "divine-order:protector": ["Protetor", "Proficiência com armas marciais e treino em armadura pesada."],
   "divine-order:thaumaturge": ["Taumaturgo", "Um truque a mais e Sabedoria somada a Arcanismo e Religião."],
   "blessed-strikes:divine-strike": ["Golpe Divino", "Uma vez por turno, +1d8 necrótico ou radiante com a arma."],

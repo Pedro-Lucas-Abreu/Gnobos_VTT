@@ -44,6 +44,7 @@ function optionName(id: string): string {
   return id;
 }
 export function entryName(list: HeroList, id: string, supplemental: SupplementalCatalog = EMPTY_SUPPLEMENTAL): string {
+  if (list === "styles" && id==="bard-style:dueling")return "Duelo (Colégio das Espadas, manual)";
   if (list === "styles" && id==="bh-style:dueling")return "Duelo (2022, manual)";
   if (list === "styles" && id==="bh-style:great-weapon-fighting")return "Combate com Armas Grandes (2022, manual)";
   if (list === "feats" || list === "styles") return FEATS[id]?.[0] ?? OPTIONS[id]?.[0] ?? supplementalFeatName(id, supplemental) ?? id;

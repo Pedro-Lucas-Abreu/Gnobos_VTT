@@ -28,6 +28,7 @@ function Die({die,index,rolling=false,drag}:{die:DisplayDie;index:number;rolling
 function DiceDetail({record}:{record:RollRecord}){
  return <div className="gd-detail-list">
    {record.result.dice.map((d,i)=><div className="gd-detail-term" key={i}><span>{d.term.count}d{d.term.sides}{d.term.keep?(d.term.keep.kind==='high'?'kh':'kl')+d.term.keep.count:''}</span><div className="gd-values">{d.values.map((v,j)=><span key={j} className={d.kept.includes(j)?'kept':'discarded'} aria-label={v+(d.kept.includes(j)?' mantido':' descartado')}>{v}</span>)}</div><strong>{d.subtotal}</strong></div>)}
+   {!!record.result.floor&&<div className="gd-detail-term"><span>Mínimo do d20: {record.result.floor.minimum}</span><strong>{sign(record.result.floor.adjustment)}</strong></div>}
    {!!record.result.modifier&&<div className="gd-detail-term"><span>Modificador</span><strong>{sign(record.result.modifier)}</strong></div>}
  </div>;
 }

@@ -9,7 +9,7 @@ import { OPTIONS } from "./features-pt.ts";
 import {BATTLE_MASTER_MANEUVERS,battleMasterManeuversKnown} from "./reviewed-martials.ts";
 import {ARTIFICER_SUBCLASS_TOOLS} from "./artificer.ts";
 import {BLOOD_HUNTER_CURSES,BLOOD_HUNTER_RITES,BLOOD_HUNTER_PATRONS,BLOOD_HUNTER_MUTAGENS,BLOOD_HUNTER_MUTAGEN_FORMULAS} from "./blood-hunter.ts";
-import { ARTISAN_TOOLS,TOOL_NAMES,LANGUAGE_NAMES } from "./gear-pt.ts";
+import { ARTISAN_TOOLS,TOOL_NAMES,LANGUAGE_NAMES,GAMING_SETS } from "./gear-pt.ts";
 import { METAMAGIC } from "./options-pt.ts";
 import {wildShapeOptions} from "./wild-shape.ts";
 import { spellOptions } from "./spells.ts";
@@ -55,7 +55,37 @@ export function classChoices(run: Run, before: number) {
     else run.save(run.ask({id:`subclass-save-${subclass}`,title:"Proficiência em resistência da subclasse",max:1,
       options:alternatives.map(id=>({id,name:ABILITY_NAMES[id],summary:"",...(run.sheet.saves.includes(id)?{locked:"Já é proficiente"}:{})}))}) as AbilityId[]);
   };
+  if(subclass==="hb-s-warlock-genie")pickOne(3,"genie-kind","Tipo de gênio");
+  if(subclass==="hb-s-barbarian-storm-herald"){
+    const original=listOf(run.sheet,"options").find(o=>o.startsWith("storm-aura:"));
+    if(!original)pickOne(3,"storm-aura","Ambiente da tempestade");
+    else if(before>=3){
+      const [next]=run.ask({id:"storm-aura-swap",title:"Trocar ambiente da tempestade",min:0,max:1,options:Object.keys(OPTIONS).filter(o=>o.startsWith("storm-aura:")&&o!==original).map(optionCard)});
+      if(next)run.set("options",listOf(run.sheet,"options").map(o=>o===original?next:o));
+    }
+  }
   if(now(3)){
+    if(subclass==="hb-s-bard-swords"){
+      const choices=[{id:"bard-style:dueling",name:"Duelo",summary:"+2 de dano com arma corpo a corpo em uma mão e sem outra arma; controle manual."},{id:"two-weapon-fighting",name:"Combate com Duas Armas",summary:"Some o modificador ao ataque adicional; controle manual."}];
+      run.add("styles",run.ask({id:"swords-style",title:"Estilo de luta do Colégio das Espadas",max:1,options:choices.map(c=>({...c,...(run.has("styles",c.id)||c.id==="bard-style:dueling"&&(run.has("styles","dueling")||run.has("styles","bh-style:dueling"))?{locked:"Já possui este estilo"}:{})}))}));
+    }
+    if(subclass==="hb-s-fighter-cavalier"){
+      const selected=run.ask({id:"cavalier-proficiency",title:"Treinamento do Cavaleiro",max:1,options:[
+        ...run.skillOptions(["animalHandling","history","insight","performance","persuasion"]),
+        ...Object.entries(LANGUAGE_NAMES).map(([id,name])=>({id:"lang:"+id,name,summary:"Idioma",...(run.has("languages",id)?{locked:"Já conhece"}:{})}))
+      ]});
+      for(const id of selected)if(id.startsWith("lang:"))run.add("languages",[id.slice(5)]);else run.train([id],1);
+    }
+    if(subclass==="hb-s-rogue-mastermind"){
+      grantTool("disguise-kit");grantTool("forgery-kit");
+      run.add("tools",run.ask({id:"mastermind-game",title:"Jogo do Mentor",max:1,options:GAMING_SETS.map(id=>({id,name:TOOL_NAMES[id]!,summary:"",...(run.has("tools",id)?{locked:"Já é proficiente"}:{})}))}));
+      languages(3,2);
+    }
+    if(subclass==="hb-s-fighter-arcane-archer"){
+      const already=["arcana","nature"].filter(id=>!!run.sheet.skills[id as SkillId]).length;
+      grantSkill("arcana");grantSkill("nature");
+      if(already)run.train(run.ask({id:"arcane-archer-skills",title:"Perícias alternativas do Arqueiro Arcano",max:already,options:run.skillOptions(table.skills.from)}),1);
+    }
     if(subclass==="hb-s-rogue-assassin"){grantTool("disguise-kit");grantTool("poisoners-kit");}
     if(subclass==="hb-s-monk-mercy"){grantSkill("insight");grantSkill("medicine");grantTool("herbalism-kit");}
     if(subclass==="hb-s-cleric-forge")grantTool("smiths-tools");

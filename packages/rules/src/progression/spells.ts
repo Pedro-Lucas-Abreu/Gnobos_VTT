@@ -81,10 +81,10 @@ function thirdCasterChoices(run: Run, before: number, progression: ClassCastingP
     ...name(run)(id),...(id===fixed?{locked:"Truque obrigatório da subclasse"}:{})
   }),()=>pool("cantrips"));
   const cantripShort=shortage(progression.cantrips,level,before,listOf(run.sheet,"cantrips").length);
-  run.add("cantrips",run.ask({id:`cantrips-${classId}`,title:"Truques da lista de mago",hint:fixed?"Mãos Mágicas já está incluída automaticamente.":"Truques da subclasse.",...cantripShort,options:cantripShort.max?pool("cantrips"):[]}));
+  run.add("cantrips",run.ask({id:`cantrips-${classId}`,title:progression.spellList==="sorcerer"?"Truques da lista de feiticeiro":"Truques da lista de mago",hint:fixed?"Mãos Mágicas já está incluída automaticamente.":"Truques da subclasse.",...cantripShort,options:cantripShort.max?pool("cantrips"):[]}));
   if(before>=3)run.swap("spells",`spell-${classId}`,"Trocar uma magia preparada","Opcional, a cada nível.",name(run),()=>pool("spells"));
   const spellShort=shortage(progression.prepared,level,before,listOf(run.sheet,"spells").length);
-  run.add("spells",run.ask({id:`spells-${classId}`,title:"Magias preparadas da lista de mago",hint:"Sem grimório; escolha apenas dos círculos liberados por esta classe.",...spellShort,options:spellShort.max?pool("spells"):[]}));
+  run.add("spells",run.ask({id:`spells-${classId}`,title:progression.spellList==="sorcerer"?"Magias preparadas da lista de feiticeiro":"Magias preparadas da lista de mago",hint:"Sem grimório; escolha apenas dos círculos liberados por esta classe.",...spellShort,options:spellShort.max?pool("spells"):[]}));
 }
 
 /** Cantrips, spellbook and prepared spells for the sheet's level. */

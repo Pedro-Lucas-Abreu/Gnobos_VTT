@@ -8,7 +8,7 @@ import data from "../src/data/srd-5.2-progression.ts";
 
 const rows=Object.entries(REVIEWED_SUBCLASSES).flatMap(([classId,subclasses])=>subclasses.map(row=>({classId,...row})));
 test("reviewed subclass lineage IDs match the existing table catalog, without collisions",()=>{
-  assert.equal(rows.length,84);
+  assert.equal(rows.length,119);
   assert.equal(new Set(rows.map(s=>s.id)).size,rows.length);
   for(const row of rows){
     const old=DEFAULT_SUBCLASSES.find(s=>row.id===`hb-s-${s.classId}-${s.lineage}`);

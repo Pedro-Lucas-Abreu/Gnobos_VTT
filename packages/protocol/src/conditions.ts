@@ -22,10 +22,10 @@ type Held = readonly CombatCondition[];
 const any = (held: Held, ...kinds: CombatCondition[]) => kinds.some(k => held.includes(k));
 
 /** Advantage and disadvantage cancel out, however many sources each has. */
-export function attackMode(attacker: Held, target: Held, adjacent: boolean): "normal" | "advantage" | "disadvantage" {
+export function attackMode(attacker: Held, target: Held, adjacent: boolean, extraAdvantage = false): "normal" | "advantage" | "disadvantage" {
   // Being unconscious includes being prone.
   const prone = any(target, "prone", "unconscious");
-  const up = any(attacker, "invisible") || any(target, "blinded", "paralyzed", "petrified", "restrained", "stunned", "unconscious") || (prone && adjacent);
+  const up = extraAdvantage || any(attacker, "invisible") || any(target, "blinded", "paralyzed", "petrified", "restrained", "stunned", "unconscious") || (prone && adjacent);
   const down = any(attacker, "blinded", "frightened", "grappled", "poisoned", "prone", "restrained") || any(target, "invisible") || (prone && !adjacent);
   return up === down ? "normal" : up ? "advantage" : "disadvantage";
 }

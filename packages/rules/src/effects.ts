@@ -84,7 +84,7 @@ export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> 
   const context = contextOf(sheet);
   total.damageType = weaponType(sheet);
   for(const [id,n] of Object.entries(classLevelsOf(sheet))){
-    const subclass=subclassOf(sheet,id as import("../../protocol/src/index.ts").ClassId),passive=reviewedSubclassPassives(subclass,n,Math.floor((sheet.abilities.wis-10)/2));
+    const subclass=subclassOf(sheet,id as import("../../protocol/src/index.ts").ClassId),passive=reviewedSubclassPassives(subclass,n,Math.floor((sheet.abilities.wis-10)/2),listOf(sheet,"options"));
     if(passive.immunity.length){total.immune.push(...passive.immunity);total.defence.push("Imunidade da subclasse");}
     if(passive.resistance.length){total.resist.push(...passive.resistance);total.defence.push("Resistência da subclasse");}
   }

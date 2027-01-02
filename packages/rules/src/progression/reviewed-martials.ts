@@ -124,7 +124,7 @@ export function registerMartialSubclasses(reviewed:ReviewedBuilder):Partial<Reco
   ];
   const rogue=[
     reviewed("rogue","assassin","Assassino (Assassin)",2024,roll20("Assassin"),[
-      [3,"assassinate","Assassinar","Vantagem em iniciativa. Ataques e dano extra no primeira rodada de combate seguem regras condicionais, resolvidas manualmente."],
+      [3,"assassinate","Assassinar","Vantagem em iniciativa. Vantagem nos ataques da primeira rodada contra alvos que ainda não agiram; dano extra de Ataque Furtivo permanece manual."],
       [3,"tools","Ferramentas do assassino","Concede automaticamente proficiência nos kits de disfarce e venenos. Adicione os itens ao inventário manualmente."],
       [9,"infiltration","Especialista em infiltração",manual+"imitação de fala e escrita e movimento permitido junto da Mira Firme."],
       [13,"envenom","Armas envenenadas",manual+"amplia o dano da opção Venenosa do Golpe Ardiloso, se alvo falhar na resistência."],

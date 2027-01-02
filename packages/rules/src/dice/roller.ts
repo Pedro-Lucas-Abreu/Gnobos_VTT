@@ -10,7 +10,7 @@ export type Advantage = 'normal'|'advantage'|'disadvantage';
 export type DiceMode = 'instant'|'virtual';
 export type Plan = {terms:Term[];canonical:string};
 export type DieDetail={term:DieTerm;values:number[];kept:number[];subtotal:number};
-export type Resolved={canonical:string;dice:DieDetail[];modifier:number;total:number};
+export type Resolved={canonical:string;dice:DieDetail[];modifier:number;total:number;floor?:{minimum:number;adjustment:number}};
 export const PURPOSES=['free','initiative','attack','damage','healing','skill','save','spell','puzzle'] as const;
 export type Purpose=typeof PURPOSES[number];
 export const VISIBILITIES=['public','whisper','gm-only'] as const;
@@ -102,6 +102,15 @@ export function rollExpression(input:string,advantage:Advantage='normal',source:
   }
   return {canonical:plan.canonical,dice,modifier,total:total+modifier};
 }
+/** Authoritative sheet features may raise a kept d20 without changing the raw roll. */
+export function applyD20Floor(result:Resolved,minimum:number):Resolved{
+  integer(minimum,1,20);
+  if(minimum===1)return result;
+  const die=result.dice[0];
+  if(result.dice.length!==1||die?.term.sides!==20||die.kept.length!==1)throw Error("Minimum requires a single kept d20");
+  const adjustment=Math.max(0,minimum-die.subtotal);
+  return {...result,total:result.total+adjustment,floor:{minimum,adjustment}};
+}
 export type RollRequest={
   id:string;actorId:string;expression:string;advantage:Advantage;purpose:Purpose;visibility:Visibility;
 };
@@ -127,16 +136,17 @@ export class RollLedger {
   constructor(random:Uint32Source=cryptoUint32,clock:()=>number=Date.now,cap=5000){
     this.#random=random;this.#clock=clock;this.#cap=integer(cap,1,100000);
   }
-  resolve(request:RollRequest):RollRecord {
+  resolve(request:RollRequest,minimumDie=1):RollRecord {
     const n=normalize(request);
-    const fingerprint=JSON.stringify(n);
+    const minimum=integer(minimumDie,1,20);
+    const fingerprint=JSON.stringify({...n,minimum});
     const existing=this.#entries.get(n.id);
     if(existing){
       if(existing.fingerprint!==fingerprint)throw new Error('Roll ID already used');
       return structuredClone(existing.record);
     }
     if(this.#entries.size>=this.#cap)throw new Error('Roll ledger is full');
-    const record:RollRecord={id:n.id,actorId:n.actorId,purpose:n.purpose,visibility:n.visibility,createdAt:integer(this.#clock(),0,Number.MAX_SAFE_INTEGER),result:rollExpression(n.expression,'normal',this.#random)};
+    const record:RollRecord={id:n.id,actorId:n.actorId,purpose:n.purpose,visibility:n.visibility,createdAt:integer(this.#clock(),0,Number.MAX_SAFE_INTEGER),result:applyD20Floor(rollExpression(n.expression,'normal',this.#random),minimum)};
     this.#entries.set(n.id,{fingerprint,record});
     return structuredClone(record);
   }

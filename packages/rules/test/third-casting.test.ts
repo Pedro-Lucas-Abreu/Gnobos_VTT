@@ -42,7 +42,7 @@ function up(sheet:Sheet,id:ClassId,wish:Picks={}):Sheet {
 test("reviewed subclass IDs replace existing manual references, not add duplicate variants",()=>{
   const supplemental=buildSupplementalCatalog({subclasses:DEFAULT_SUBCLASSES});
   const core=CLASS_IDS.flatMap(id=>subclassesFor(id));
-  assert.equal(core.length,108);assert.equal(supplemental.subclasses.length,58);
+  assert.equal(core.length,143);assert.equal(supplemental.subclasses.length,23);
   assert.equal(core.length+supplemental.subclasses.length,166);
   assert.ok(!supplemental.subclasses.some(s=>s.id===EK||s.id===AT));
   assert.equal(supplementalSubclassName(EK),REVIEWED_CASTING_SUBCLASSES.fighter.name);
@@ -135,4 +135,17 @@ test("third-caster advancement ignores higher multiclass slots and shares the Sp
   const multiclass:Sheet={...start("fighter",18,EK),hero:{...NO_HERO,subclass:EK,classHistory:[...Array<ClassId>(15).fill("fighter"),...Array<ClassId>(3).fill("barbarian")],classProgress:{fighter:{subclass:EK,lists:{}},barbarian:{subclass:"berserker",lists:{}}}}};
   const feat=planLevelUp(multiclass,{},"barbarian").choices.find(c=>c.id==="feat")?.options.find(o=>o.id==="boon-of-spell-recall");
   assert.ok(feat);assert.equal(feat.locked,undefined);
+});
+
+test("Mystic Arts monk uses Wisdom, Sorcerer spells and one-third multiclass slots",()=>{
+  const id="hb-s-monk-mystic-arts";
+  const monk=up(start("monk"),"monk",{"subclass-monk":[id]});
+  assert.equal(castingAbilityForClass(monk,"monk"),"wis");
+  assert.deepEqual(classSlotsOf(monk,"monk").slice(0,2),[2,0]);
+  assert.equal(classListOf(monk,"monk","spells").length,3);
+  assert.equal(classListOf(monk,"monk","cantrips").length,2);
+  assert.ok(classListOf(monk,"monk","spells").every(id=>SPELLS.get(id)!.classes.includes("sorcerer")));
+  const multi=up(monk,"cleric");
+  assert.equal(slotsOf(multi)[0],3);
+  assert.equal(castingSourcesFor(monk,classListOf(monk,"monk","spells")[0]!)[0]!.ability,"wis");
 });

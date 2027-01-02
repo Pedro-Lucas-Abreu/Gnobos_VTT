@@ -17,7 +17,7 @@ import { advanceStats, buildOf, combatStats } from "../../../packages/rules/src/
 import { applyCreation, attackRange } from "../../../packages/rules/src/progression/create.ts";
 import { buildSupplementalCatalog } from "../../../packages/rules/src/progression/supplemental.ts";
 import { applyLevelUp } from "../../../packages/rules/src/progression/level-up.ts";
-import { sheetCheckAdvantage } from "../../../packages/rules/src/progression/checks.ts";
+import { sheetCheckAdvantage,sheetCheckFloor } from "../../../packages/rules/src/progression/checks.ts";
 import { applyRestPreparation, planRestPreparation } from "../../../packages/rules/src/progression/rest-preparation.ts";
 import { resolveCastingSource, ritualCastingSources } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { inventoryComponentPlan, consumeSpellMaterials } from "../../../packages/rules/src/cast-inventory.ts";
@@ -287,7 +287,7 @@ export class TableFeatures {
           id: `${memberId}_${command.id}`, actorId: memberId, expression: check.expression,
           // Advantage only ever applies to the d20.
           advantage: damage ? "normal" : mode, purpose: check.purpose, visibility: command.visibility,
-        } as RollRequest);
+        } as RollRequest,sheetCheckFloor(sheet,kind as CheckKind,command.key));
         this.rollers.set(record.id, actor.name);
         this.labels.set(record.id, tired && !damage ? `${check.label} (exaustão −${exhaustionPenalty(tired)})` : check.label);
         this.announce(client, command.id, record.id);

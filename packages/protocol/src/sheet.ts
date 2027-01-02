@@ -104,7 +104,8 @@ export const attackMod = (sheet: Sheet, attack: SheetAttack) =>
 /** The Alert feat adds the proficiency bonus. */
 export const initiativeMod = (sheet: Sheet) =>
   abilityMod(sheet.abilities.dex) + (sheet.hero?.lists.feats?.includes("alert") ? proficiencyBonus(sheet.level) : 0)
-  + (levelIn(sheet,"ranger")>=3&&subclassIn(sheet,"ranger")==="hb-s-ranger-gloom-stalker"?abilityMod(sheet.abilities.wis):0);
+  + (levelIn(sheet,"ranger")>=3&&subclassIn(sheet,"ranger")==="hb-s-ranger-gloom-stalker"?abilityMod(sheet.abilities.wis):0)
+  + (levelIn(sheet,"wizard")>=3&&["hb-s-wizard-chronurgy","hb-s-wizard-war-magic"].includes(subclassIn(sheet,"wizard")??"")?abilityMod(sheet.abilities.int):0);
 
 export const signed = (n: number) => (n < 0 ? "" : "+") + n;
 const plus = (dice: string, n: number) => dice + (n ? signed(n) : "");

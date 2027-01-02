@@ -48,5 +48,13 @@ test("classes and feats can be read at the table",async({page})=>{
   await subclasses.first().click();
   await expect(page.getByRole("heading",{name:/Círculo das Estrelas/})).toBeVisible();
   await expect(page.locator(".rules-detail").getByText(/Mapa estelar.*segurar o mapa/)).toBeVisible();
+  await search.fill("Espadachim");
+  await expect(subclasses).toHaveCount(1);
+  await subclasses.first().click();
+  await expect(page.locator(".rules-detail").getByText(/World of Warcraft/).first()).toBeVisible();
+  await search.fill("Guerreiro das Artes Místicas");
+  await expect(subclasses).toHaveCount(1);
+  await subclasses.first().click();
+  await expect(page.locator(".rules-detail").getByText(/Conjuração parcial integrada ao level up/)).toBeVisible();
   expect(errors).toEqual([]);
 });

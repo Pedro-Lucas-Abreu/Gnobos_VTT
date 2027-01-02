@@ -1,4 +1,5 @@
 import { reach } from "../../../packages/world/src/hex.ts";
+import {championCriticalThreshold,assassinFirstRoundAdvantage} from "../../../packages/rules/src/progression/subclass-combat.ts";
 import {sheetCheckAdvantage} from "../../../packages/rules/src/progression/checks.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
@@ -265,7 +266,9 @@ export class Combat {
     const from = this.position(actorId)!, to = this.position(targetId)!;
     const adjacent = reach(this.host.grid().hex, from, to) <= 1;
     const held = this.conditions.get(targetId) ?? [];
-    return { mode: attackMode(this.conditions.get(actorId) ?? [], held, adjacent), adjacent, held };
+    const encounter=this.encounter;
+    const ambush=!!encounter&&assassinFirstRoundAdvantage(this.npcs.has(actorId)?undefined:this.host.sheetOf?.(actorId),encounter.round,encounter.turn,encounter.combatants.findIndex(c=>c.id===targetId));
+    return { mode: attackMode(this.conditions.get(actorId) ?? [], held, adjacent,ambush), adjacent, held };
   }
   /** Saying "with advantage" would give away a condition the master is hiding. */
   private open(...ids: string[]) { return ids.every(id => !this.secrets.get(id)?.includes("conditions")); }
@@ -349,7 +352,8 @@ export class Combat {
     const { mode, adjacent, held } = this.odds(actorId, targetId);
     const mine = this.effects(actorId);
     const die = rollExpression("1d20", mode).total, total = die + stats.attack + mine.attack - this.penalty(actorId);
-    const hit = die === 20 || (die !== 1 && total >= this.acOf(targetId)), critical = hit && (die === 20 || autoCritical(held, adjacent));
+    const threshold=championCriticalThreshold(this.npcs.has(actorId)?undefined:this.host.sheetOf?.(actorId));
+    const hit = die >= threshold || (die !== 1 && total >= this.acOf(targetId)), critical = hit && (die >= threshold || autoCritical(held, adjacent));
     let outcome = "errou", dealt = 0;
     if (hit) {
       const [, count, rest] = /^(\d+)(d.*)$/.exec(stats.damage)!;

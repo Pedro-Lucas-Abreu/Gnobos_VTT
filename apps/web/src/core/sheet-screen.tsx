@@ -78,7 +78,7 @@ export function SheetScreen({session,onClose}:{session:TableSession;onClose:()=>
         <div role="group" aria-label="Vantagem">{(Object.keys(ADVANTAGE) as Advantage[]).map(a=><button key={a} aria-pressed={a===advantage} onClick={()=>setAdvantage(a)}>{ADVANTAGE[a]}</button>)}</div>
         <label className="inline"><input type="checkbox" checked={secret} onChange={e=>setSecret(e.target.checked)}/> Só eu e o mestre</label>
         <output aria-live="polite">{last?<><span>{last.label}</span><strong>{last.result.total}</strong>
-          <small>{last.result.dice.map(d=>d.values.join(", ")).join(" + ")}{last.result.modifier?` (${signed(last.result.modifier)})`:""}</small></>:<span className="muted">O resultado aparece aqui.</span>}</output>
+          <small>{last.result.dice.map(d=>d.values.join(", ")).join(" + ")}{last.result.modifier?` (${signed(last.result.modifier)})`:""}{last.result.floor?` · d20 mínimo ${last.result.floor.minimum} (${signed(last.result.floor.adjustment)})`:""}</small></>:<span className="muted">O resultado aparece aqui.</span>}</output>
       </div>
       <p>{classLabel(sheet)} · Proficiência {signed(proficiencyBonus(sheet.level))} · Percepção passiva {10+skillMod(sheet,"perception")}</p>
       {button({kind:"initiative",key:"dex"},"Iniciativa",initiativeMod(sheet))}

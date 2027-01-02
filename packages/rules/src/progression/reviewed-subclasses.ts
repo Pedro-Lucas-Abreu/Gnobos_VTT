@@ -6,6 +6,9 @@ import type { SubclassRef } from "./catalog.ts";
 import {registerMartialSubclasses} from "./reviewed-martials.ts";
 import {registerDivineSubclasses} from "./reviewed-divine.ts";
 import {registerArcaneSubclasses} from "./reviewed-arcane.ts";
+import {registerOtherMartials} from "./reviewed-other-martials.ts";
+import {registerOtherArcane} from "./reviewed-other-arcane.ts";
+import {registerSpecialSubclasses} from "./reviewed-special.ts";
 import data from "../data/srd-5.2-progression.ts";
 
 export type Stage = readonly [level: number, slug: string, title: string, summary: string];
@@ -152,17 +155,16 @@ const sorcerer:ReviewedSubclass[]=[
   ],{3:spells("aid","alarm","lesser-restoration","protection-from-evil-and-good"),5:spells("dispel-magic","protection-from-energy"),7:[spell("freedom-of-movement"),spell("summon-construct","Summon Construct")],9:spells("greater-restoration","wall-of-force")}),
 ];
 const prior:Partial<Record<ClassId,readonly ReviewedSubclass[]>>={druid,cleric,paladin,ranger,sorcerer};
-const divine=registerDivineSubclasses(reviewed);
-export const REVIEWED_SUBCLASSES: Readonly<Partial<Record<ClassId,readonly ReviewedSubclass[]>>>={
-  ...Object.fromEntries(Object.entries(prior).map(([id,rows])=>[id,[...rows,...(divine[id as ClassId]??[])]])),
-  ...registerMartialSubclasses(reviewed),...registerArcaneSubclasses(reviewed),
-};
+const groups=[prior,registerDivineSubclasses(reviewed),registerMartialSubclasses(reviewed),registerArcaneSubclasses(reviewed),registerOtherMartials(reviewed),registerOtherArcane(reviewed),registerSpecialSubclasses(reviewed)];
+const merged:Partial<Record<ClassId,ReviewedSubclass[]>>={};
+for(const group of groups)for(const [id,rows] of Object.entries(group)) (merged[id as ClassId]??=[]).push(...rows);
+export const REVIEWED_SUBCLASSES: Readonly<Partial<Record<ClassId,readonly ReviewedSubclass[]>>>=merged;
 export const REVIEWED_SUBCLASS_FEATURES: Readonly<Record<string,readonly [string,string]>>=featureText;
 export const isReviewedSupplementalSubclass = (id:string):boolean => Object.values(REVIEWED_SUBCLASSES).some(rows=>rows.some(s=>s.id===id));
 
 /** Passive grants are scoped to the class level, not a multiclass character's total level.
  * This calculation is separate from timed effects, reactions and auras. */
-export function reviewedSubclassPassives(id:string,classLevel:number,wisdomModifier:number) {
+export function reviewedSubclassPassives(id:string,classLevel:number,wisdomModifier:number,options:readonly string[] = []) {
   const resistance:DamageKind[]=[], immunity:DamageKind[]=[];
   if(id==="hb-s-fighter-psi-warrior"&&classLevel>=10)resistance.push("psychic");
   if(id==="hb-s-wizard-necromancer"&&classLevel>=3)resistance.push("necrotic");
@@ -174,6 +176,16 @@ export function reviewedSubclassPassives(id:string,classLevel:number,wisdomModif
   if(id==="hb-s-ranger-winter-walker"&&classLevel>=3)resistance.push("cold");
   if(id==="hb-s-cleric-war"&&classLevel>=17)resistance.push("bludgeoning","piercing","slashing");
   if(id==="hb-s-sorcerer-aberrant"&&classLevel>=6)resistance.push("psychic");
+  if(id==="hb-s-warlock-fathomless"&&classLevel>=6)resistance.push("cold");
+  if(id==="hb-s-fighter-sorrow-knight"&&classLevel>=15)resistance.push("necrotic","psychic");
+  if(id==="hb-s-barbarian-storm-herald"&&classLevel>=6){
+    const environment = {"storm-aura:desert":"fire","storm-aura:sea":"lightning","storm-aura:tundra":"cold"} as const;
+    for(const [key,kind] of Object.entries(environment))if(options.includes(key))resistance.push(kind);
+  }
+  if(id==="hb-s-warlock-genie"&&classLevel>=6){
+    const patron={"genie-kind:dao":"bludgeoning","genie-kind:djinni":"thunder","genie-kind:efreeti":"fire","genie-kind:marid":"cold"} as const;
+    for(const [key,kind] of Object.entries(patron))if(options.includes(key))resistance.push(kind);
+  }
   return {
     resistance, immunity,
     speedFeet:(id==="hb-s-paladin-glory"&&classLevel>=7||id==="hb-s-rogue-scout"&&classLevel>=9)?10:0,
