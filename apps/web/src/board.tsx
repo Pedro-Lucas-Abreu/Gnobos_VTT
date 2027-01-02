@@ -118,6 +118,26 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?
   const t=(now-e.at)/EFFECT_MS;
   if(t<0||t>=1||e.visual==="none")return;
   const color=Number.parseInt(e.color.slice(1),16),alpha=1-t*.7;
+  if(e.cells?.length){
+    // Propagate through the visible footprint. Do not reconstruct cells lost to fog.
+    const origin=mid(hex,e.directional ? e.from : e);
+    const distance=(cell:Cell)=>{
+      const pos=mid(hex,cell);
+      return Math.hypot(pos.x-origin.x,pos.y-origin.y);
+    };
+    const radius=e.cells.reduce((r,cell)=>Math.max(r,distance(cell)),TILE);
+    const front=radius*Math.min(1,t*2.7);
+    for(const cell of e.cells){
+      const d=distance(cell);
+      if(d>front)continue;
+      const pulse=Math.max(0,1-Math.abs(d-radius*t*2.7)/TILE);
+      const border=shape(hex,cell);
+      g.fillStyle(color,(0.33+pulse*.38)*alpha).fillPoints(border,true);
+      g.lineStyle(1,color,alpha*.65).strokePoints(border,true);
+    }
+    if(t<.4)g.lineStyle(2,color,1-t*2.5).strokeCircle(origin.x,origin.y,6+t*30);
+    return;
+  }
   const {x:x0,y:y0}=mid(hex,e.from),{x,y}=mid(hex,e);
   if(e.visual==="projectile"){const f=Math.min(1,t*1.6);g.fillStyle(color,alpha).fillCircle(x0+(x-x0)*f,y0+(y-y0)*f,6);}
   else if(e.visual==="beam")g.lineStyle(5,color,alpha).lineBetween(x0,y0,x,y);
@@ -125,21 +145,25 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?
   else{g.fillStyle(color,alpha*.6).fillCircle(x,y,6+t*34);g.lineStyle(2,color,alpha).strokeCircle(x,y,10+t*40);}
 }
 
-export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, scene, raster, renderers, view, ownId, target, onDestination }: { points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
+export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprites, portraits, art, scene, raster, renderers, view, ownId, target, onDestination, aimPreview }: { aimPreview?:(cell:Cell)=>readonly Cell[]; points?:readonly MapPoint[];effects?:readonly ActiveEffect[];impacts?:readonly ActiveImpact[];marks?:readonly ActiveMark[];sprites?:ReadonlyMap<string,LoadedSprite>;art?:ReadonlyMap<string,string>;portraits?:ReadonlyMap<string,{hash:string;image:HTMLImageElement}>;scene:SceneViewV1;raster?:PublishedSceneV1["raster"];fog?:FogImage;renderers?:BoardRenderers;view: TableView; ownId:string; target:Cell|null; onDestination:(cell:Cell)=>void }) {
   const scale=raster?TILE/raster.cellSize:1;
   const left=raster?-raster.originX*scale:0,top=raster?-raster.originY*scale:0;
   const hex=scene.grid.hex,size=gridSize(hex,scene.grid.width,scene.grid.height);
   const W=raster?raster.width*scale:size.width*TILE,H=raster?raster.height*scale:size.height*TILE;
   const node = useRef<HTMLDivElement>(null);
-  const current = useRef({ view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, fog });
+  const current = useRef({ view, ownId, target, onDestination, aimPreview, renderers, points, effects, impacts, marks, sprites, portraits, art, fog });
   const fogDrawn = useRef(-1);
-  current.current = { view, ownId, target, onDestination, renderers, points, effects, impacts, marks, sprites, portraits, art, fog };
+  current.current = { view, ownId, target, onDestination, aimPreview, renderers, points, effects, impacts, marks, sprites, portraits, art, fog };
   useEffect(() => {
     if (!node.current) return;
     const host = node.current;
     let disposed=false;
     class Dungeon extends Phaser.Scene {
       asked=new Set<string>();
+      hover:Cell|null=null;
+      preview:(cell:Cell)=>readonly Cell[]=()=>[];
+      previewCell:Cell|null=null;
+      previewCells:readonly Cell[]=[];
       terrain!: Phaser.GameObjects.Graphics;
       actors!: Phaser.GameObjects.Graphics;
       overlay!: Phaser.GameObjects.Graphics;
@@ -186,6 +210,11 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const world=this.cameras.main.getWorldPoint(p.x,p.y);
           current.current.onDestination(cellAt(hex,world.x/TILE,world.y/TILE));
         });
+        this.input.on("pointermove", (p:Phaser.Input.Pointer) => {
+          const world=this.cameras.main.getWorldPoint(p.x,p.y);
+          this.hover=cellAt(hex,world.x/TILE,world.y/TILE);
+        });
+        this.input.on("gameout", () => { this.hover=null; });
         this.input.on("wheel", (_p:unknown,_objects:unknown,_dx:number,dy:number) => {
           const cam=this.cameras.main;
           const min=Math.min(host.clientWidth/(W+36),host.clientHeight/(H+36));
@@ -202,6 +231,13 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         const g=this.actors;
         g.clear();
         this.markers.clear();
+        const preview=current.current.aimPreview;
+        if(preview&&this.hover){
+          if(preview!==this.preview||this.hover.x!==this.previewCell?.x||this.hover.y!==this.previewCell?.y){
+            this.preview=preview;this.previewCell=this.hover;this.previewCells=preview(this.hover);
+          }
+          for(const cell of this.previewCells) this.markers.fillStyle(0xffad61,.35).fillPoints(shape(hex,cell),true);
+        }
         for(const p of current.current.points)drawPoint(this.markers,p,hex);
         if(target){
           const at=mid(hex,target);

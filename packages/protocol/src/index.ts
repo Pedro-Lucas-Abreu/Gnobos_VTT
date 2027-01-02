@@ -159,7 +159,7 @@ export const SPRITE_ID = /^sprite:[0-9a-f]{32}$/;
 export const SPELL_VISUALS = ["none", "projectile", "beam", "circle", "burst"] as const;
 /** Cosmetic announcement only: no damage, resources or turns are resolved. */
 export type SpellCast = { name: string; level: number; visual: typeof SPELL_VISUALS[number]; color: string; x: number; y: number; spellId?: string; componentMode?: "inventory" | "manual"; inventoryRevision?: number; ritual?:true } & SpellCastChoice;
-export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number } };
+export type SpellEffect = SpellCast & { caster: string; from: { x: number; y: number }; directional?: true; cells?: readonly { x: number; y: number }[] };
 export type Notice = { ok: boolean; text: string };
 
 function exact(payload: unknown, keys: readonly string[], optional: readonly string[] = []): Record<string, unknown> | undefined {
