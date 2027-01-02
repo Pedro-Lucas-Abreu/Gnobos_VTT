@@ -118,6 +118,10 @@ export type FighterViewV1 = Readonly<{
   health: "ok" | "hurt" | "bloodied" | "down" | "unknown"; conditions: readonly CombatCondition[];
   /** Levels of exhaustion, hidden along with the conditions. */
   exhaustion: number;
+  /** The spell a character is concentrating on. */
+  focus?: string;
+  /** Hex and Hunter's Mark on a foe; for the master and whoever cast them. */
+  marks?: readonly string[];
   /** Present for the master only. */
   hides?: readonly Secret[];
   /** Exact numbers: the master sees all, players see only the party's. */

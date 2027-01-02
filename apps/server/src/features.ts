@@ -34,7 +34,7 @@ type Host = {
   fighters: (sessionId: string) => readonly { id: string; kind: string }[];
   players: () => readonly string[];
   /** Charges a player for a grimoire spell: why not, or what was spent. */
-  pay: (sessionId: string, spell: { name: string; level: number; castingTime: string }, slot?: number) => { refused: string } | { spent: string; slot?: number };
+  pay: (sessionId: string, spell: { name: string; level: number; castingTime: string; id?: string; concentration?: boolean }, slot?: number, at?: { x: number; y: number }) => { refused: string } | { spent: string; slot?: number };
   /** The table's own record of a spell, which is trusted over what the caster says about it. */
   spell: (name: string) => Spell | undefined;
   /** Uploaded sounds live in their own files, too large to rewrite with every step. */
@@ -284,7 +284,7 @@ export class TableFeatures {
       const known = this.host.spell(spell.name), level = known?.level ?? spell.level;
       let slot = level && spell.slot ? Math.max(level, spell.slot) : undefined, spent = "";
       if (client.sessionId !== this.host.hostId()) {
-        const paid = this.host.pay(client.sessionId, { name: spell.name, level, castingTime: known?.castingTime ?? "1 ação" }, slot);
+        const paid = this.host.pay(client.sessionId, { name: spell.name, level, castingTime: known?.castingTime ?? "1 ação", ...(known ? { id: known.id, concentration: known.concentration } : {}) }, slot, { x: spell.x, y: spell.y });
         if ("refused" in paid) return this.notice(client, false, paid.refused);
         spent = paid.spent; slot = paid.slot;
         this.host.changed();

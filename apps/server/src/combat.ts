@@ -24,10 +24,17 @@ export type CombatSnapshot = {
   exhaustion?: [string, number][];
   /** Switched-on effects and uses spent since the last rest. */
   active?: [string, string[]][]; spent?: [string, number][];
-  turnState?: TurnState; legendary?: [string, number][];
+  turnState?: TurnState; legendary?: [string, number][]; focus?: [string, Focus][];
 };
 /** The last blow a fighter took, which a reaction may still soften. */
 type Blow = { lost: number; total: number | null; critical: boolean; missile: boolean };
+/** The spell a character is concentrating on, and for Hex and Hunter's Mark, whom it marks. */
+type Focus = { name: string; mark?: Mark; target?: string };
+type Mark = "hex" | "hunters-mark";
+const MARKS = { hex: { name: "Hex", type: "necrotic" }, "hunters-mark": { name: "Hunter's Mark", type: "force" } } as const;
+/** 90 feet. */
+const MARK_RANGE = 18;
+export type BookSpell = { name: string; level: number; castingTime: string; concentration?: boolean; mark?: Mark };
 /** What lasts until a turn ends or begins. */
 type TurnState = {
   /** Attacks left from an action already spent, and once-per-turn marks, for the active fighter. */
@@ -75,6 +82,9 @@ export class Combat {
   private spent = new Map<string, number>();
   /** Legendary Resistances used by each foe. */
   private resisted = new Map<string, number>();
+  private focus = new Map<string, Focus>();
+  /** Concentration just lost to damage, which Shield or Uncanny Dodge may give back. */
+  private broken = new Map<string, Focus>();
   private state = freshTurn();
   private host: CombatHost;
 
@@ -84,10 +94,10 @@ export class Combat {
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
     this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; // Tables saved before slots had levels kept one number, all of it level 1.
     this.used = new Map((saved.used ?? []).map(([id, n]) => [id, typeof n === "number" ? [n] : n])); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map(saved.spent ?? []);
-    this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []);
+    this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []); this.focus = new Map(saved.focus ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent], turnState: this.state, legendary: [...this.resisted] };
+    return { focus: [...this.focus], stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent], turnState: this.state, legendary: [...this.resisted] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -130,7 +140,7 @@ export class Combat {
   }
   hasStats(id: string) { return this.stats.has(id); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.unguard(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.focus.delete(id); this.broken.delete(id); this.unguard(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -285,15 +295,45 @@ export class Combat {
     }
   }
   private update(id: string, change: (c: Combatant) => Combatant) {
+    // Read before the fight's copy is replaced below.
+    const before = this.hpOf(id);
     const found = this.encounter?.combatants.find(c => c.id === id);
     if (found) this.encounter = replaceCombatant(this.encounter!, change(found));
     const after = change(found ?? this.combatant(id, 0));
     this.hp.set(id, after.hp);
+    if (after.hp < before) this.strain(id, before - after.hp);
     // Healing does not bring back someone who died of exhaustion.
     if (this.exhaustion(id) >= MAX_EXHAUSTION) this.kill(id);
   }
 
+  /** Damage asks a Constitution save of whoever is concentrating. */
+  private strain(id: string, lost: number) {
+    const focus = this.focus.get(id);
+    if (!focus) return;
+    const dc = Math.min(30, Math.max(10, Math.floor(lost / 2)));
+    const war = !!this.host.sheetOf?.(id)?.hero?.lists.feats?.includes("war-caster");
+    const kept = this.canAct(id) && rollExpression("1d20", war ? "advantage" : "normal").total + this.saveBonus(id, "con") - this.penalty(id) >= dc;
+    if (kept) return;
+    this.broken.set(id, focus);
+    this.release(id);
+  }
+  private release(id: string) {
+    const focus = this.focus.get(id);
+    if (!focus) return;
+    this.focus.delete(id);
+    this.record(`${this.nameOf(id)} perdeu a concentração em ${focus.name}.`);
+  }
+  /** The extra die of Hex or Hunter's Mark on an attack that hits the marked creature. */
+  private marked(actorId: string, targetId: string, critical: boolean): { dealt: number; note: string } {
+    const focus = this.focus.get(actorId);
+    if (!focus?.mark || focus.target !== targetId) return { dealt: 0, note: "" };
+    const { name, type } = MARKS[focus.mark], rolled = rollExpression(`${critical ? 2 : 1}d6`).total;
+    const dealt = this.harm(targetId, type, rolled);
+    return { dealt, note: `, +${dealt} de ${name}${this.reduced(targetId, type, rolled, dealt)}` };
+  }
+
   private kill(id: string) {
+    this.release(id);
     this.hp.set(id, 0);
     const found = this.encounter?.combatants.find(c => c.id === id);
     if (found) this.encounter = replaceCombatant(this.encounter!, { ...found, hp: 0 });
@@ -335,10 +375,10 @@ export class Combat {
       const raised = roll.dice.reduce((sum, d) => sum + d.kept.reduce((more, i) => more + Math.max(0, mine.minDie - d.values[i]!), 0), 0);
       const rolled = Math.max(0, roll.total + raised + mine.damage);
       const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.hpOf(targetId);
-      const amount = this.harm(targetId, type, rolled);
+      const amount = this.harm(targetId, type, rolled), extra = this.marked(actorId, targetId, critical);
       this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
-      dealt = amount;
-      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${mine.offence.length ? ` (${mine.offence.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+      dealt = amount + extra.dealt;
+      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${mine.offence.length ? ` (${mine.offence.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${extra.note}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
@@ -398,9 +438,11 @@ export class Combat {
         // Shield stops magic missiles altogether.
         const blocked = spell.id === "magic-missile" && this.state.shielded.includes(targetId);
         const amount = blocked ? 0 : this.harm(targetId, type, rolled);
+        // Only spells with an attack roll carry the mark.
+        const extra = spell.kind === "attack" ? this.marked(actorId, targetId, critical) : { dealt: 0, note: "" };
         this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: spell.id === "magic-missile" });
-        outcome = `${amount} de dano${blocked ? ", barrado pelo Escudo" : this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
-        impact = { kind: "damage", amount, critical };
+        outcome = `${amount} de dano${blocked ? ", barrado pelo Escudo" : this.reduced(targetId, type, rolled, amount)}${extra.note}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+        impact = { kind: "damage", amount: amount + extra.dealt, critical };
       }
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
@@ -442,15 +484,27 @@ export class Combat {
    * What a player pays to cast from the grimoire: the action, bonus action or reaction of its
    * casting time while fighting, and a slot when it is not a cantrip.
    */
-  pay(actor: Actor, spell: { name: string; level: number; castingTime: string }, wanted?: number): { refused: string } | { spent: string; slot?: number } {
+  pay(actor: Actor, spell: BookSpell, wanted?: number, at?: Cell): { refused: string } | { spent: string; slot?: number } {
     const id = actor.id, time = spell.castingTime.toLowerCase();
     const cost = /^(1 )?rea/.test(time) ? "reaction" : /bonus|bônus/.test(time) ? "bonus" : "action";
     const fighting = !!this.encounter?.combatants.some(c => c.id === id);
     if (actor.paused) return { refused: "A mesa está pausada." };
+    for (const hero of this.host.heroes()) this.names.set(hero.id, hero.name);
+    let target: string | undefined, level = spell.level;
+    if (spell.mark) {
+      const foe = at && this.standing(at), from = this.position(id);
+      // One answer for an empty square and a hidden foe, so marking cannot probe the dark.
+      if (!foe || this.hidden(foe.id) || !from) return { refused: "Toque em um inimigo para marcar." };
+      if (!this.between(id, foe.id, MARK_RANGE).clear) return { refused: "Alvo fora de alcance." };
+      target = foe.id;
+      const old = this.focus.get(id);
+      // Moving the mark from a fallen creature costs the bonus action, but no new slot.
+      if (old?.mark === spell.mark && old.target && (!this.npcs.has(old.target) || this.hpOf(old.target) === 0)) level = 0;
+    }
     // The chosen slot, or the lowest free one that holds the spell.
-    const slot = !spell.level ? undefined : wanted === undefined ? this.slotFor(id, spell.level)
-      : wanted >= spell.level && this.slotFor(id, wanted) === (this.pools(id).shared ? 1 : wanted) ? wanted : undefined;
-    if (spell.level && !slot) return { refused: wanted === undefined ? `Sem espaço de magia de nível ${spell.level} ou maior.` : `Sem espaço de magia de nível ${wanted}.` };
+    const slot = !level ? undefined : wanted === undefined ? this.slotFor(id, level)
+      : wanted >= level && this.slotFor(id, wanted) === (this.pools(id).shared ? 1 : wanted) ? wanted : undefined;
+    if (level && !slot) return { refused: wanted === undefined ? `Sem espaço de magia de nível ${spell.level} ou maior.` : `Sem espaço de magia de nível ${wanted}.` };
     const spent: string[] = [];
     if (fighting) {
       if (/minut|hour|hora/.test(time)) return { refused: "Essa magia leva tempo demais para conjurar em combate." };
@@ -469,8 +523,12 @@ export class Combat {
       spent.push(`um espaço de nível ${this.pools(id).shared ? slot : taken}`);
     }
     const text = spent.join(" e ");
+    if (spell.concentration) {
+      if (this.focus.get(id)?.name !== spell.name) this.release(id);
+      this.broken.delete(id);
+      this.focus.set(id, { name: spell.name, ...(spell.mark ? { mark: spell.mark, target: target! } : {}) });
+    }
     if (text && fighting) {
-      for (const hero of this.host.heroes()) this.names.set(hero.id, hero.name);
       this.record(`${this.nameOf(id)} gastou ${text} (${spell.name}).`);
     }
     return { spent: text, ...(slot ? { slot } : {}) };
@@ -514,6 +572,9 @@ export class Combat {
     if (slot) this.useSlot(id, 1);
     if (command.kind === "shield") this.state.shielded = [...this.state.shielded, id];
     if (back) this.state.blows = this.state.blows.filter(([who]) => who !== id);
+    const lostFocus = this.broken.get(id);
+    // A blow that never landed cannot have broken concentration.
+    if (command.kind === "shield" && back && lostFocus && !this.focus.has(id)) this.focus.set(id, lostFocus);
     const name = this.nameOf(id);
     this.record(`${name} ${done}.`, this.hidden(id) ? null : `${name} ${done}.`);
   }
@@ -641,6 +702,8 @@ export class Combat {
       case "rest":
         if (this.encounter) return "Encerre o combate antes de descansar.";
         this.used.clear();
+        this.focus.clear();
+        this.broken.clear();
         this.resisted.clear();
         this.on.clear();
         this.spent.clear();
@@ -696,6 +759,7 @@ export class Combat {
           const cleared = removeCondition(found, command.kind);
           this.encounter = replaceCombatant(this.encounter!, command.on ? addCondition(cleared, { id: command.kind, kind: command.kind, source: "mestre" }) : cleared);
         }
+        if (!this.canAct(command.id)) this.release(command.id);
       }
     }
   }
@@ -709,6 +773,11 @@ export class Combat {
   private togglesFor(id: string) {
     const sheet = this.host.sheetOf?.(id), found = sheet ? togglesOf(sheet) : [];
     return found.length ? { toggles: found.map(e => ({ id: e.id, name: e.name, on: !!this.on.get(id)?.includes(e.id) && this.hpOf(id) > 0, left: Math.max(0, e.uses - (this.spent.get(this.usesKey(id, e.id)) ?? 0)), ...(e.toggle?.instant ? { instant: true } : {}) })) } : {};
+  }
+
+  private marksOn(id: string, viewer: string, gm: boolean) {
+    const marks = [...this.focus].filter(([who, f]) => f.target === id && (gm || who === viewer)).map(([who, f]) => `${f.name} de ${this.nameOf(who)}`);
+    return marks.length ? { marks } : {};
   }
 
   private reactionOf(id: string) {
@@ -729,6 +798,9 @@ export class Combat {
         health, conditions: !gm && hides.includes("conditions") ? [] : this.conditions.get(id) ?? [],
         exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),
+        // Concentration is open among the party; a mark shows to its caster and the master.
+        ...(!npc && this.focus.has(id) ? { focus: this.focus.get(id)!.name } : {}),
+        ...(npc ? this.marksOn(id, memberId, gm) : {}),
         ...(gm || !npc ? { hp, stats } : {}),
         ...(!npc && (gm || id === memberId) ? this.togglesFor(id) : {}),
         ...(this.encounter && (gm || id === memberId) ? { reaction: this.reactionOf(id) } : {}), ...(this.builds.has(id) ? { build: this.builds.get(id)! } : {}),

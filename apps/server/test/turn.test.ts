@@ -139,3 +139,28 @@ test("a player may choose a higher slot, but only one they have free",()=>{
   until("b");until("a");
   assert.deepEqual(pay(4),{refused:"Sem espaço de magia de nível 4."});
 });
+
+test("Hex adds its die to attacks on the marked foe and rides on concentration",()=>{
+  const {combat,run,view,foeId,until,hp}=table({a:sheet("warlock",1)});
+  const hex={name:"Hex",level:1,castingTime:"1 ação bônus",concentration:true,mark:"hex" as const};
+  const pay=(at:{x:number;y:number})=>combat.pay({id:"a",gm:false,paused:false},hex,undefined,at);
+  until("a");
+  assert.deepEqual(pay({x:7,y:5}),{refused:"Toque em um inimigo para marcar."});
+  assert.ok("spent" in pay({x:3,y:3}));
+  assert.deepEqual(view("a").fighters.find(f=>f.id===foeId)!.marks,["Hex de Brom"]);
+  assert.equal(view("b").fighters.find(f=>f.id===foeId)!.marks,undefined);
+  assert.equal(view().fighters.find(f=>f.id==="a")!.focus,"Hex");
+  // A natural 1 misses, so try until the blow lands.
+  let line="";
+  for(let i=0;i<5&&!line.includes("de Hex");i++){until("a");run({op:"attack",target:foeId},"a");line=view().log[0]!;}
+  assert.match(line,/\+\d de Hex/);
+  // Moving the mark from a fallen foe costs no slot.
+  run({op:"hp",id:foeId,delta:-999});
+  run({op:"npc:add",name:"Lobo",x:4,y:4,stats});
+  run({op:"next"});until("a");
+  assert.deepEqual(pay({x:4,y:4}),{spent:"a ação bônus"});
+  // Dropping to 0 hit points ends concentration.
+  run({op:"hp",id:"a",delta:-999});
+  assert.equal(view().fighters.find(f=>f.id==="a")!.focus,undefined);
+  assert.ok(hp(foeId)===0);
+});

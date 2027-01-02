@@ -81,10 +81,11 @@ export class TableRoom extends Room {
       const key = normalizeSearch(name);
       return [...this.custom.view().spells as readonly Spell[], ...this.spellbook].find(s => [s.name, ...s.aliases].some(n => normalizeSearch(n) === key));
     },
-    pay: (sessionId, spell, slot) => {
+    pay: (sessionId, spell, slot, at) => {
       const seat = this.seats.get(sessionId);
       if (!seat) return { spent: "" };
-      const paid = this.combat.pay({ id: seat.memberId, gm: false, paused: this.state.paused }, spell, slot);
+      const mark = spell.id === "srd-2024:hex" ? "hex" as const : spell.id === "srd-2024:hunters-mark" ? "hunters-mark" as const : undefined;
+      const paid = this.combat.pay({ id: seat.memberId, gm: false, paused: this.state.paused }, { ...spell, ...(mark ? { mark } : {}) }, slot, at);
       if ("spent" in paid) this.look();
       return paid;
     },
