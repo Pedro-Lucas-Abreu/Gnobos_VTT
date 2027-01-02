@@ -20,7 +20,7 @@ function table(sheets:Record<string,Sheet>,foe:Partial<StatBlock>={}){
   const foeId=view().fighters.find(f=>f.kind==="npc")!.id;
   const until=(id:string)=>{for(let i=0;i<6&&view().turn!==id;i++)run({op:"next"});assert.equal(view().turn,id);};
   const hp=(id:string)=>view().fighters.find(f=>f.id===id)!.hp!;
-  return {run,view,foeId,until,hp};
+  return {combat,run,view,foeId,until,hp};
 }
 
 test("extra attack and action surge give the extra swings, and only once",()=>{
@@ -111,4 +111,22 @@ test("an area spell rolls once and respects saves, resistance and legendary resi
   assert.ok(before-first-hp(foeId)>=4);
   assert.ok(!view("a").log[0]!.includes("CD"),"players are not told the difficulty");
   assert.ok(run({op:"blast",name:"x",dice:"1d6",type:"fire",save:null,dc:10,half:false,targets:[{id:"b",outcome:"roll"}]},"a"),"only the master");
+});
+
+test("a grimoire spell costs its action and a slot of its level or higher",()=>{
+  const {combat,until,view}=table({a:sheet("wizard",5)});
+  const pay=(level:number,castingTime="1 ação")=>combat.pay({id:"a",gm:false,paused:false},{name:"Bola de Fogo",level,castingTime});
+  until("b");
+  assert.deepEqual(pay(3),{refused:"Aguarde o seu turno."});
+  until("a");
+  assert.deepEqual(pay(3),{spent:"a ação e um espaço de nível 3"});
+  assert.deepEqual(pay(1),{refused:"Sem ação disponível."});
+  assert.deepEqual(pay(1,"Reaction, which you take when you are hit"),{spent:"a reação e um espaço de nível 1"});
+  until("b");until("a");
+  // A wizard of level 5 has two level 3 slots.
+  assert.ok("spent" in pay(3));
+  until("b");until("a");
+  assert.deepEqual(pay(3),{refused:"Sem espaço de magia de nível 3 ou maior."});
+  assert.deepEqual(pay(0),{spent:"a ação"});
+  assert.match(view().log.join(),/gastou a ação/);
 });

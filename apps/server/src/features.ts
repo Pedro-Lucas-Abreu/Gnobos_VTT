@@ -32,6 +32,8 @@ type Host = {
   /** Combatants as this session is allowed to see them, and every player session. */
   fighters: (sessionId: string) => readonly { id: string; kind: string }[];
   players: () => readonly string[];
+  /** Charges a player for a grimoire spell: why not, or what was spent. */
+  pay: (sessionId: string, name: string, level: number) => { refused: string } | { spent: string };
   /** Uploaded sounds live in their own files, too large to rewrite with every step. */
   audio: { put: (id: string, data: string) => void; get: (id: string) => string | undefined; remove: (id: string) => void };
   /** Combat numbers move along with the sheet. */
@@ -276,6 +278,12 @@ export class TableFeatures {
       const { spell } = command, grid = this.host.grid();
       if (this.host.state().paused && client.sessionId !== this.host.hostId()) return this.notice(client, false, "A mesa está pausada.");
       if (spell.x >= grid.width || spell.y >= grid.height) return this.notice(client, false, "Alvo fora do mapa.");
+      if (client.sessionId !== this.host.hostId()) {
+        const paid = this.host.pay(client.sessionId, spell.name, spell.level);
+        if ("refused" in paid) return this.notice(client, false, paid.refused);
+        if (paid.spent) this.notice(client, true, `Você gastou ${paid.spent}.`);
+        this.host.changed();
+      }
       const effect: SpellEffect = { ...spell, caster: actor.name, from: { x: actor.x, y: actor.y } };
       this.room.broadcast(SPELL_EFFECT, effect);
     }, { throttled: client => this.notice(client, false, "Aguarde um instante e tente de novo.") });

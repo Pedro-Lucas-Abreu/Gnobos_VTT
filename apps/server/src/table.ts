@@ -12,6 +12,9 @@ import {MapWorld} from "./world.ts";
 import {Combat, type CombatSnapshot} from "./combat.ts";
 import {TableFeatures,emptyStash} from "./features.ts";
 import {CustomContent} from "./custom.ts";
+import srdSpells from "../../../packages/rules/src/data/srd-5.2-spells.ts";
+import {OFFLINE_SPELLS} from "../../../packages/rules/src/fixtures.ts";
+import {normalizeSearch, validateSpell, type Spell} from "../../../packages/rules/src/spells.ts";
 import {Places, type Stash} from "./places.ts";
 import { CAMPAIGN_CODE, PLAYER_TOKEN, CampaignStore, hashToken, newMemberId, type Campaign, type Member } from "./store.ts";
 import { parseBackup, type Backup } from "./backup.ts";
@@ -38,6 +41,7 @@ export class TableRoom extends Room {
   private sounds = new Map<string, string>();
   private places = new Places();
   private custom = new CustomContent();
+  private spellbook: Spell[] = [...srdSpells.map(validateSpell), ...OFFLINE_SPELLS];
   /** Places left behind, for servers that keep no files. */
   private stashes = new Map<string, string>();
   private lights = new Map<string, LightKind>();
@@ -72,6 +76,16 @@ export class TableRoom extends Room {
       put: (id, data) => this.store ? this.store.putAudio(id, data) : void this.sounds.set(id, data),
       get: id => this.store ? this.store.getAudio(id) : this.sounds.get(id),
       remove: id => this.store ? this.store.removeAudio(id) : void this.sounds.delete(id),
+    },
+    pay: (sessionId, name, level) => {
+      const seat = this.seats.get(sessionId);
+      if (!seat) return { spent: "" };
+      // The level and casting time come from the server's own books, not from whoever is casting.
+      const key = normalizeSearch(name);
+      const known = [...this.custom.view().spells as readonly Spell[], ...this.spellbook].find(s => [s.name, ...s.aliases].some(n => normalizeSearch(n) === key));
+      const paid = this.combat.pay({ id: seat.memberId, gm: false, paused: this.state.paused }, { name, level: known?.level ?? level, castingTime: known?.castingTime ?? "1 ação" });
+      if ("spent" in paid) this.look();
+      return paid;
     },
     fighters: sessionId => {
       const seat = this.seats.get(sessionId);

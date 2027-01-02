@@ -1,5 +1,5 @@
 import { footprint, reach } from "../../../packages/world/src/hex.ts";
-import { attacksPerAction } from "../../../packages/rules/src/progression/derive.ts";
+import { attacksPerAction, slotsOf } from "../../../packages/rules/src/progression/derive.ts";
 import { attackEffects, togglesOf } from "../../../packages/rules/src/effects.ts";
 import { ABILITY_IDS, ABILITY_NAMES, DAMAGE_TYPE_NAMES, saveMod, type AbilityId, type Blast, type Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
@@ -20,7 +20,7 @@ type Npc = { id: string; name: string; x: number; y: number; art?: string };
 type Entry = { gm: string; player: string | null };
 export type CombatSnapshot = {
   stats: [string, StatBlock][]; hp: [string, number][]; conditions: [string, CombatCondition[]][];
-  npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number][]; builds?: [string, Build][]; secrets?: [string, Secret[]][];
+  npcs: Npc[]; encounter: Encounter | null; log: Entry[]; used?: [string, number | number[]][]; builds?: [string, Build][]; secrets?: [string, Secret[]][];
   exhaustion?: [string, number][];
   /** Switched-on effects and uses spent since the last rest. */
   active?: [string, string[]][]; spent?: [string, number][];
@@ -64,8 +64,8 @@ export class Combat {
   private npcs = new Map<string, Npc>();
   private encounter: Encounter | null = null;
   private log: Entry[] = [];
-  /** Level 1 spell slots spent since the last rest. */
-  private used = new Map<string, number>();
+  /** Spell slots spent since the last rest, counted per slot level (index 0 is level 1). */
+  private used = new Map<string, number[]>();
   private names = new Map<string, string>();
   private builds = new Map<string, Build>();
   /** Per foe, what players are not told. */
@@ -82,7 +82,8 @@ export class Combat {
     this.host = host;
     if (!saved) return;
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
-    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; this.used = new Map(saved.used ?? []); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map(saved.spent ?? []);
+    this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; // Tables saved before slots had levels kept one number, all of it level 1.
+    this.used = new Map((saved.used ?? []).map(([id, n]) => [id, typeof n === "number" ? [n] : n])); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map(saved.spent ?? []);
     this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []);
   }
   snapshot(): CombatSnapshot {
@@ -357,15 +358,14 @@ export class Combat {
     const magic = build ? proficiencyBonus(build.level) + build.casting : stats.attack, dice = spellDice(spell, build);
     if (!from || !to || (!healing && actorId === targetId) || (this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
     if (!this.between(actorId, targetId, spell.range).clear) return "Alvo fora de alcance.";
-    const used = this.used.get(actorId) ?? 0;
-    if (spell.slot && used >= spellSlots(build)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
+    if (spell.slot && !this.slotFor(actorId, 1)) return "Sem espaços de magia. O mestre pode conceder um descanso.";
     const turn = this.now(), acting = !reaction && !spell.bonus;
     // Action Surge gives an action, but not a second spell with it.
     if (acting && turn.surged && turn.cast) return "O Surto de Ação não permite outra magia de ação.";
     try { this.encounter = spend(encounter, actorId, reaction ? "reaction" : spell.bonus ? "bonus" : "action"); }
     catch { return reaction ? "Sem reação disponível." : "Você não pode conjurar agora."; }
     if (acting) turn.cast = true;
-    if (spell.slot) this.used.set(actorId, used + 1);
+    if (spell.slot) this.useSlot(actorId, 1);
     let outcome: string, impact: Omit<CombatImpact, "x" | "y">;
     if (healing) {
       const amount = Math.max(0, rollExpression(dice).total);
@@ -414,7 +414,60 @@ export class Combat {
   private blow(id: string, blow: Blow) {
     this.state.blows = [...this.state.blows.filter(([who]) => who !== id), [id, blow]];
   }
-  private slotsLeft(id: string) { return Math.max(0, spellSlots(this.builds.get(id)) - (this.used.get(id) ?? 0)); }
+  /** Slots per level from the sheet; without a class there is one shared pool that serves any level. */
+  private pools(id: string): { slots: readonly number[]; shared: boolean } {
+    const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id);
+    return sheet?.classId ? { slots: slotsOf(sheet), shared: false } : { slots: [spellSlots(this.builds.get(id))], shared: true };
+  }
+  /** The lowest free slot that can hold a spell of this level, as a slot level. */
+  private slotFor(id: string, level: number): number | undefined {
+    const { slots, shared } = this.pools(id), used = this.used.get(id) ?? [];
+    const at = slots.findIndex((count, i) => (shared || i >= level - 1) && (used[i] ?? 0) < count);
+    return at < 0 ? undefined : at + 1;
+  }
+  private useSlot(id: string, level: number): number | undefined {
+    const slot = this.slotFor(id, level);
+    if (!slot) return;
+    const used = [...this.used.get(id) ?? []];
+    for (let i = 0; i < slot; i++) used[i] ??= 0;
+    used[slot - 1]!++;
+    this.used.set(id, used);
+    return slot;
+  }
+  private slotsLeft(id: string) {
+    const used = this.used.get(id) ?? [];
+    return this.pools(id).slots.reduce((sum, count, i) => sum + Math.max(0, count - (used[i] ?? 0)), 0);
+  }
+  /**
+   * What a player pays to cast from the grimoire: the action, bonus action or reaction of its
+   * casting time while fighting, and a slot when it is not a cantrip.
+   */
+  pay(actor: Actor, spell: { name: string; level: number; castingTime: string }): { refused: string } | { spent: string } {
+    const id = actor.id, time = spell.castingTime.toLowerCase();
+    const cost = /^(1 )?rea/.test(time) ? "reaction" : /bonus|bônus/.test(time) ? "bonus" : "action";
+    const fighting = !!this.encounter?.combatants.some(c => c.id === id);
+    if (actor.paused) return { refused: "A mesa está pausada." };
+    if (spell.level && !this.slotFor(id, spell.level)) return { refused: `Sem espaço de magia de nível ${spell.level} ou maior.` };
+    const spent: string[] = [];
+    if (fighting) {
+      if (/minut|hour|hora/.test(time)) return { refused: "Essa magia leva tempo demais para conjurar em combate." };
+      if (!this.canAct(id)) return { refused: "Você não pode conjurar agora." };
+      if (cost !== "reaction" && this.active() !== id) return { refused: "Aguarde o seu turno." };
+      const turn = cost === "action" ? this.now() : undefined;
+      if (turn?.surged && turn.cast) return { refused: "O Surto de Ação não permite outra magia de ação." };
+      try { this.encounter = spend(this.encounter!, id, cost); }
+      catch { return { refused: { action: "Sem ação disponível.", bonus: "Sem ação bônus disponível.", reaction: "Sem reação disponível." }[cost] }; }
+      if (turn) turn.cast = true;
+      spent.push({ action: "a ação", bonus: "a ação bônus", reaction: "a reação" }[cost]);
+    }
+    if (spell.level) spent.push(`um espaço de nível ${this.useSlot(id, spell.level)}`);
+    const text = spent.join(" e ");
+    if (text && fighting) {
+      for (const hero of this.host.heroes()) this.names.set(hero.id, hero.name);
+      this.record(`${this.nameOf(id)} gastou ${text} (${spell.name}).`);
+    }
+    return { spent: text };
+  }
   private canShield(id: string) { return ["sorcerer", "wizard"].includes(this.builds.get(id)?.classId ?? ""); }
   private canDodge(id: string) { const build = this.builds.get(id); return build?.classId === "rogue" && build.level >= 5; }
 
@@ -451,7 +504,7 @@ export class Combat {
       if (hp === undefined) this.hp.delete(id); else this.hp.set(id, hp);
       return "Sem reação disponível.";
     }
-    if (slot) this.used.set(id, (this.used.get(id) ?? 0) + 1);
+    if (slot) this.useSlot(id, 1);
     if (command.kind === "shield") this.state.shielded = [...this.state.shielded, id];
     if (back) this.state.blows = this.state.blows.filter(([who]) => who !== id);
     const name = this.nameOf(id);
