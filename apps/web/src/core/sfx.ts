@@ -110,7 +110,7 @@ const SOUNDS = {
     beat(k, 1.9, .6);
   }],
   // Natural 20: a breath in, a strike of light and a rising fanfare over a major chord.
-  deathRevive: [4.2, .6, k => {
+  deathNat20: [4.2, .6, k => {
     beat(k, 0, .7);
     k.hiss("bandpass", 300, 6000, 0, .75, .5, .7, 1.5);
     k.tone("sine", 110, 880, 0, .75, .15, .7);

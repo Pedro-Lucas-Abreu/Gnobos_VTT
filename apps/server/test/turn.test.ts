@@ -217,9 +217,12 @@ test("rolled death saves end in stable, dead or back on their feet",()=>{
   for(let round=0;round<60;round++){
     const {run,view}=table({a:sheet("fighter",1)});
     run({op:"hp",id:"a",delta:-100});
-    for(let i=0;i<6&&!run({op:"death:save",id:"a"});i++)seen.add(view().toll!.kind);
+    for(let i=0;i<6&&!run({op:"death:save",id:"a"});i++){
+      seen.add(view().toll!.kind);
+      assert.ok(view().fighters.find(f=>f.id==="a")!.death,"a save never puts them back up by itself");
+    }
     const me=view().fighters.find(f=>f.id==="a")!;
     assert.ok(!me.death||me.death.dead||me.death.stable);
   }
-  for(const kind of ["save","fail","stable","dead"])assert.ok(seen.has(kind),kind);
+  for(const kind of ["save","fail","nat20","stable","dead"])assert.ok(seen.has(kind),kind);
 });

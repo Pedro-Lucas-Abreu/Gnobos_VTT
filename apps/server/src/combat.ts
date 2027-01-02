@@ -281,7 +281,8 @@ export class Combat {
     if (track.ok >= 3) {
       this.death.set(id, { ok: 3, fail: track.fail, stable: true });
       this.record(`${name} se estabilizou.`);
-      return this.announce("stable");
+      // The natural 20 keeps its own fanfare even when it is what steadies them.
+      return this.announce(kind === "nat20" ? "nat20" : "stable");
     }
     this.death.set(id, track);
     this.announce(kind);
@@ -299,9 +300,9 @@ export class Combat {
     }
     const die = rollExpression("1d20").total, total = die - this.penalty(id), name = this.nameOf(id);
     if (die === 20) {
-      this.record(`${name} tirou 20 natural no teste de morte e voltou com 1 PV!`);
-      this.update(id, c => heal(c, 1));
-      return void this.announce("revive");
+      // Table rule: a natural 20 is worth two successes; it does not put the character back up.
+      this.record(`${name} tirou 20 natural no teste de morte: dois sucessos!`);
+      return void this.mark(id, { ...track, ok: track.ok + 2 }, "nat20");
     }
     if (die === 1) {
       this.record(`${name}: falha crítica no teste de morte (duas falhas).`);

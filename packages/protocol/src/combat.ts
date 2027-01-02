@@ -141,7 +141,7 @@ export type FighterViewV1 = Readonly<{
   reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean }>;
 }>;
 /** What just happened to a character at 0 hit points, so every screen can sound it. */
-export type DeathToll = "save" | "fail" | "critical-fail" | "revive" | "stable" | "dead";
+export type DeathToll = "save" | "fail" | "critical-fail" | "nat20" | "stable" | "dead";
 export type DeathTrack = Readonly<{ ok: number; fail: number; stable?: boolean; dead?: boolean }>;
 
 export type CombatViewV1 = Readonly<{

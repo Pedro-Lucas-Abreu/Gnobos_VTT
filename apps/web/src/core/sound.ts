@@ -19,7 +19,7 @@ async function play(name:SoundName,volume=.45){
   }catch{/* Sound is optional; some browsers block or lack audio. */}
 }
 
-const TOLLS={save:"deathSave",fail:"deathFail","critical-fail":"deathCritFail",revive:"deathRevive",stable:"stable",dead:"dead"} as const;
+const TOLLS={save:"deathSave",fail:"deathFail","critical-fail":"deathCritFail",nat20:"deathNat20",stable:"stable",dead:"dead"} as const;
 const KEY="gnobos:sound";
 const stored=()=>{try{return localStorage.getItem(KEY)!=="off";}catch{return true;}};
 
