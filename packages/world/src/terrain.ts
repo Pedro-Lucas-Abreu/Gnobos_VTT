@@ -1,3 +1,4 @@
+import { neighbors } from "./hex.ts";
 // Neutral terrain model. The UI and server must share these coordinates.
 export const OPEN = 0 as const;
 export const BLOCK_MOVE = 1 as const;
@@ -5,7 +6,7 @@ export const BLOCK_SIGHT = 2 as const;
 export const WALL = 3 as const;
 export type Terrain = 0 | 1 | 2 | 3;
 export type Cell = Readonly<{ x: number; y: number }>;
-export type Grid = Readonly<{ width: number; height: number; cells: readonly Terrain[] }>;
+export type Grid = Readonly<{ width: number; height: number; cells: readonly Terrain[]; /** Pointy-topped hexagons instead of squares. */ hex?: true }>;
 
 const MAX_CELLS = 1_000_000;
 function safeDimension(n: number): boolean {
@@ -64,7 +65,7 @@ export function paintRect(grid: Grid, a: Cell, b: Cell, value: Terrain, mask: Te
   }
   return paint(grid, rectangle(), value, mask);
 }
-// Four-connected fill based on the selected layer; unrelated bits are untouched.
+// Fill over touching cells based on the selected layer; unrelated bits are untouched.
 export function fillRegion(grid: Grid, start: Cell, value: Terrain, mask: Terrain = WALL): Grid {
   if (!validTerrain(value) || !validTerrain(mask)) throw new RangeError("Invalid terrain mask");
   const old = terrainAt(grid, start);
@@ -85,7 +86,7 @@ export function fillRegion(grid: Grid, start: Cell, value: Terrain, mask: Terrai
     const i = queue[cursor]!;
     const x = i % grid.width;
     const y = Math.floor(i / grid.width);
-    visit(x + 1, y); visit(x - 1, y); visit(x, y + 1); visit(x, y - 1);
+    for (const n of neighbors(grid.hex, { x, y })) visit(n.x, n.y);
   }
   return { ...grid, cells: next };
 }

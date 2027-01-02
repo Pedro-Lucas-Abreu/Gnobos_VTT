@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {planAction,evaluateCheck,actionDamageExpression,resolveActionDamage} from '../src/combat/actions.ts';
+import {RollLedger,type Advantage,type Purpose} from '../src/dice/roller.ts';
+import {getCombatant,active} from '../src/combat/encounter.ts';
+import {initialSheets} from '../../../apps/web/src/features/rules/sheets/demo.ts';
+import {initialDemo,dispatchDemo} from '../../../apps/web/src/features/rules/combat/demo.ts';
+import {beginAction,rollAction,confirmAction} from '../../../apps/web/src/features/rules/combat/actionDemo.ts';
+import {applyRolledEffect} from '../../../apps/web/src/features/rules/combat/rollEffects.ts';
+
+const request=(id:string,expression:string,purpose:Purpose,actorId='gm',advantage:Advantage='normal')=>({id,expression,purpose,actorId,advantage,visibility:'public' as const});
+function ledgerWith(...values:number[]){return new RollLedger(()=>{const n=values.shift();if(n===undefined)throw new Error('No more random values');return n;},()=>0);}
+test('attack natural 1/20 overrides CA; critical doubles dice, not ability modifier; advantage keeps selected d20',()=>{
+ const s=initialSheets(),p=planAction('strike',s.hero,s.foe);
+ assert.equal(p.checkExpression,'1d20+5');assert.equal(p.threshold,14);
+ let ledger=ledgerWith(0,19,0,19,3,4);
+ const miss=evaluateCheck({...p,threshold:0},ledger.resolve(request('miss',p.checkExpression,'attack')),'normal');
+ assert.equal(miss.kind,'miss');
+ const crit=evaluateCheck({...p,threshold:40},ledger.resolve(request('crit',p.checkExpression,'attack')),'normal');
+ assert.equal(crit.kind,'critical');assert.equal(actionDamageExpression(p,crit),'2d8+3');
+ const advantaged=evaluateCheck(p,ledger.resolve(request('adv',p.checkExpression,'attack','gm','advantage')),'advantage');
+ assert.equal(advantaged.natural,20);assert.equal(advantaged.kind,'critical');
+ assert.equal(resolveActionDamage(p,crit,ledger.resolve(request('damage','2d8+3','damage'))),12);
+});
+test('saving throw compares total, natural 1/20 not automatic, half rounded down or zero',()=>{
+ const s=initialSheets(),p=planAction('saveHalf',s.mage,s.foe);
+ assert.equal(p.threshold,13);assert.equal(p.checkExpression,'1d20');
+ const ledger=ledgerWith(0,19,2,3,19);
+ const one=evaluateCheck({...p,threshold:1},ledger.resolve(request('one',p.checkExpression,'save')),'normal');
+ assert.equal(one.kind,'saved');
+ const twenty=evaluateCheck({...p,threshold:21},ledger.resolve(request('twenty',p.checkExpression,'save')),'normal');
+ assert.equal(twenty.kind,'failed');
+ assert.equal(resolveActionDamage(p,one,ledger.resolve(request('d','2d6','damage'))),3);
+ const none=evaluateCheck({...p,successEffect:'none'},ledger.resolve(request('none',p.checkExpression,'save')),'normal');
+ assert.equal(none.factor,0);assert.throws(()=>actionDamageExpression(p,none));
+ assert.throws(()=>planAction('spellAttack',s.hero,s.foe));
+});
+test('player spends action once, GM confirms critical damage once, no free application or replay',()=>{
+ const s=initialSheets(),initial=initialDemo(),ledger=ledgerWith(19,3,4,1,1);
+ const p=beginAction(initial,'player',s,'foe','strike','action1');
+ assert.equal(active(initial.present.encounter).resources.action,1);
+ const check=rollAction(initial,p,'player',ledger,request('check',p.plan.checkExpression,'attack','aren'));
+ assert.equal(active(check.demo.present.encounter).resources.action,0);
+ assert.equal(check.pending.stage,'damage');
+ assert.throws(()=>rollAction(check.demo,p,'player',ledger,request('retry',p.plan.checkExpression,'attack','aren')));
+ const damage=rollAction(check.demo,check.pending,'player',ledger,request('dmg','2d8+3','damage','aren'));
+ assert.equal(damage.pending.amount,12);
+ assert.equal(getCombatant(damage.demo.present.encounter,'foe').hp,24);
+ assert.ok(applyRolledEffect(damage.demo,'gm',ledger,'dmg','foe','slashing').error);
+ assert.throws(()=>rollAction(damage.demo,check.pending,'player',ledger,request('again','2d8+3','damage','aren')));
+ assert.throws(()=>confirmAction(damage.demo,damage.pending,'player',ledger));
+ const final=confirmAction(damage.demo,damage.pending,'gm',ledger);
+ assert.equal(getCombatant(final.present.encounter,'foe').hp,12);
+ assert.throws(()=>confirmAction(final,damage.pending,'gm',ledger));
+ const undo=dispatchDemo(final,'gm',{kind:'undo'});
+ assert.equal(getCombatant(undo.present.encounter,'foe').hp,24);
+ assert.throws(()=>confirmAction(undo,damage.pending,'gm',ledger));
+ assert.doesNotMatch(final.present.log.at(-1)!.public,/12|dmg|action1/);
+});
+test('save by GM, half before mitigation; failed or missed actions consume action; no damage on full save',()=>{
+ let initial=dispatchDemo(dispatchDemo(initialDemo(),'gm',{kind:'next'}),'gm',{kind:'next'});
+ const s=initialSheets(),ledger=ledgerWith(19,2,3);
+ const p=beginAction(initial,'gm',s,'foe','saveHalf','save1');
+ assert.throws(()=>beginAction(initial,'player',s,'foe','saveHalf','save2'));
+ const check=rollAction(initial,p,'gm',ledger,request('save',p.plan.checkExpression,'save'));
+ assert.equal(check.pending.outcome?.factor,0.5);
+ const d=rollAction(check.demo,check.pending,'gm',ledger,request('damage','2d6','damage'));
+ assert.equal(d.pending.amount,3);
+ // Sentinela is vulnerable to cold: 7 / 2 rounded down = 3, then x2 = 6.
+ assert.equal(getCombatant(confirmAction(d.demo,d.pending,'gm',ledger).present.encounter,'foe').hp,18);
+ const missLedger=ledgerWith(0);
+ const start=initialDemo(),attack=beginAction(start,'player',s,'foe','strike','miss');
+ const missed=rollAction(start,attack,'player',missLedger,request('m',attack.plan.checkExpression,'attack','aren'));
+ assert.equal(missed.pending.stage,'finished');assert.equal(active(missed.demo.present.encounter).resources.action,0);
+ assert.throws(()=>confirmAction(missed.demo,missed.pending,'gm',missLedger));
+ const none=beginAction(initial,'gm',s,'foe','saveNone','none'),noneLedger=ledgerWith(19);
+ const saved=rollAction(initial,none,'gm',noneLedger,request('s',none.plan.checkExpression,'save'));
+ assert.equal(saved.pending.stage,'finished');
+});
+test('wrong actor, stale turn, pause, spoof formula and borrowed roll all rejected with no charge',()=>{
+ const d=initialDemo(),s=initialSheets(),p=beginAction(d,'player',s,'foe','strike','action'),ledger=ledgerWith(5);
+ assert.throws(()=>beginAction(d,'player',s,'hero','strike','self'));
+ assert.throws(()=>rollAction(d,p,'player',ledger,request('x','1d20+100','attack','aren')));
+ assert.throws(()=>rollAction(d,p,'player',ledger,request('x',p.plan.checkExpression,'attack','gm')));
+ assert.throws(()=>rollAction(dispatchDemo(d,'gm',{kind:'pause'}),p,'player',ledger,request('x',p.plan.checkExpression,'attack','aren')));
+ assert.throws(()=>rollAction(dispatchDemo(d,'gm',{kind:'next'}),p,'player',ledger,request('x',p.plan.checkExpression,'attack','aren')));
+ ledger.resolve(request('free',p.plan.checkExpression,'attack','aren'));
+ assert.throws(()=>rollAction(d,p,'player',ledger,request('free',p.plan.checkExpression,'attack','aren')));
+ assert.equal(active(d.present.encounter).resources.action,1);
+});

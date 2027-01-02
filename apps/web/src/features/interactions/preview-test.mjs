@@ -1,0 +1,47 @@
+// Run against an independently started Vite server (see README).
+import assert from "node:assert/strict";
+import {chromium} from "@playwright/test";
+const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:["--no-sandbox","--disable-dev-shm-usage"]});
+try{
+  const page=await browser.newPage({viewport:{width:1280,height:900}});
+  const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  await page.goto(process.env.POI_PREVIEW_URL??"http://127.0.0.1:5195/src/features/interactions/preview.html");
+  await page.getByRole("heading",{name:"Explorar"}).waitFor();
+  assert.equal(await page.getByRole("button",{name:/Baú de pedra/}).count(),0);
+  assert.equal(await page.getByText(/Se o grupo emperrar/).count(),0);
+  await page.getByRole("button",{name:"Pedestal, célula 2,2"}).click();
+  await page.getByLabel("Resposta").fill("sol");await page.getByRole("button",{name:"Interagir"}).click();
+  await page.getByRole("status").getByText(/não foi satisfeita/).waitFor();
+  await page.getByLabel("Resposta").fill("lua");await page.getByRole("button",{name:"Interagir"}).click();
+  await page.getByRole("button",{name:"Baú de pedra, célula 3,2"}).waitFor();
+  await page.getByRole("button",{name:"Mover para 3,1"}).click();
+  await page.getByRole("button",{name:"Baú de pedra, célula 3,2"}).click();
+  await page.getByRole("button",{name:"Interagir"}).click();
+  assert.equal(await page.getByText("chave-prata",{exact:true}).count(),1);
+  await page.getByLabel("Ficha de teste").selectOption("jogador-b");
+  await page.getByRole("button",{name:"Baú de pedra, célula 3,2"}).click();
+  assert.equal(await page.getByRole("button",{name:"Interagir"}).isDisabled(),true);
+  assert.equal(await page.getByText("chave-prata",{exact:true}).count(),0);
+  await page.getByRole("button",{name:"Mover para 4,2"}).click();
+  await page.getByRole("button",{name:"Porta antiga, célula 5,2"}).click();
+  await page.getByRole("button",{name:"Interagir"}).click();
+  await page.getByRole("status").getByText(/não foi satisfeita/).waitFor();
+  await page.getByLabel("Ficha de teste").selectOption("jogador-a");
+  await page.getByRole("button",{name:"Porta antiga, célula 5,2"}).click();
+  await page.getByRole("button",{name:"Interagir"}).click();
+  await page.getByText("Aberta",{exact:true}).waitFor();
+  assert.equal(await page.getByText("chave-prata",{exact:true}).count(),0);
+  if(process.env.POI_SCREENSHOT)await page.screenshot({path:process.env.POI_SCREENSHOT});
+  await page.getByRole("button",{name:"Mestre",exact:true}).click();
+  await page.getByLabel("Notas privadas do mestre").waitFor();
+  await page.getByLabel("Nome",{exact:true}).fill("Pedestal lunar");
+  await page.getByLabel("Valor da condição").fill("noite");
+  await page.getByRole("button",{name:"Salvar alteração e reiniciar teste"}).click();
+  await page.getByRole("status").getByText(/Alteração salva/).waitFor();
+  await page.getByRole("button",{name:"Jogador",exact:true}).click();
+  await page.getByRole("button",{name:"Pedestal lunar, célula 2,2"}).waitFor();
+  assert.equal(await page.getByRole("button",{name:/Baú de pedra/}).count(),0);
+  assert.equal(await page.getByLabel("Notas privadas do mestre").count(),0);
+  assert.deepEqual(errors,[]);
+  console.log("PASS: senha errada/certa, revelação, coleta única, inventário isolado, porta, editor GM e projeção sem notas; sem page errors.");
+}finally{await browser.close();}

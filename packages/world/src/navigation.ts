@@ -1,3 +1,4 @@
+import { neighbors } from "./hex.ts";
 import { canWalk, type Cell, type Grid } from "./terrain.ts";
 
 export function findPath(grid: Grid, start: Cell, goal: Cell): Cell[] | undefined {
@@ -15,7 +16,7 @@ export function findPath(grid: Grid, start: Cell, goal: Cell): Cell[] | undefine
       return path.reverse();
     }
     const { x, y } = at(current);
-    for (const next of [{x:x+1,y},{x:x-1,y},{x,y:y+1},{x,y:y-1}]) {
+    for (const next of neighbors(grid.hex, {x,y})) {
       if (!canWalk(grid, next) || parent.has(key(next))) continue;
       parent.set(key(next), current); queue.push(key(next));
     }
