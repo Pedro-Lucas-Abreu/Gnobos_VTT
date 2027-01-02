@@ -5,7 +5,7 @@ import {
 } from "../../../protocol/src/index.ts";
 import { ARMOR, CATALOG, SPECIES, reviewedCastingSubclass, subclassFor, type ClassTable, type TraitRef, type WeaponRef } from "./catalog.ts";
 
-import { magicInitiateGrants, touchedFeatGrants } from "./feat-mechanics.ts";
+import { featIsOwned, magicInitiateGrants, touchedFeatGrants } from "./feat-mechanics.ts";
 import { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
 export { classHistoryOf, classLevelsOf, classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
 
@@ -27,6 +27,10 @@ export function trainingOf(sheet: Sheet, entering?: ClassId): readonly string[] 
   const options = listOf(sheet, "options");
   if (options.includes("divine-order:protector")) { training.add("martial-weapons"); training.add("heavy-armor"); }
   if (options.includes("primal-order:warden")) { training.add("martial-weapons"); training.add("medium-armor"); }
+  if (featIsOwned(sheet, "hb-f-heavily-armored")) for (const item of ["heavy-armor"]) training.add(item);
+  if (featIsOwned(sheet, "hb-f-lightly-armored")) for (const item of ["light-armor", "shields"]) training.add(item);
+  if (featIsOwned(sheet, "hb-f-moderately-armored")) for (const item of ["medium-armor"]) training.add(item);
+  if (featIsOwned(sheet, "hb-f-martial-weapon-training")) for (const item of ["martial-weapons"]) training.add(item);
   return [...training];
 }
 export const usesWeapon = (training: readonly string[], w: WeaponRef) => training.includes(w.martial ? "martial-weapons" : "simple-weapons") || training.includes(`${w.id}s`);
@@ -88,7 +92,7 @@ export function maxHp(sheet: Sheet): number {
   const dwarf = traitsOf(sheet).some(t => t.id === "dwarven-toughness") ? sheet.level : 0;
   const draconic = subclassOf(sheet, "sorcerer") === "draconic-sorcery" && classLevelOf(sheet, "sorcerer") >= 3 ? classLevelOf(sheet, "sorcerer") : 0;
   const tough = listOf(sheet, "feats").includes("tough") ? 2 * sheet.level : 0;
-  return dice.reduce((sum, die, i) => sum + Math.max(1, (i === 0 ? die : die / 2 + 1) + con), 0) + dwarf + draconic + tough;
+  return dice.reduce((sum, die, i) => sum + Math.max(1, (i === 0 ? die : die / 2 + 1) + con), 0) + dwarf + draconic + tough + (featIsOwned(sheet, "hb-f-boon-of-fortitude") ? 40 : 0);
 }
 
 /** Always-prepared spells attached to one class, not a character's species or unrelated feat. */
@@ -146,14 +150,15 @@ export function speedFeet(sheet: Sheet): number {
   const monk = classLevelOf(sheet, "monk"), barbarian = classLevelOf(sheet, "barbarian"), ranger = classLevelOf(sheet, "ranger");
   const bonus = (monk && !armored ? Number(CATALOG.classes.monk.resources.unarmored_movement_bonus![monk - 1]) : 0)
     + (barbarian >= 5 && !heavy ? 10 : 0) + (ranger >= 6 && !heavy ? 10 : 0);
-  return (wood ? 35 : SPECIES.get(sheet.hero?.species ?? "")?.speed ?? 30) + bonus + (listOf(sheet,"feats").includes("speedy")?10:0);
+  return (wood ? 35 : SPECIES.get(sheet.hero?.species ?? "")?.speed ?? 30) + bonus + (featIsOwned(sheet, "speedy") ? 10 : 0)
+    + (featIsOwned(sheet, "hb-f-boon-of-speed") ? 30 : 0);
 }
 
 export function armorClass(sheet: Sheet): number {
   const gear = listOf(sheet, "gear").map(id => ARMOR.get(id)).filter(a => a !== undefined);
   const shield = gear.some(a => a.kind === "shield") ? 2 : 0, worn = gear.filter(a => a.kind !== "shield");
   const mod = (a: AbilityId) => abilityMod(sheet.abilities[a]), defense = (listOf(sheet, "styles").includes("defense") || listOf(sheet, "feats").includes("defense")) ? 1 : 0;
-  const armored = worn.map(a => a.base + Math.min(a.dex, mod("dex")) + defense + shield);
+  const armored = worn.map(a => a.base + Math.min(a.kind === "medium" && featIsOwned(sheet, "hb-f-medium-armor-master") ? 3 : a.dex, mod("dex")) + defense + shield);
   if (armored.length) return Math.max(...armored);
   const bare = [10 + mod("dex") + shield];
   const defenseClass = classHistoryOf(sheet).find(id => id === "barbarian" || id === "monk");

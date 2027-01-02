@@ -30,3 +30,15 @@ test("rage needs to be switched on, and heavy armor forbids it",()=>{
   assert.equal(togglesOf(hero("barbarian","greatsword",[],["chain-mail"])).length,0);
   assert.equal(togglesOf(hero("fighter","greatsword")).length,0);
 });
+
+test("Archery and Thrown Weapon Fighting use weapon category and delivery", () => {
+  const styles = ["archery", "hb-f-thrown-weapon-fighting"];
+  const dagger = hero("fighter", "dagger", styles);
+  assert.equal(attackEffects(dagger).damage, 0);
+  assert.equal(attackEffects(dagger, new Set(), 3).damage, 2);
+  assert.equal(attackEffects(dagger, new Set(), 3).attack, 0);
+  const dart = attackEffects(hero("fighter", "dart", styles));
+  assert.deepEqual([dart.attack, dart.damage], [2, 2]);
+  assert.equal(attackEffects(hero("fighter", "longbow", styles), new Set(), 3).damage, 0);
+  assert.equal(attackEffects(hero("fighter", "longsword", ["dueling", "hb-f-dueling"])).damage, 2);
+});

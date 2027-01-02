@@ -12,6 +12,12 @@ import { isManualFeat, manualFeatText, supplementalFeatName, type ManualFeat } f
 const LISTS = [["cleric", "Clérigo"], ["druid", "Druida"], ["wizard", "Mago"]] as const;
 const TYPE_NAMES: Record<FeatRef["type"], string> = { origin: "Origem", general: "Gerais", "fighting-style": "Estilo de luta", "epic-boon": "Dádivas épicas" };
 type FeatRequirement = Readonly<{ abilities?: readonly AbilityId[]; score?: number; message?: string }>;
+const TRAINING_REQUIREMENTS: Readonly<Record<string, readonly [string, string]>> = {
+  "hb-f-heavy-armor-master": ["heavy-armor", "armadura pesada"],
+  "hb-f-heavily-armored": ["medium-armor", "armadura média"],
+  "hb-f-medium-armor-master": ["medium-armor", "armadura média"],
+  "hb-f-moderately-armored": ["light-armor", "armadura leve"],
+};
 const REQUIREMENTS: Readonly<Record<string, FeatRequirement>> = {
   grappler: { abilities: ["str", "dex"], score: 13, message: "Exige Força ou Destreza 13" },
   [GREAT_WEAPON_MASTER_FEAT]:{abilities:["str"],score:13,message:"Exige Força 13"},
@@ -38,10 +44,13 @@ export function featOption(run: Run, feat: FeatRef | ManualFeat): Option {
   }
   const [name, summary] = FEATS[feat.id] ?? [feat.name, ""], { abilities } = run.sheet;
   const level = run.totalLevel ?? run.sheet.level, requirement = REQUIREMENTS[feat.id];
-  const owned = run.has("feats", feat.id) || run.has("styles", feat.id);
+  const owned = run.has("feats", feat.id) || run.has("styles", feat.id)
+    || feat.id === "dueling" && (run.has("feats", "hb-f-dueling") || run.has("styles", "hb-f-dueling"));
+  const training = TRAINING_REQUIREMENTS[feat.id];
   const locked = owned && !feat.repeatable ? "Você já tem este talento"
     : level < feat.level ? `Exige nível ${feat.level}`
     : feat.feature === "Fighting Style" && !hasFeature(run, "fighting-style") ? "Exige o traço Estilo de Luta"
+    : training && !run.training.includes(training[0]) ? `Exige treinamento com ${training[1]}`
     : feat.feature === "Spellcasting" && !hasFeature(run, "spellcasting") ? "Exige o traço Conjuração"
     : feat.feature === "Spellcasting or Pact Magic" && !hasFeature(run,"spellcasting") && !hasFeature(run,"pact-magic") ? "Exige Conjuração ou Magia de Pacto"
     : requirement?.abilities && !requirement.abilities.some(a => abilities[a] >= requirement.score!) ? requirement.message!
@@ -53,8 +62,8 @@ export const featOptions = (run: Run, type?: FeatRef["type"]): Option[] =>
   [...CATALOG.feats, ...run.supplemental.feats.filter(f=>!f.referenceOnly)].filter(f => !type || f.type === type).map(f => featOption(run, f));
 /** Previously chosen styles remain readable and may be changed if their manual record was removed. */
 export function existingFeatOption(run: Run, id: string): Option {
-  const found = FEAT_REFS.get(id) ?? run.supplemental.feats.find(f => f.id === id);
-  return found ? { ...featOption(run, found), locked: undefined }
+  const found = FEAT_REFS.get(id === "hb-f-dueling" ? "dueling" : id) ?? run.supplemental.feats.find(f => f.id === id);
+  return found ? { ...featOption(run, found), id, locked: undefined }
     : { id, name: supplementalFeatName(id, run.supplemental) ?? id, summary: "Registro anterior; confira as regras com o mestre." };
 }
 /** A class ASI or an epic boon may choose any qualifying feat. Retain locked entries for comparison. */

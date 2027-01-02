@@ -217,7 +217,7 @@ test("level-up persists a feat's spell sources across a new class and the origin
 
 test("2024 Athlete, Actor, Durable and Mage Slayer keep ownership IDs and distinct requirements", () => {
   const low=sheet("fighter",4,{abilities:{...emptySheet().abilities}});
-  for(const id of Object.keys(ATTRIBUTE_FEAT_RULES) as (keyof typeof ATTRIBUTE_FEAT_RULES)[]){
+  for(const id of ["hb-f-athlete", "hb-f-actor", "hb-f-durable", "hb-f-mage-slayer"] as const){
     assert.equal(FEAT_REFS.get(id)?.level,4);
     assert.ok(option(new Run({...low,level:3},{}),id).locked?.includes("nível 4"));
     const legacy={...low,hero:hero({lists:{feats:[id]}})};

@@ -1,6 +1,6 @@
 /** The licensed talent catalogue and its implemented rules are separate. A description is not an effect. */
-import { ABILITY_IDS, type AbilityId, type DamageKind, type Sheet, type SkillId } from "../../../protocol/src/index.ts";
-import { SPELLS, type SpellRef } from "./catalog.ts";
+import { ABILITY_IDS, proficiencyBonus, type AbilityId, type DamageKind, type Sheet, type SkillId } from "../../../protocol/src/index.ts";
+import { ARMOR, SPELLS, type SpellRef } from "./catalog.ts";
 
 type Status = "automatic" | "partial" | "manual";
 export type FeatAutomation = Readonly<{ status: Status; label: string; detail: string }>;
@@ -21,7 +21,7 @@ export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "hb-f-athlete": automation("partial","Registra +1 no atributo escolhido. Escalada, levantar-se e saltos continuam manuais."),
   "hb-f-actor": automation("partial","Registra +1 em Carisma. Vantagem apenas em interpretação de identidade disfarçada; imitação de sons e sua CD continuam manuais."),
   "hb-f-durable": automation("partial","Registra +1 em Constituição e recalcula modificador, resistências e PV. Vantagem nos testes de morte e ação bônus de recuperação precisam ser controladas pela mesa."),
-  "hb-f-mage-slayer": automation("partial","Registra +1 no atributo escolhido. Desvantagem para manter a concentração de alvo atingido e sucesso automático em resistência mental escolhida dependem da mesa."),
+  "hb-f-mage-slayer": automation("partial","Registra +1 no atributo escolhido. Dano causado pelo personagem impõe desvantagem para manter a concentração. Converter uma resistência mental falha em sucesso depende da mesa."),
   "boon-of-skill": automation("automatic","Aplica o atributo e as proficiências de perícias, preservando especializações existentes."),
   "alert": automation("partial", "A proficiência entra na iniciativa; a troca de posição com um aliado fica a critério da mesa."),
   "magic-initiate": automation("partial", "Escolhas de lista, atributo e magias ficam na ficha. A troca ao subir de nível e o uso gratuito por descanso longo são controlados para origens registradas; fichas antigas precisam de conferência. Efeitos narrativos das magias são manuais."),
@@ -29,6 +29,16 @@ export const FEAT_AUTOMATION: Readonly<Record<string, FeatAutomation>> = {
   "skilled": automation("automatic", "As três proficiências escolhidas são somadas à ficha."),
   "ability-score-improvement": automation("automatic", "Aplica os pontos aos atributos e respeita o limite de 20."),
   "grappler": automation("partial", "Aplica +1 ao atributo; agarrar, vantagem e movimento dependem da situação e da mesa."),
+  "dueling": automation("automatic", "Soma +2 ao dano da arma corpo a corpo de uma mão no ataque principal. Escudos são permitidos."),
+  "hb-f-thrown-weapon-fighting": automation("partial", "Soma +2 ao dano de arremessos que o tabuleiro identifica. Arremessos de arma corpo a corpo contra um alvo adjacente dependem da mesa."),
+  "hb-f-heavily-armored": automation("automatic", "Aplica +1 no atributo escolhido. Concede treinamento com armadura pesada."),
+  "hb-f-lightly-armored": automation("automatic", "Aplica +1 no atributo escolhido. Concede treinamento com armadura leve e escudos."),
+  "hb-f-moderately-armored": automation("automatic", "Aplica +1 no atributo escolhido. Concede treinamento com armadura média."),
+  "hb-f-medium-armor-master": automation("automatic", "Aplica +1 no atributo escolhido. Eleva para +3 o limite da contribuição da Destreza à CA em armadura média."),
+  "hb-f-martial-weapon-training": automation("automatic", "Aplica +1 no atributo escolhido. Concede proficiência com armas marciais."),
+  "hb-f-heavy-armor-master": automation("partial", "Aplica +1 em Força ou Constituição. Com armadura pesada, reduz dano físico de ataques resolvidos pela mesa virtual pelo bônus de proficiência."),
+  "hb-f-boon-of-fortitude": automation("partial", "Aplica +1 em um atributo e +40 PV máximos calculados. A cura extra opcional depende da mesa."),
+  "hb-f-boon-of-speed": automation("partial", "Aplica +1 em um atributo e soma 30 pés ao deslocamento. A ação bônus especial depende da mesa."),
   "archery": automation("automatic", "O ataque com arma à distância recebe +2 no combate."),
   "defense": automation("automatic", "A CA calculada recebe +1 quando há armadura vestida (escudo sozinho não conta)."),
   "great-weapon-fighting": automation("partial", "No ataque principal elegível, dados de dano 1 ou 2 contam como 3. O uso real de armas versáteis com duas mãos deve ser conferido."),
@@ -48,7 +58,8 @@ export function featAutomation(id: string): FeatAutomation {
 export const PHYSICAL_DAMAGE: readonly DamageKind[] = ["bludgeoning", "piercing", "slashing"];
 export const BOON_ABILITY_PREFIX = "boon-of-irresistible-offense:ability:";
 export const featIsOwned = (sheet: Sheet, id: string) =>
-  !!sheet.hero?.lists.feats?.includes(id) || !!sheet.hero?.lists.styles?.includes(id);
+  [...(sheet.hero?.lists.feats ?? []), ...(sheet.hero?.lists.styles ?? [])]
+    .some(owned => owned === id || (id === "dueling" && owned === "hb-f-dueling"));
 
 /** Read the chosen attribute, never guess it on a legacy sheet missing the record. */
 export function irresistibleOffenseAbility(sheet: Sheet): AbilityId | undefined {
@@ -106,6 +117,12 @@ export const isSkillFeat = (id:string):id is SkillFeatId => Object.hasOwn(SKILL_
 export const ATTRIBUTE_FEAT_RULES = {
   "hb-f-athlete": {abilities:["str","dex"]},
   "hb-f-actor": {abilities:["cha"]},
+  "hb-f-heavily-armored": {abilities:["str", "con"]},
+  "hb-f-lightly-armored": {abilities:["str", "dex"]},
+  "hb-f-moderately-armored": {abilities:["str", "dex"]},
+  "hb-f-medium-armor-master": {abilities:["str", "dex"]},
+  "hb-f-martial-weapon-training": {abilities:["str", "dex"]},
+  "hb-f-heavy-armor-master": {abilities:["str","con"]},
   "hb-f-durable": {abilities:["con"]},
   "hb-f-mage-slayer": {abilities:["str","dex"]},
 } as const satisfies Readonly<Record<string,{abilities:readonly AbilityId[]}>>;
@@ -142,6 +159,12 @@ export function reviewedFeatSkill(sheet:Sheet,id:SkillFeatId):SkillId|undefined 
   if(marked.length!==1)return;
   return rule.skills.find(skill=>marked[0]===reviewedFeatSkillRecord(id,skill));
 }
+/** 2024 armor reduction applies to hits, before resistance and vulnerability. */
+export function heavyArmorReduction(sheet: Sheet | undefined, type: DamageKind): number {
+  if (!sheet || !PHYSICAL_DAMAGE.includes(type) || !featIsOwned(sheet, "hb-f-heavy-armor-master")) return 0;
+  return sheet.hero?.lists.gear?.some(id => ARMOR.get(id)?.kind === "heavy") ? proficiencyBonus(sheet.level) : 0;
+}
+
 export const hasWarCaster = (sheet:Sheet):boolean => !!reviewedFeatAbility(sheet,WAR_CASTER_FEAT);
 export type TouchedFeatGrant = Readonly<{featId:TouchedFeatId;sourceId:string;label:string;spellId:string;level:1|2;ability:MentalAbility;freeUseKey:string}>;
 /** A validated first-circle choice plus the fixed second-circle spell. Their free uses are separate. */

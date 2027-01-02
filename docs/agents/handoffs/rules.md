@@ -55,3 +55,10 @@
 - Painel independente em `apps/web/src/features/rules/combat/preview.html`: iniciativa, mapa tático 12×9 próprio, prévia de caminho, cobrança de 5 pés por passo com pathfinder world (paredes e ocupados), PV, resistência/dano/cura, condições, consumíveis, ações/reação/disparada, rodada, pausa, desfazer e log. Papéis locais demonstrativos, não autorização. Registros de dano de NPC sem números na perspectiva player; não transmitir o snapshot bruto em rede.
 - Validação local: RULES 14/14 (3 novos testes de fixture/reducer), suíte raiz 13/13, typecheck, build e preview isolado OK. QA manual no navegador: rota 25 pés e saldo 5, fogo 8 reduzido a 4, perspectiva player sem PV exato de NPC, poção consome quantidade e cura, terminar turno bloqueia controles, condição/undo/pausa/reset. Smoke automatizado preparado, lançamento impossibilitado pela falta do Chromium; mobile não validado automaticamente. Nenhuma UI CORE/mesa alterada.
 - Limitações: mapa/atores fixos, dados ainda manuais, sem persistência/servidor. Próximo passo RULES #37: serviço global de rolagens instantânea e virtual, sem refazer combate. CORE/CHAR: integrar painel com fichas e tokens reais usando autorização e projeções por destinatário, custos de rota e log idempotente. Não confundir fixture com D&D completo.
+
+## RULES #55 · Ampliação dos talentos de 2024
+
+- Branch `work/rules/55-feat-automation`, baseada no PR #59.
+- Sessão RULES-20270102-FEATS. Escopo em progressão, catálogo e combate autoritativo.
+- Consulte [as mudanças](../changes/55-feat-automation.md) e os testes de catálogo, efeitos e concentração.
+- Próximo passo. Modelar confirmação de benefícios opcionais e controle de usos, com precedência dos talentos de 2024.

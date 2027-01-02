@@ -266,3 +266,28 @@ test("a player can maintain a prepared manual spell and the GM can bind its cond
   assert.equal(combat.apply(player,{op:"concentration:end",id:"ana"}),undefined);
   assert.deepEqual(combat.conditionsOf(foe!.id),[]);
 });
+
+test("Mage Slayer makes the target roll concentration at disadvantage after damage", t => {
+  const fighterSheet = {...emptySheet(), level:4, classId:"fighter" as const,
+    hero:{...NO_HERO, lists:{feats:["hb-f-mage-slayer"]}}};
+  const cast = new Combat({
+    heroes:()=>[{id:"ana",name:"Ana",x:4,y:4}], grid:()=>open, seen:()=>true,
+    sheetOf:id=>id==="ana"?fighterSheet:undefined,
+  });
+  const mock = t.mock.method(globalThis.crypto,"getRandomValues",(words:Uint32Array)=>{words.fill(9);return words;});
+  assert.equal(cast.apply(gm,{op:"stats",id:"ana",stats:{...robust,attack:12}}),undefined);
+  assert.equal(cast.apply(gm,{op:"npc:add",name:"Mago",x:3,y:4,art:"adult-red-dragon",
+    stats:{...robust,initiative:20,saves:{con:0}}}),undefined);
+  const view = () => cast.viewFor("gm",true);
+  const npc = view().fighters.find(f=>f.kind==="npc")!;
+  assert.equal(cast.apply(gm,{op:"start"}),undefined);
+  assert.equal(cast.apply(gm,{op:"npc:cast",id:npc.id,spell:"srd-2024:fear",x:2,y:4,automatic:false}),undefined);
+  assert.equal(view().fighters.find(f=>f.id===npc.id)?.concentration,"Medo");
+  assert.equal(cast.apply(gm,{op:"next"}),undefined);
+  assert.equal(view().turn,"ana");
+  const rolls = [14, 1, 18, 2];
+  mock.mock.mockImplementation((words:Uint32Array)=>{words.fill(rolls.shift()??9);return words;});
+  assert.equal(cast.apply(player,{op:"attack",target:npc.id}),undefined);
+  assert.equal(view().fighters.find(f=>f.id===npc.id)?.concentration,undefined);
+  assert.ok(view().log.some(line=>line.includes("perdeu a concentração (3 contra CD 10)")));
+});

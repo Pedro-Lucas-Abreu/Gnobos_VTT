@@ -12,7 +12,7 @@ import { featIsOwned, featModifiers, hasGreatWeaponMaster } from "./progression/
 import type { Resolved } from "./dice/roller.ts";
 
 /** What an effect may look at: the sheet and the main attack, the one the table rolls. */
-export type AttackContext = { sheet: Sheet; melee: boolean; ranged: boolean; twoHanded: boolean; strength: boolean; style: (id: string) => boolean };
+export type AttackContext = { sheet: Sheet; melee: boolean; ranged: boolean; thrown: boolean; twoHanded: boolean; strength: boolean; style: (id: string) => boolean };
 export type Effect = {
   id: string;
   name: string;
@@ -34,6 +34,7 @@ export type Effect = {
 
 export const EFFECTS: readonly Effect[] = [
   { id: "archery", name: "Arquearia", attack: 2, when: c => c.style("archery") && c.ranged },
+  { id: "hb-f-thrown-weapon-fighting", name: "Arremesso", damage: 2, when: c => c.thrown && c.style("hb-f-thrown-weapon-fighting") },
   { id: "dueling", name: "Duelismo", damage: 2, when: c => c.style("dueling") && c.melee && !c.twoHanded },
   { id: "great-weapon-fighting", name: "Armas Grandes", minDie: 3, when: c => c.style("great-weapon-fighting") && c.melee && c.twoHanded },
   {
@@ -48,13 +49,15 @@ export const EFFECTS: readonly Effect[] = [
   },
 ];
 
-function contextOf(sheet: Sheet): AttackContext {
+function contextOf(sheet: Sheet, distance = 1): AttackContext {
   const main = sheet.attacks[0], found = CATALOG.weapons.find(w => WEAPON_NAMES[w.id] === main?.name), weapon = found && WEAPONS.get(found.id);
   const style = (id: string) => featIsOwned(sheet, id);
   const shield = listOf(sheet, "gear").some(id => ARMOR.get(id)?.kind === "shield");
   // A versatile weapon is held in both hands only by someone without a shield who fights that way.
   const twoHanded = !!weapon && (weapon.properties.includes("two-handed") || weapon.properties.includes("versatile") && !shield && style("great-weapon-fighting"));
-  return { sheet, style, twoHanded, melee: !!weapon && !weapon.ranged, ranged: !!weapon?.ranged, strength: main?.ability === "str" };
+  const thrown = !!weapon?.properties.includes("thrown") && (weapon.ranged || distance > 1 && !weapon.properties.includes("reach"));
+  return { sheet, style, twoHanded, thrown, melee: !!weapon && !weapon.ranged && !thrown,
+    ranged: !!weapon?.ranged, strength: main?.ability === "str" };
 }
 
 const DAMAGE_BY_WEAPON: Record<"bludgeoning" | "piercing", string> = {
@@ -75,11 +78,11 @@ export function togglesOf(sheet: Sheet): (Effect & { uses: number })[] {
 }
 
 /** Everything that applies to this character right now; `on` holds the switched-on ids. */
-export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> = new Set()) {
+export function attackEffects(sheet: Sheet | undefined, on: ReadonlySet<string> = new Set(), distance = 1) {
   const total = { attack: 0, damage: 0, minDie: 1, resist: [] as DamageKind[], offence: [] as string[], defence: [] as string[],
     damageType: undefined as DamageKind | undefined, savageAttacker: false, ignoreResistance: [] as DamageKind[], naturalTwentyDamage: 0 };
   if (!sheet) return total;
-  const context = contextOf(sheet);
+  const context = contextOf(sheet, distance);
   total.damageType = weaponType(sheet);
   const mods = featModifiers(sheet);
   total.savageAttacker = !!total.damageType && mods.savageAttacker;
