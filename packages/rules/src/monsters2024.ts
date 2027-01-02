@@ -27,12 +27,12 @@ export function dragonBreath(monster?: Monster): DragonBreath | undefined {
   for (const [section, actions] of monster.sections) {
     if (section !== "Actions") continue;
     for (const [name, text] of actions) {
-      if (!/^(Acid|Cold|Fire|Lightning|Poison) Breath$/.test(name)) continue;
-      const fields = /^(\w+) Saving Throw: DC (\d+), each creature in a (\d+)-foot(?:(-long), (\d+)-foot-?wide)? (Cone|Line)\. Failure: \d+ \((\d+d\d+)\) (\w+) damage\. Success: Half damage\./.exec(text);
+      if (!/^(Acid|Cold|Fire|Lightning|Poison|Steam) Breath$/.test(name)) continue;
+      const fields = /^(\w+) Saving Throw: DC (\d+), each creature in an? (\d+)-foot(?:(-long), (\d+)-foot-?wide)? (Cone|Line)\. Failure: \d+ \((\d+d\d+)\) (\w+) damage\. Success: Half damage\./.exec(text);
       if (!fields) continue;
       const [, ability, dc, feet, , width, shape, dice, damage] = fields;
       const type = damage!.toLowerCase() as DamageKind;
-      const label = BREATH_NAMES[type], save = SAVE_ABILITIES[ability!];
+      const label = name === "Steam Breath" ? "Sopro de Vapor" : BREATH_NAMES[type], save = SAVE_ABILITIES[ability!];
       if (label && save) return { name: label, dc: Number(dc), rule: { save, damage: { dice: dice!, type, half: true },
         area: { kind: shape === "Cone" ? "cone" : "line", feet: Number(feet), ...(width ? {width:Number(width)} : {}) } } };
     }

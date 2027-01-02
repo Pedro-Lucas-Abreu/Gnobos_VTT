@@ -31,6 +31,11 @@ test("the master casts Fear from a foe and the player loses only its condition o
     const foe = gm.locator(".combat-panel button.poi-entry").filter({hasText:"Arcanista"});
     await expect(foe).toBeVisible();
     await gm.getByRole("button",{name:"Iniciar combate"}).click();
+    await expect(gm.getByTestId("turn")).toBeVisible();
+    // A natural 20 with +1 can tie the enemy's minimum initiative.
+    if ((await gm.getByTestId("turn").innerText()).includes("Lia")) {
+      await player.getByRole("button",{name:"Encerrar turno"}).click();
+    }
     await expect(gm.getByTestId("turn")).toContainText("Arcanista");
     await player.getByRole("tab",{name:"Combate"}).click();
     await expect(player.getByRole("button",{name:/Conjurar como/})).toHaveCount(0);

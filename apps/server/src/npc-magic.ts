@@ -4,7 +4,7 @@ import { dragonBreath, withDefences, type Monster } from "../../../packages/rule
 import { catalogSpells } from "../../../packages/rules/src/spell-catalog-2024.ts";
 import { spellRecordKey } from "../../../packages/rules/src/spells.ts";
 import { spellPt } from "../../../packages/rules/src/spell-pt.ts";
-import { mapSpellRule, spellArea, spellReach, type MapSpellRule, type SpellArea } from "../../../packages/rules/src/combat/map-spells.ts";
+import { mapSpellRule, spellAction, spellArea, spellReach, type MapSpellRule, type SpellArea } from "../../../packages/rules/src/combat/map-spells.ts";
 
 const monsters = new Map((rawMonsters as Monster[]).map(monster => [monster.id, monster]));
 const spells = new Map(catalogSpells.map(spell => [spell.id, spell]));
@@ -40,9 +40,7 @@ export function npcMagic(id: string, art?: string): NpcMagic | undefined {
   const time = spell.castingTime;
   const duration = /\b(\d+) (round|minute|hour|day)s?\b/i.exec(spell.duration);
   const unitRounds: Record<string,number> = {round:1,minute:10,hour:600,day:14400};
-  const action = /^(?:1 )?(?:reação|reaction)/i.test(time) ? "reaction"
-    : /^(?:1 )?(?:ação bônus|bonus action)/i.test(time) ? "bonus"
-    : /^(?:1 ação|1 action|action(?: \(|$))/i.test(time) ? "action" : undefined;
+  const action = spellAction(time);
   return {
     name: spellPt(spell).name, level: spell.level, visual: spell.visual.kind, color: spell.visual.color,
     action, range: spellReach(spell.range), area: spellArea(spell,key), rule: mapSpellRule(key),

@@ -10,33 +10,70 @@ export type ConditionRule = Readonly<{
   turns: number;
   repeat?: "end" | "out-of-sight";
   endsOnDamage?: boolean;
+  saveOnDamage?: "normal" | "advantage";
 }>;
 export type MapSpellRule = Readonly<{
   save: SpellAbility;
   damage?: { dice: string; type: DamageKind; half: boolean };
   condition?: ConditionRule;
-  only?: "humanoid" | "sighted";
+  only?: "humanoid" | "sighted" | "beast";
+  excludeCaster?: boolean;
+  combatAdvantage?: boolean;
+  manual?: string;
   area?: SpellArea;
 }>;
 
 const damage = (save: SpellAbility, dice: string, type: DamageKind, area: SpellArea): MapSpellRule =>
   ({ save, damage: { dice, type, half: true }, area });
+const domination: MapSpellRule = {
+  save:"wis", combatAdvantage:true, condition:{kinds:["charmed"],turns:10,saveOnDamage:"normal"},
+  manual:"O teste inicial tem vantagem por combate. O mestre controla as ordens.",
+};
 const paralysis: ConditionRule = { kinds: ["paralyzed"], turns: 10, repeat: "end" };
 
 /** Reviewed, immediate resolutions. Persistent zones and bespoke targeting stay with the table. */
 const rules = new Map<string, MapSpellRule>([
+  ["acid-splash", { save:"dex", damage:{dice:"1d6",type:"acid",half:false}, area:{kind:"sphere",feet:5} }],
+  ["sacred-flame", { save:"dex", damage:{dice:"1d8",type:"radiant",half:false} }],
+  ["entangle", { save:"str", area:{kind:"cube",feet:20}, excludeCaster:true,
+    condition:{kinds:["restrained"],turns:10}, manual:"O mestre resolve terreno difícil e tentativas de escapar com Atletismo." }],
+  ["hideous-laughter", { save:"wis", condition:{kinds:["prone","incapacitated"],turns:10,repeat:"end",saveOnDamage:"advantage"} }],
+  ["inflict-wounds", { save:"con", damage:{dice:"2d10",type:"necrotic",half:true} }],
+  ["shatter", { ...damage("con","3d8","thunder",{kind:"sphere",feet:10}), manual:"O mestre resolve o dano a objetos." }],
+  ["blight", { save:"con", damage:{dice:"8d8",type:"necrotic",half:true} }],
+  ["dominate-beast", { ...domination, only:"beast" }],
+  ["dominate-person", { ...domination, only:"humanoid" }],
+  ["dominate-monster", { ...domination, condition:{...domination.condition!,turns:600} }],
+  ["circle-of-death", damage("con","8d8","necrotic",{kind:"sphere",feet:60})],
+  ["disintegrate", { save:"dex", damage:{dice:"10d6+40",type:"force",half:false},
+    manual:"O mestre resolve a desintegração a 0 PV e os efeitos em objetos." }],
+  ["sunburst", { ...damage("con","12d6","radiant",{kind:"sphere",feet:60}),
+    condition:{kinds:["blinded"],turns:10,repeat:"end"}, manual:"O mestre resolve a dissipação de escuridão." }],
   ["burning-hands", damage("dex", "3d6", "fire", { kind: "cone", feet: 15 })],
   ["cone-of-cold", damage("con", "8d8", "cold", { kind: "cone", feet: 60 })],
   ["fireball", damage("dex", "8d6", "fire", { kind: "sphere", feet: 20 })],
   ["lightning-bolt", damage("dex", "8d6", "lightning", { kind: "line", feet: 100, width: 5 })],
   ["color-spray", { save: "con", area: { kind: "cone", feet: 15 }, condition: { kinds: ["blinded"], turns: 1 } }],
-  ["fear", { save: "wis", area: { kind: "cone", feet: 30 }, condition: { kinds: ["frightened"], turns: 10, repeat: "out-of-sight" } }],
+  ["fear", { save: "wis", manual:"O mestre resolve os itens largados e a fuga pelo caminho seguro.", area: { kind: "cone", feet: 30 }, condition: { kinds: ["frightened"], turns: 10, repeat: "out-of-sight" } }],
   ["hold-person", { save: "wis", condition: paralysis, only: "humanoid" }],
   ["hold-monster", { save: "wis", condition: paralysis }],
   ["blindness-deafness", { save: "con", condition: { kinds: ["blinded"], turns: 10, repeat: "end" } }],
   ["hypnotic-pattern", { save: "wis", area: { kind: "cube", feet: 30 }, only: "sighted",
     condition: { kinds: ["charmed", "incapacitated"], turns: 10, endsOnDamage: true } }],
 ]);
+
+export function spellAction(time:string) {
+  if (/^(?:1 )?(?:reação|reaction)/i.test(time)) return "reaction";
+  if (/^(?:1 )?(?:ação bônus|bonus action)/i.test(time)) return "bonus";
+  if (/^(?:1 ação|1 action|action(?: \(|$))/i.test(time)) return "action";
+}
+
+export function spellDamageDice(rule: MapSpellRule, spellLevel: number, casterLevel: number): string | undefined {
+  const dice = rule.damage?.dice;
+  if (!dice || spellLevel !== 0 || !dice.startsWith("1d")) return dice;
+  const count = casterLevel >= 17 ? 4 : casterLevel >= 11 ? 3 : casterLevel >= 5 ? 2 : 1;
+  return count + dice.slice(1);
+}
 
 export const mapSpellRule = (key: string) => rules.get(key);
 export const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
@@ -59,6 +96,13 @@ export function spellReach(range: string): number | undefined {
   if (/^touch$/i.test(range)) return 1;
   const feet = /^(\d+)\s+(?:feet|foot|ft\.?)$/i.exec(range);
   return feet ? Number(feet[1]) / 5 : undefined;
+}
+
+export function clearSpellAim(grid:Grid, origin:Cell, aim:Cell, area?:SpellArea, range?:number): boolean {
+  if (!inBounds(grid,origin) || !inBounds(grid,aim)) return false;
+  if (directional(area)) return !sameCell(origin,aim);
+  return (range === undefined || reach(grid.hex,origin,aim) <= range)
+    && !blocksSight(grid,aim) && lineOfSight(grid,origin,aim);
 }
 
 /** Same footprint in preview and on the server. The click sets the bearing for cones and lines. */

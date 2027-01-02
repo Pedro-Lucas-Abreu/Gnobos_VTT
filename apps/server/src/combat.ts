@@ -5,8 +5,8 @@ import { castingSourcesFor, freeSpellGrants, resolveCastingSource, migrateFreeUs
 import { featIsOwned, hasWarCaster } from "../../../packages/rules/src/progression/feat-mechanics.ts";
 import { attackEffects, togglesOf, heavyWeaponDamageBonus } from "../../../packages/rules/src/effects.ts";
 import { CONDITION_INFO, saveMod, type MapCast, type Sheet, type SpellAbility, type SpellEffect } from "@gnobos/protocol";
-import { blocksSight, inBounds } from "@gnobos/world/terrain";
-import { directional, mapSpellCells, sameCell, type ConditionRule } from "../../../packages/rules/src/combat/map-spells.ts";
+import { inBounds } from "@gnobos/world/terrain";
+import { clearSpellAim, directional, mapSpellCells, sameCell, spellDamageDice, type ConditionRule } from "../../../packages/rules/src/combat/map-spells.ts";
 import { monsterMagicStats, npcMagic } from "./npc-magic.ts";
 import { randomBytes } from "node:crypto";
 import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
@@ -71,6 +71,8 @@ type ActiveMapSpell = {
   dc: number;
   save: SpellAbility;
   rule?: ConditionRule;
+  ref?: string;
+  persistentArea?: boolean;
 };
 type Actor = { id: string; gm: boolean; paused: boolean };
 const NOTE = { normal: "", advantage: " com vantagem", disadvantage: " com desvantagem" } as const;
@@ -236,7 +238,7 @@ export class Combat {
   private beginTurn() {
     const id = active(this.encounter!).id;
     this.unguard(id);
-    if (this.canAct(id) && this.breathSpent.has(id) && rollExpression("1d6").total >= 5) {
+    if (this.hpOf(id) > 0 && this.breathSpent.has(id) && rollExpression("1d6").total >= 5) {
       this.breathSpent.delete(id);
       this.record(`${this.nameOf(id)} recuperou o sopro.`, this.hidden(id) ? null : undefined);
     }
@@ -693,6 +695,7 @@ export class Combat {
     switch (command.op) {
       case "npc:cast":
         return this.npcs.has(command.id) ? this.castOnMap(command) : "Monstro indisponível para conjurar.";
+      case "spell:bind": return this.bindCondition(command);
       case "spell:wake":
         if (!this.releaseTarget(command.id,s => !!s.rule?.endsOnDamage)) return "O alvo não está sob Padrão Hipnótico.";
         return;
@@ -781,6 +784,34 @@ export class Combat {
     return canWalk(this.host.grid(), cell) && !this.blocks(cell) && !this.host.heroes().some(h => h.x === cell.x && h.y === cell.y);
   }
 
+  private creatureType(id:string) {
+    const npc = this.npcs.get(id);
+    return this.statsOf(id).creatureType ?? (npc ? monsterMagicStats(npc.art)?.creatureType : "humanoid");
+  }
+
+  private immuneConditions(id:string) {
+    return this.statsOf(id).conditionImmune ?? monsterMagicStats(this.npcs.get(id)?.art)?.conditionImmune ?? [];
+  }
+
+  /** The GM determines eligibility for a bespoke effect, the server owns its save and lifetime. */
+  private bindCondition(command: Extract<CombatOp,{op:"spell:bind"}>) {
+    const {id, kind, save} = command;
+    const source = this.activeSpells.find(s => s.concentration && s.ref === command.ref);
+    if (!source || !this.encounter) return "Esta concentração já terminou.";
+    if (!this.encounter.combatants.some(c=>c.id===id && c.hp>0)) return "Alvo indisponível.";
+    if (this.immuneConditions(id).includes(kind)) return "O alvo é imune a essa condição.";
+    if (this.activeSpells.some(s=>s.caster===source.caster && s.concentration && s.targets.includes(id) && s.rule?.kinds.includes(kind)))
+      return "Esta condição já está vinculada à magia.";
+    const passed = save && this.passesSpellSave(id,save,source.dc);
+    const detail = passed ? "passou na resistência" : "recebeu a condição " + CONDITION_INFO[kind][0];
+    this.record(`${this.nameOf(id)} ${detail} · ${source.name}.`, this.hidden(id) || this.hidden(source.caster) || !this.open(id) ? null : undefined);
+    if (passed) return;
+    this.activeSpells.push({...source, ref:undefined, targets:[id],
+      rule:{kinds:[kind],turns:source.expires-this.encounter.round}});
+    this.syncConditions(id);
+    if (!this.canAct(id)) this.endConcentration(id);
+  }
+
   private syncConditions(id: string) {
     const found = this.encounter?.combatants.find(c => c.id === id);
     if (!found) return;
@@ -805,7 +836,7 @@ export class Combat {
       if (!spell.targets.includes(id) || !match(spell)) return [spell];
       removed = true;
       const targets = spell.targets.filter(target => target !== id);
-      return targets.length ? [{...spell,targets}] : [];
+      return targets.length || spell.persistentArea ? [{...spell,targets}] : [];
     });
     if (removed) this.syncConditions(id);
     return removed;
@@ -826,10 +857,13 @@ export class Combat {
     return rollExpression("1d20",mode).total + mod - this.penalty(id);
   }
 
-  private passesSpellSave(id: string, ability: SpellAbility, dc: number) {
+  private passesSpellSave(id: string, ability: SpellAbility, dc: number,
+    mode: "normal" | "advantage" | "disadvantage" | "fail" = "normal") {
     const held = this.conditionsOf(id);
-    if (!((ability === "str" || ability === "dex") && failsDexSave(held)) &&
-        this.save(id, ability, ability === "dex" && slowsDexSave(held) ? "disadvantage" : "normal") >= dc) return true;
+    if (mode !== "fail" && !((ability === "str" || ability === "dex") && failsDexSave(held))) {
+      if (ability === "dex" && slowsDexSave(held)) mode = mode === "advantage" ? "normal" : "disadvantage";
+      if (this.save(id,ability,mode) >= dc) return true;
+    }
     const used = this.resisted.get(id) ?? 0;
     if (this.npcs.has(id) && used < (this.statsOf(id).legendary ?? 0)) {
       this.resisted.set(id, used + 1);
@@ -846,9 +880,13 @@ export class Combat {
       const dc = Math.min(30, Math.max(10, Math.floor(dealt / 2)));
       const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id);
       const mode = sheet && hasWarCaster(sheet) ? "advantage" : "normal";
-      if (this.save(id,"con",mode) < dc) this.endConcentration(id);
+      const total = this.save(id,"con",mode);
+      const held = total >= dc;
+      this.record(`${this.nameOf(id)} ${held?"manteve":"perdeu"} a concentração (${total} contra CD ${dc}).`, null);
+      if (!held) this.endConcentration(id);
     }
-    this.releaseTarget(id, spell => !!spell.rule?.endsOnDamage);
+    this.releaseTarget(id, spell => !!spell.rule?.endsOnDamage ||
+      !!spell.rule?.saveOnDamage && this.passesSpellSave(id,spell.save,spell.dc,spell.rule.saveOnDamage));
   }
 
   private cannotHarm(actor: string, target: string) {
@@ -863,13 +901,14 @@ export class Combat {
     if (!magic) return "Magia ou habilidade indisponível para esse conjurador.";
     const grid = this.host.grid(), aim = {x:command.x,y:command.y};
     if (!inBounds(grid,aim)) return "Alvo fora do mapa.";
+    if (command.op === "spell:resolve" && (!this.encounter || (!command.automatic && !magic.concentration)))
+      return "A resolução pela ficha exige combate e uma magia automática ou de concentração.";
     if (command.automatic && (!this.encounter || !magic.rule)) return "A resolução automática desta magia exige combate e uma regra revisada.";
     if (magic.breath && (!this.encounter || this.breathSpent.has(id))) return "O sopro está indisponível até recarregar em combate.";
     if (this.encounter && !magic.action) return "O tempo de conjuração desta magia exige resolução do mestre fora do turno.";
     const straight = directional(magic.area);
     if (straight && sameCell(origin,aim)) return "Escolha outra casa para indicar a direção.";
-    if (!straight && ((magic.range !== undefined && reach(grid.hex,origin,aim) > magic.range) ||
-        blocksSight(grid,aim) || !lineOfSight(grid,origin,aim))) return "Alvo fora de alcance ou atrás de uma obstrução.";
+    if (!clearSpellAim(grid,origin,aim,magic.area,magic.range)) return "Alvo fora de alcance ou atrás de uma obstrução.";
     if (!npc && !this.host.seen(aim)) return "Alvo indisponível.";
     const cells = magic.area ? mapSpellCells(grid,origin,aim,magic.area) : undefined;
     const covered = new Set(cells?.map(cell => cell.y*grid.width + cell.x));
@@ -877,12 +916,12 @@ export class Combat {
     const rule = command.automatic ? magic.rule : undefined;
     const targets = rule ? this.encounter!.combatants.filter(c => {
       const pos = this.position(c.id);
-      return pos && c.hp > 0 && (cells ? covered.has(pos.y*grid.width+pos.x) : sameCell(pos,aim) && (!!npc || !this.hidden(c.id)));
+      return pos && c.hp > 0 && !(rule.excludeCaster && c.id === id) && (cells ? covered.has(pos.y*grid.width+pos.x) : sameCell(pos,aim) && (!!npc || !this.hidden(c.id)));
     }) : [];
     if (rule && !cells && targets.length !== 1) return "Aponte para a casa de um único alvo vivo.";
-    if (rule?.only === "humanoid" && targets.some(c => this.npcs.has(c.id) &&
-        (this.statsOf(c.id).creatureType ?? monsterMagicStats(this.npcs.get(c.id)?.art)?.creatureType) !== "humanoid"))
-      return "Imobilizar Pessoa exige um alvo humanoide identificado. Use a resolução manual em caso de dúvida.";
+    if ((rule?.only === "humanoid" || rule?.only === "beast") && targets.some(c => this.creatureType(c.id) !== rule.only))
+      return rule.only === "humanoid" ? "Escolha um humanoide identificado ou use a resolução manual."
+        : "Escolha uma fera identificada ou use a resolução manual.";
     if (targets.some(c => this.cannotHarm(id,c.id))) return "Enfeitiçado não pode atacar quem o enfeitiçou.";
 
     const stats = this.statsOf(id);
@@ -918,11 +957,17 @@ export class Combat {
     const afflicted: string[] = [];
     const condition = rule?.condition && magic.alternative && command.deafened
       ? { ...rule.condition, kinds: ["deafened"] as const } : rule?.condition;
-    const damage = rule?.damage ? rollExpression(rule.damage.dice).total : 0;
+    const dice = rule && spellDamageDice(rule,magic.level,npc ? 1 : this.host.sheetOf?.(id)?.level ?? 1);
+    const damage = dice ? rollExpression(dice).total : 0;
     for (const target of targets) {
       const to = this.position(target.id)!;
       if (rule!.only === "sighted" && this.conditionsOf(target.id).includes("blinded")) continue;
-      const passed = this.passesSpellSave(target.id,rule!.save,dc);
+      const type = this.creatureType(target.id);
+      const mode = rule!.combatAdvantage ? "advantage" : key === "shatter" && type === "construct" ? "disadvantage"
+        : key === "blight" && type === "plant" ? "fail" : "normal";
+      const immune = this.immuneConditions(target.id);
+      const blocked = condition && condition.kinds.some(k => immune.includes(k));
+      const passed = !rule!.damage && blocked ? false : this.passesSpellSave(target.id,rule!.save,dc,mode);
       let dealt = 0;
       if (rule!.damage) {
         const amount = passed ? (rule!.damage.half ? Math.floor(damage/2) : 0) : damage;
@@ -930,15 +975,19 @@ export class Combat {
         if (!this.hidden(id) && !this.hidden(target.id) && !this.secrets.get(target.id)?.includes("health"))
           this.host.impact?.({x:to.x,y:to.y,kind:dealt ? "damage" : "miss",amount:dealt,critical:false});
       }
-      const targetStats = this.statsOf(target.id);
-      const immune = targetStats.conditionImmune ?? monsterMagicStats(this.npcs.get(target.id)?.art)?.conditionImmune ?? [];
-      const applied = !passed && condition && condition.kinds.every(k => !immune.includes(k));
+      const applied = !passed && condition && !blocked && this.hpOf(target.id) > 0;
       if (applied) afflicted.push(target.id);
-      const detail = `${this.nameOf(target.id)} ${passed ? "passou" : "falhou"} na resistência contra ${magic.name}${rule!.damage ? ` e sofreu ${dealt} de dano` : ""}${applied ? ` · ${condition.kinds.map(k => CONDITION_INFO[k][0]).join(", ")}` : ""}.`;
+      const result = blocked && !rule!.damage ? "é imune à condição de" : passed ? "passou na resistência contra" : "falhou na resistência contra";
+      const loss = rule!.damage ? ` e sofreu ${dealt} de dano` : "";
+      const status = applied ? ` · ${condition.kinds.map(k => CONDITION_INFO[k][0]).join(", ")}` : "";
+      const detail = `${this.nameOf(target.id)} ${result} ${magic.name}${loss}${status}.`;
       this.record(detail, this.hidden(id) || this.hidden(target.id) || !this.open(target.id) || this.secrets.get(target.id)?.includes("health") ? null : undefined);
     }
-    if (this.encounter && (afflicted.length || magic.concentration)) {
+    const ongoing = afflicted.length || (magic.concentration && (!condition || key === "entangle"));
+    if (this.encounter && ongoing && (!magic.concentration || this.canAct(id))) {
       this.activeSpells = [...this.activeSpells, {caster:id,name:magic.name, concentration:magic.concentration,
+        ...(key === "entangle" && rule ? {persistentArea:true} : {}),
+        ...(!rule && magic.concentration ? {ref:randomBytes(8).toString("hex")} : {}),
         expires:this.encounter.round + (condition?.turns ?? magic.concentrationRounds ?? 10), targets:afflicted, save:rule?.save ?? "con", dc, rule:condition}];
       for (const target of afflicted) {
         this.syncConditions(target);
@@ -948,7 +997,7 @@ export class Combat {
     const caster = this.nameOf(id);
     this.record(`${caster} usou ${magic.name}.`, this.hidden(id) ? null : undefined);
     this.host.mapEffect?.({name:magic.name,level:magic.level,color:magic.color,visual:magic.visual,
-      x:aim.x,y:aim.y,from:{x:origin.x,y:origin.y},caster,...(cells ? {cells} : {})});
+      x:aim.x,y:aim.y,from:{x:origin.x,y:origin.y},caster,...(straight ? {directional:true} : {}),...(cells ? {cells} : {})});
   }
 
   private togglesFor(id: string) {
@@ -978,6 +1027,7 @@ export class Combat {
         health, conditions: !gm && hides.includes("conditions") ? [] : this.conditionsOf(id),
         ...(gm || id === memberId ? {
           concentration: this.activeSpells.find(s => s.caster === id && s.concentration)?.name,
+          ...(gm ? {concentrationRef:this.activeSpells.find(s=>s.caster === id && s.concentration && s.ref)?.ref} : {}),
           ...(gm && npc && npcMagic("dragon-breath", npc.art) ? {breathReady: !this.breathSpent.has(id)} : {}),
           ...(gm && this.activeSpells.some(s => s.targets.includes(id) && s.rule?.endsOnDamage) ? {canWake: true} : {}),
         } : {}),

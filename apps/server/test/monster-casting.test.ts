@@ -181,3 +181,88 @@ test("out of turn, out of range and unsupported casts are atomic and ending comb
   assert.equal(fighter("ana").stats?.conditionImmune,undefined);
   assert.equal(fighter("ana").stats?.saves?.con,-20);
 });
+
+test("only the GM can link a save and a condition to an active manual concentration",()=>{
+  const {cast,apply,magic,npc,fighter} = encounter();
+  assert.equal(apply(magic("srd-2024:web",7,4,false)),undefined);
+  const ref = fighter(npc.id).concentrationRef!;
+  assert.ok(ref);
+  assert.equal(JSON.stringify(cast.viewFor("ana",false)).includes(ref),false);
+  const bind = {op:"spell:bind",ref,id:"ana",kind:"restrained",save:"dex"} as const;
+  assert.deepEqual(parseCombatOp(bind),bind);
+  assert.equal(parseCombatOp({...bind,dc:99}),undefined);
+  assert.equal(parseCombatOp({...bind,save:"magic"}),undefined);
+  assert.match(cast.apply(player,bind)!,/mestre/);
+  assert.equal(apply(bind),undefined);
+  assert.deepEqual(fighter("ana").conditions,["restrained"]);
+  assert.match(apply(bind)!,/já está/);
+  apply({op:"stats",id:"bia",stats:{...robust,saves:{dex:25},conditionImmune:["blinded"]}});
+  assert.match(apply({...bind,id:"bia",kind:"blinded"})!,/imune/);
+  apply({op:"condition",id:"ana",kind:"poisoned",on:true});
+  apply({op:"condition",id:npc.id,kind:"incapacitated",on:true});
+  assert.deepEqual(fighter("ana").conditions,["poisoned"]);
+  assert.match(apply(bind)!,/terminou/);
+});
+
+test("independent casters can maintain the same condition on the same target",()=>{
+  const {cast,apply,magic,npc,fighter,view} = encounter();
+  assert.equal(apply({op:"npc:add",name:"Segundo",x:7,y:4,stats:{...robust,spellDc:40}}),undefined);
+  const second = view().fighters.find(f=>f.name==="Segundo")!;
+  assert.equal(apply(magic("srd-2024:hold-person",5,4)),undefined);
+  for(let i=0;i<4 && view().turn!==second.id;i++) apply({op:"next"});
+  assert.equal(view().turn,second.id);
+  assert.equal(apply({...magic("srd-2024:hold-person",5,4),id:second.id}),undefined);
+  assert.equal(cast.snapshot().spells?.length,2);
+  apply({op:"concentration:end",id:npc.id});
+  assert.deepEqual(fighter("ana").conditions,["paralyzed"]);
+  apply({op:"npc:remove",id:second.id});
+  assert.deepEqual(fighter("ana").conditions,[]);
+});
+
+test("domination blocks attacks on its source and permits a new save after damage",()=>{
+  const {apply,cast,magic,view,npc,fighter} = encounter();
+  apply({op:"stats",id:"ana",stats:{...robust,range:3}});
+  apply({op:"stats",id:npc.id,stats:{...robust,spellDc:15}});
+  assert.match(apply(magic("srd-2024:dominate-beast",5,4))!,/fera/);
+  assert.equal(apply(magic("srd-2024:dominate-person",5,4)),undefined);
+  for(let i=0;i<3 && view().turn!=="ana";i++) apply({op:"next"});
+  assert.match(cast.apply(player,{op:"attack",target:npc.id})!,/Enfeitiçado/);
+  apply({op:"stats",id:"ana",stats:{...robust,saves:{wis:25}}});
+  apply({op:"hp",id:"ana",delta:-1});
+  assert.deepEqual(fighter("ana").conditions,[]);
+});
+
+test("action, bonus action and reaction are independent for a monster",()=>{
+  const {apply,magic,view} = encounter();
+  assert.equal(apply(magic("srd-2024:misty-step",3,4,false)),undefined);
+  assert.equal(view().resources?.bonus,0);
+  assert.equal(view().resources?.action,1);
+  assert.equal(apply(magic("srd-2024:shield",3,4,false)),undefined);
+  assert.equal(view().resources?.reaction,0);
+  assert.match(apply(magic("srd-2024:shield",3,4,false))!,/recurso/);
+  assert.equal(apply(magic("srd-2024:burning-hands",7,4)),undefined);
+  assert.equal(view().resources?.action,0);
+});
+
+test("a player can maintain a prepared manual spell and the GM can bind its conditions",()=>{
+  const heroes=[{id:"ana",name:"Ana",x:3,y:4}];
+  const sheet={...emptySheet(),classId:"wizard" as const,level:3,hero:{...NO_HERO,lists:{book:["web"],spells:["web"]}}};
+  const combat=new Combat({heroes:()=>heroes,grid:()=>open,seen:()=>true,sheetOf:()=>sheet});
+  combat.apply(gm,{op:"stats",id:"ana",stats:{...robust,initiative:20}});
+  combat.apply(gm,{op:"npc:add",name:"Bandido",x:5,y:4,stats:robust});
+  const spell={op:"spell:resolve",id:"ana",spell:"srd-2024:web",x:5,y:4,automatic:false,
+    sourceId:"class:wizard",slot:{pool:"normal",level:2}} as const;
+  assert.deepEqual(parseCombatOp(spell),spell);
+  assert.match(combat.apply(player,spell)!,/combate/);
+  combat.apply(gm,{op:"start"});
+  const slots=combat.availableSlots(player.id)?.normal[1];
+  assert.equal(combat.apply(player,spell),undefined);
+  assert.equal(combat.availableSlots(player.id)?.normal[1],slots!-1);
+  const [hero,foe]=combat.viewFor(gm.id,true).fighters;
+  assert.ok(hero?.concentrationRef);
+  assert.equal(combat.viewFor("ana",false).fighters[0]?.concentrationRef,undefined);
+  assert.equal(combat.apply(gm,{op:"spell:bind",id:foe!.id,ref:hero.concentrationRef,kind:"restrained",save:"dex"}),undefined);
+  assert.deepEqual(combat.conditionsOf(foe!.id),["restrained"]);
+  assert.equal(combat.apply(player,{op:"concentration:end",id:"ana"}),undefined);
+  assert.deepEqual(combat.conditionsOf(foe!.id),[]);
+});

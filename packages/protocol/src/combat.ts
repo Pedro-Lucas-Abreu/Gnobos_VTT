@@ -81,7 +81,7 @@ export type StatBlock = Readonly<{
   creatureType?: string;
 }>;
 export type MapCast = { id: string; spell: string; x: number; y: number; deafened?: boolean } &
-  ({ op: "npc:cast"; automatic: boolean } | ({ op: "spell:resolve"; automatic: true } & SpellCastChoice));
+  ({ op: "npc:cast"; automatic: boolean } | ({ op: "spell:resolve"; automatic: boolean } & SpellCastChoice));
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
   | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock; art?: string }
@@ -90,6 +90,7 @@ export type CombatOp =
   | MapCast
   | { op: "concentration:end"; id: string }
   | { op: "spell:wake"; id: string }
+  | { op: "spell:bind"; id: string; ref: string; kind: CombatCondition; save?: SpellAbility }
   | { op: "attack"; target: string }
   | ({ op: "cast"; spell: CombatSpell["id"]; target: string } & SpellCastChoice)
   | { op: "rest" } | { op: "short-rest" }
@@ -125,6 +126,8 @@ export type FighterViewV1 = Readonly<{
   /** Present for the master only. */
   hides?: readonly Secret[];
   concentration?: string;
+  /** Only the GM sees this handle for the current manually resolved cast. */
+  concentrationRef?: string;
   breathReady?: boolean;
   canWake?: boolean;
   /** Exact numbers: the master sees all, players see only the party's. */
@@ -203,6 +206,13 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   if (op === "attack") return exact(o, ["op", "target"]) && ident(o.target) ? { op, target: o.target } : undefined;
   if (op === "npc:remove") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
   if (op === "concentration:end" || op === "spell:wake") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
+  if (op === "spell:bind") {
+    if (!exact(o, ["op","id","ref","kind",...(o.save === undefined ? [] : ["save"])]) ||
+        !ident(o.id) || typeof o.ref !== "string" || !/^[0-9a-f]{16}$/.test(o.ref) ||
+        !COMBAT_CONDITIONS.includes(o.kind as CombatCondition) ||
+        (o.save !== undefined && !SPELL_ABILITIES.includes(o.save as SpellAbility))) return;
+    return {op,id:o.id,ref:o.ref,kind:o.kind as CombatCondition,...(o.save ? {save:o.save as SpellAbility} : {})};
+  }
   if (op === "npc:cast" || op === "spell:resolve") {
     const choice = op === "spell:resolve" ? parseCastChoice(o) : {};
     if (!choice || !exact(o, ["op", "id", "spell", "x", "y", "automatic", ...(o.deafened === undefined ? [] : ["deafened"]), ...(op === "spell:resolve" ? castKeys(o) : [])]) ||
@@ -212,7 +222,7 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
     const target = { id: o.id, spell: o.spell, x: Number(o.x), y: Number(o.y),
       ...(typeof o.deafened === "boolean" ? { deafened: o.deafened } : {}) };
     return op === "npc:cast" ? { op, ...target, automatic: o.automatic }
-      : o.automatic === true ? { op, ...target, ...choice, automatic: true } : undefined;
+      : { op, ...target, ...choice, automatic: o.automatic };
   }
   if (op === "npc:move") return exact(o, ["op", "id", "x", "y"]) && ident(o.id) && int(o.x, 0, 65535) && int(o.y, 0, 65535) ? { op, id: o.id, x: o.x as number, y: o.y as number } : undefined;
   if (op === "hp") {

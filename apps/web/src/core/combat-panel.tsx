@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {COMBAT_CONDITIONS,CONDITION_INFO,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,type DamageKind,MAX_EXHAUSTION,exhaustionText,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock,type CombatSpell,type SpellCastChoice,type SlotChoice} from "@gnobos/protocol";
+import {SPELL_ABILITIES,type SpellAbility,type CombatCondition,COMBAT_CONDITIONS,CONDITION_INFO,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,type DamageKind,MAX_EXHAUSTION,exhaustionText,parseStats,spellDice,spellsFor,type FighterViewV1,type Build,type StatBlock,type CombatSpell,type SpellCastChoice,type SlotChoice} from "@gnobos/protocol";
 import type {TableSession} from "./session.ts";
 import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
@@ -14,6 +14,36 @@ const FIELDS:[Field,string][]=[["hpMax","PV máximos"],["ac","Defesa (CA)"],["at
 
 const DEFENCES=[["resist","Resistente"],["immune","Imune"],["vulnerable","Vulnerável"]] as const;
 
+const abilities: Record<SpellAbility,string> = {
+  str:"Força", dex:"Destreza", con:"Constituição", int:"Inteligência", wis:"Sabedoria", cha:"Carisma",
+};
+
+function LinkedCondition({session,target,sources}:{session:TableSession;target:string;sources:readonly FighterViewV1[]}) {
+  const [ref,setRef] = useState(sources[0]?.concentrationRef ?? "");
+  const [kind,setKind] = useState<CombatCondition>("restrained");
+  const [save,setSave] = useState<SpellAbility | "">("");
+  const active = sources.find(f=>f.concentrationRef===ref);
+  return <details>
+    <summary>Vincular condição à concentração</summary>
+    <label>Conjuração<select value={active ? ref : ""} onChange={e=>setRef(e.target.value)}>
+      {!active&&<option value="">Selecione a magia</option>}
+      {sources.map(f=><option key={f.concentrationRef} value={f.concentrationRef}>{f.name} · {f.concentration}</option>)}
+    </select></label>
+    <label>Resistência<select value={save} onChange={e=>setSave(e.target.value as SpellAbility | "")}>
+      <option value="">Já resolvida na mesa</option>
+      {SPELL_ABILITIES.map(a=><option key={a} value={a}>{abilities[a]}</option>)}
+    </select></label>
+    <label>Condição<select value={kind} onChange={e=>setKind(e.target.value as CombatCondition)}>
+      {COMBAT_CONDITIONS.map(k=><option key={k} value={k}>{CONDITION_INFO[k][0]}</option>)}
+    </select></label>
+    <small>O mestre escolhe os alvos e resolve novos testes. A condição termina com a concentração.</small>
+    <button className="subtle" disabled={!active||!session.online}
+      onClick={()=>session.fight({op:"spell:bind",id:target,ref,kind,...(save?{save}:{})})}>
+      {save?"Testar e aplicar se falhar":"Aplicar condição vinculada"}
+    </button>
+  </details>;
+}
+
 function StatForm({initial,label,disabled,npc,onSave}:{initial:StatBlock;label:string;disabled?:boolean;npc?:boolean;onSave:(stats:StatBlock)=>void}){
   const [draft,setDraft]=useState<Record<string,string>>({});
   const value=(k:Field)=>draft[k]??String(initial[k]);
@@ -25,6 +55,15 @@ function StatForm({initial,label,disabled,npc,onSave}:{initial:StatBlock;label:s
   return <form className="stat-form" onSubmit={e=>{e.preventDefault();if(parsed){onSave(parsed);setDraft({});}}}>
     {FIELDS.map(([k,text])=><label key={k}>{text}<input value={value(k)} inputMode={k==="damage"?"text":"numeric"} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}
     {npc&&<label>CD das magias<input value={extra.spellDc??""} inputMode="numeric" placeholder={String(Math.max(1,8+Number(value("attack"))))} onChange={e=>setExtra({...extra,spellDc:e.target.value?Number(e.target.value):undefined})}/></label>}
+    {npc&&<details><summary>Testes de resistência</summary>
+      {SPELL_ABILITIES.map(a=><label key={a}>{abilities[a]}<input inputMode="numeric"
+        value={draft[a]??String(extra.saves?.[a]??"")} placeholder={a==="dex"?value("initiative"):"0"}
+        onChange={e=>{
+          const raw=e.target.value, saves={...extra.saves};
+          if(raw.trim()) saves[a]=Number(raw); else delete saves[a];
+          setDraft({...draft,[a]:raw});setExtra({...extra,saves});
+        }}/></label>)}
+    </details>}
     <details><summary>Tipos de dano e resistências</summary>
       <label>Tipo do ataque<select value={extra.damageType??""} onChange={e=>setExtra({...extra,damageType:(e.target.value||undefined) as DamageKind|undefined})}><option value="">Da arma</option>{DAMAGE_KINDS.map(k=><option key={k} value={k}>{DAMAGE_TYPE_NAMES[k]}</option>)}</select></label>
       <label>Ataques por ação<input value={extra.attacks??""} inputMode="numeric" placeholder="da classe" onChange={e=>setExtra({...extra,attacks:e.target.value?Number(e.target.value):undefined})}/></label>
@@ -76,6 +115,7 @@ export function CombatPanel({session,onPlace,onMonsterGrimoire,onBreath}:{sessio
   const turn=combat.turn?byId.get(combat.turn):undefined,mine=combat.active&&(gm||combat.turn===combat.you);
   const listed:FighterViewV1[]=combat.active?combat.order.flatMap(id=>byId.get(id)??[]):[...combat.fighters];
   const actor=combat.turn?byId.get(combat.turn):undefined;
+  const sources=gm?listed.filter(f=>f.concentrationRef):[];
   const target=byId.get(selected),delta=Math.abs(Math.trunc(Number(amount)))||0;
   const breath=target?.kind==="npc" ? dragonBreath(monsters.find(m=>m.id===target.art)) : undefined;
   // Whoever is selected reacts for the master; a player always reacts with their own character.
@@ -95,7 +135,7 @@ export function CombatPanel({session,onPlace,onMonsterGrimoire,onBreath}:{sessio
       <p className="muted"><small>Para atacar ou conjurar como reação, toque no alvo na lista.</small></p>
     </details>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
-      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
+      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.concentration?`Concentração em ${f.concentration}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
     {target&&<div className="poi-card">
       <TokenPicker key={target.id} session={session} fighter={target.id} name={target.name} editable={gm||target.id===combat.you}/>
       {(gm||target.id===combat.you)&&target.concentration&&<p>Concentração · {target.concentration} <button className="subtle" onClick={()=>session.fight({op:"concentration:end",id:target.id})}>Encerrar concentração</button></p>}
@@ -103,7 +143,7 @@ export function CombatPanel({session,onPlace,onMonsterGrimoire,onBreath}:{sessio
       {gm&&target.kind==="npc"&&target.health!=="down"&&<>
         <button className="subtle" onClick={()=>onMonsterGrimoire(target.id)}>Conjurar como {target.name}</button>
         {breath && <button className="subtle" disabled={!online||combat.turn!==target.id||!combat.resources?.action||!target.breathReady} onClick={()=>onBreath(target.id,breath)}>
-            {breath.name}{target.breathReady?"":" · recarregando"}
+            {breath.name} · CD {breath.dc} · {breath.rule.damage?.dice}{target.breathReady?"":" · recarregando"}
           </button>}
       </>}
       {target.conditions.map(c=><p className="muted" key={c}><strong>{CONDITION_INFO[c][0]}:</strong> {CONDITION_INFO[c][1]}</p>)}
@@ -122,6 +162,7 @@ export function CombatPanel({session,onPlace,onMonsterGrimoire,onBreath}:{sessio
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta:-delta,...(damageType?{type:damageType as DamageKind}:{})})}>Causar dano</button>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta})}>Curar</button>
         <label>Exaustão<select value={target.exhaustion} disabled={!online} onChange={e=>session.fight({op:"exhaustion",id:target.id,level:Number(e.target.value)})}>{Array.from({length:MAX_EXHAUSTION+1},(_,n)=><option key={n} value={n}>{n===0?"Nenhuma":n===MAX_EXHAUSTION?"6 (morte)":n}</option>)}</select></label>
+        {sources.length>0&&<LinkedCondition key={target.id} session={session} target={target.id} sources={sources}/>}
         <details><summary>Condições</summary>{COMBAT_CONDITIONS.map(c=><button className="subtle" key={c} title={CONDITION_INFO[c][1]} aria-pressed={target.conditions.includes(c)} onClick={()=>session.fight({op:"condition",id:target.id,kind:c,on:!target.conditions.includes(c)})}>{CONDITION_INFO[c][0]}</button>)}</details>
         {target.kind==="npc"&&<fieldset><legend>Jogadores veem</legend>{([["health","Estado de saúde"],["conditions","Condições"]] as const).map(([what,text])=>
           <label key={what}><input type="checkbox" checked={!target.hides?.includes(what)} onChange={e=>session.fight({op:"reveal",id:target.id,what,on:e.target.checked})}/> {text}</label>)}</fieldset>}

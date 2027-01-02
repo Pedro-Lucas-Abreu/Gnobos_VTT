@@ -118,11 +118,24 @@ function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?
   const t=(now-e.at)/EFFECT_MS;
   if(t<0||t>=1||e.visual==="none")return;
   const color=Number.parseInt(e.color.slice(1),16),alpha=1-t*.7;
-  if(e.cells){
+  if(e.cells?.length){
+    // Propagate through the visible footprint. Do not reconstruct cells lost to fog.
+    const origin=mid(hex,e.directional ? e.from : e);
+    const distance=(cell:Cell)=>{
+      const pos=mid(hex,cell);
+      return Math.hypot(pos.x-origin.x,pos.y-origin.y);
+    };
+    const radius=e.cells.reduce((r,cell)=>Math.max(r,distance(cell)),TILE);
+    const front=radius*Math.min(1,t*2.7);
     for(const cell of e.cells){
-      g.fillStyle(color,0.36*alpha).fillPoints(shape(hex,cell),true);
-      g.lineStyle(1,color,alpha*0.65).strokePoints(shape(hex,cell),true);
+      const d=distance(cell);
+      if(d>front)continue;
+      const pulse=Math.max(0,1-Math.abs(d-radius*t*2.7)/TILE);
+      const border=shape(hex,cell);
+      g.fillStyle(color,(0.33+pulse*.38)*alpha).fillPoints(border,true);
+      g.lineStyle(1,color,alpha*.65).strokePoints(border,true);
     }
+    if(t<.4)g.lineStyle(2,color,1-t*2.5).strokeCircle(origin.x,origin.y,6+t*30);
     return;
   }
   const {x:x0,y:y0}=mid(hex,e.from),{x,y}=mid(hex,e);

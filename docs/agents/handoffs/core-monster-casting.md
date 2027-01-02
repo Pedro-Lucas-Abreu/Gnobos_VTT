@@ -1,12 +1,22 @@
 # CORE — Conjuração no mapa
 
 - Integração #55 sobre o catálogo do PR #57 em `3f1af3e8e958e948d08cc9c88828906eee22162d`.
-- Branch `work/core/55-monster-casting`. Sessão CORE-MAGIC-20270102 em andamento, 02/01/2027 (ET).
-- Escopo reservado nesta branch em protocolo de combate, regras de área e bestiário, servidor de mesa e combate, integração do grimório e testes.
-- Em validação de origem, autorização, duração de efeitos e gasto de recursos. Próximo passo é conferir a conjuração com dois clientes e revisar a privacidade no transporte.
+- Branch `work/core/55-monster-casting`, [PR #58](https://github.com/Pedro-Lucas-Abreu/Gnobos_VTT/pull/58) em revisão. Sessão CORE-MAGIC-20270102 liberada em 02/01/2027 às 07h55 ET.
+- Primeiro ponto de revisão publicado em `37103f43f078a59fceb9b7a62b2f37bd794faceb`. O segundo commit inclui este registro, regras adicionais e testes.
+- Alterações em protocolo de combate, regras de área e bestiário, servidor de mesa e combate, interface do grimório, mapa e painel de combate. Consulte `docs/agents/changes/55-monster-casting.md` para a lista de perfis e limites.
 
-## Primeiro ponto de revisão
+## Decisões
 
-- `node --test apps/server/test/{monster-casting,combat}.test.ts` passou nos 18 cenários, incluindo o transporte com neblina.
-- `CHROMIUM_PATH=/tmp/chromium pnpm exec playwright test tests/monster-casting.spec.ts --workers=1` passou com mestre e jogador. O teste conjurou Medo, conferiu o gasto da ação e encerrou a concentração.
-- Próximas verificações incluem a prévia de alcance, regras adicionais do catálogo e regressão completa.
+- O servidor determina posição, custo, CD, dano, duração e efeitos. A prévia compartilha geometria e alcance com o servidor. A mesa filtra efeitos pela visão antes de enviar os dados. Uma referência temporária de concentração manual só é entregue ao mestre e perde a validade ao trocar ou encerrar a magia.
+- O estado antigo é aceito sem campos adicionais. As condições mágicas ficam separadas das manuais e são reunidas na visão dos combatentes. Um salvamento no meio do encontro preserva efeitos e recargas. Encerrar o combate limpa as condições de magias.
+- O mestre confere a disponibilidade de magias dos monstros e os materiais. Os bônus de resistência partem dos atributos disponíveis no bestiário e podem ser corrigidos na ficha. As automações de personagem usam o círculo básico ou um uso gratuito e validam a preparação. A conjuração visual livre continua separada.
+
+## Verificação
+
+- `pnpm test` passou em 276 testes, incluindo transporte com neblina, 23 perfis de magia, 41 sopros e casos de concentração simultânea, interrupção e retomada. `pnpm typecheck` e `pnpm build` passaram. O Vite avisou que há pacotes maiores que 500 kB.
+- Cenários Playwright com Chromium confirmaram Medo com dois clientes e o sopro de um dragão do bestiário. O primeiro CI passou em 45 de 47 cenários de navegador. Inventário e entrega de um ponto de interesse excederam o tempo de espera.
+- Na execução local completa houve estouros de tempo em ficha e neblina durante a recompilação. A ficha passou em execução isolada. Consulte o CI associado ao último commit para o resultado da suíte final.
+
+## Próximo passo
+
+Conferir os testes no commit atual e revisar a integração de CORE, em especial a projeção por cliente e os comandos de combate, após a revisão do catálogo #57. Para reproduzir, use Node 24 e as versões do repositório, `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm exec playwright install chromium` e `pnpm test:e2e`. A integração cabe ao mantenedor.
