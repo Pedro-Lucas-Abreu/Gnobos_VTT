@@ -7,7 +7,7 @@ export function ClassResourceControls({combat,owner,target,online,send}:Props){
   const [heal,setHeal]=useState("5"),[focus,setFocus]=useState("1"),[points,setPoints]=useState("1"),[circle,setCircle]=useState("1"),[slot,setSlot]=useState(""),[zealot,setZealot]=useState("1");
   const [chosenTarget,setTarget]=useState("");
   const resources=owner.classResources??[], get=(id:string)=>resources.find(r=>r.id===id),lay=get("lay-on-hands"),f=get("focus"),s=get("sorcery"),z=get("zealot-healing"),psiF=get("psi-fighter"),psiR=get("psi-rogue");
-  if(!resources.length)return null;
+  if(!resources.length&&!owner.innateSorcery&&!owner.monkAttack)return null;
   const recipient=combat.fighters.find(person=>person.id===chosenTarget)||target||owner;
   const act=online&&(!combat.active||combat.turn===owner.id),bonus=act&&(!combat.active||!!combat.resources?.bonus);
   const inCombat=act&&combat.active,pay=(v:string,left:number)=>Number.isSafeInteger(Number(v))&&Number(v)>0&&Number(v)<=left;
@@ -23,6 +23,8 @@ export function ClassResourceControls({combat,owner,target,online,send}:Props){
       <button className="subtle" disabled={!bonus||!pay(heal,lay.left)} onClick={()=>dispatch({kind:"lay-heal",target:recipient.id,amount:Number(heal)})}>Curar com as mãos</button>
       <button className="subtle" disabled={!bonus||lay.left<5||!recipient.conditions.includes("poisoned")} onClick={()=>dispatch({kind:"lay-poison",target:recipient.id})}>Remover Envenenado (5 PV da reserva)</button>
     </fieldset>}
+    {owner.monkAttack&&<button className="subtle" disabled={!inCombat||!bonus||!target||target.id===owner.id} onClick={()=>dispatch({kind:"monk-bonus",target:target!.id})}>Artes Marciais · golpe de ação bônus</button>}
+    {owner.monkAttack&&<button className="subtle" disabled={!inCombat||!target||target.id===owner.id||!combat.resources?.action&&!combat.resources?.attacks} onClick={()=>dispatch({kind:"monk-attack",target:target!.id})}>Ataque desarmado · Artes Marciais</button>}
     {f&&<fieldset><legend>Foco: {f.left}/{f.max}</legend>
       <button className="subtle" disabled={!inCombat||!bonus} onClick={()=>dispatch({kind:"monk-dash"})}>Passo do Vento · Disparada grátis</button>
       <button className="subtle" disabled={!inCombat||!bonus||!f.left} onClick={()=>dispatch({kind:"monk-wind"})}>Passo do Vento (1 Foco)</button>
@@ -30,8 +32,12 @@ export function ClassResourceControls({combat,owner,target,online,send}:Props){
       <button className="subtle" disabled={!inCombat||!bonus||!f.left} onClick={()=>dispatch({kind:"monk-flurry"})}>Rajada de Golpes (1 Foco)</button>
       {!!owner.monkStrikes&&<button className="primary" disabled={!inCombat||!target||target.id===owner.id} onClick={()=>dispatch({kind:"monk-strike",target:target!.id})}>Golpear {target?.name??"alvo"} ({owner.monkStrikes} restantes)</button>}
       <button className="subtle" disabled={!inCombat||!owner.monkMetabolism} onClick={()=>dispatch({kind:"monk-metabolism"})}>Metabolismo Incomum</button>
+      {owner.monkStunTarget&&<button className="primary" disabled={!inCombat||!f.left} onClick={()=>dispatch({kind:"monk-stun",target:owner.monkStunTarget!})}>Golpe Atordoante em {combat.fighters.find(t=>t.id===owner.monkStunTarget)?.name??"alvo"} (1 Foco)</button>}
       <label>Gasto manual de Foco<input type="number" min={1} max={f.left} value={focus} onChange={e=>setFocus(e.target.value)}/></label>
       <button className="subtle" disabled={!online||!pay(focus,f.left)} onClick={()=>dispatch({kind:"focus-spend",amount:Number(focus)})}>Registrar gasto de Foco</button>
+    </fieldset>}
+    {owner.innateSorcery&&<fieldset><legend>Feitiçaria Inata · {owner.innateSorcery.left}/2 usos</legend>
+      <button className="subtle" disabled={!inCombat||!bonus||!owner.innateSorcery.canActivate} onClick={()=>dispatch({kind:"sorcery-innate"})}>{owner.innateSorcery.active?"Feitiçaria Inata ativa":owner.innateSorcery.left?"Ativar Feitiçaria Inata":"Ativar por 2 pontos"}</button>
     </fieldset>}
     {s&&<fieldset><legend>Pontos de Feitiçaria: {s.left}/{s.max}</legend>
       <label>Círculo a criar<select value={circle} onChange={e=>setCircle(e.target.value)}>{[1,2,3,4,5].filter(n=>sorcerySlotCost(sorcerer,n)!==undefined).map(n=><option key={n} value={n}>{n}º · {sorcerySlotCost(sorcerer,n)} pontos</option>)}</select></label>

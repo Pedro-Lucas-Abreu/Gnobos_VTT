@@ -144,3 +144,114 @@ test("Battle Master Parry requires known maneuver and recent melee damage; Relen
   assert.equal(c.apply(player,{op:"react",id:"a",kind:"parry"}),undefined);
   assert.ok(view().hp!>before);assert.equal(count(),5);
 });
+
+test("Unarmed action and free bonus strike, Stunning Strike only after hit and expires at the monk's turn",()=>{
+  const {c,run,left,view,host}=fixture(sheet("monk",5));
+  c.apply(gm,{op:"stats",id:"b",stats:{hpMax:200,ac:0,attack:4,damage:"1d6+2",initiative:-20,speed:6,range:1,conSave:-20}});
+  c.apply(gm,{op:"start"});
+  assert.ok(run({kind:"monk-stun",target:"b"}));
+  for(let i=0;i<8&&!view().monkStunTarget;i++){
+    assert.equal(run({kind:"monk-attack",target:"b"}),undefined);
+    if(!view().monkStunTarget)assert.equal(run({kind:"monk-bonus",target:"b"}),undefined);
+    if(!view().monkStunTarget)for(let j=0;j<3;j++)c.apply(gm,{op:"next"});
+  }
+  assert.equal(view().monkStunTarget,"b");
+  assert.ok(run({kind:"monk-stun",target:"c"}));
+  assert.equal(run({kind:"monk-stun",target:"b"}),undefined);
+  assert.ok(c.conditionsOf("b").includes("stunned"));
+  assert.equal(left("focus"),4);
+  assert.ok(run({kind:"monk-stun",target:"b"}));
+  const saved=new Combat(host,JSON.parse(JSON.stringify(c.snapshot())));
+  assert.ok(saved.conditionsOf("b").includes("stunned"));
+  for(let j=0;j<3;j++)saved.apply(gm,{op:"next"});
+  assert.ok(!saved.conditionsOf("b").includes("stunned"));
+});
+
+test("Stunning Strike on successful CON save slows movement and grants one attack advantage",()=>{
+  const {c,run,view}=fixture(sheet("monk",5));
+  c.apply(gm,{op:"stats",id:"b",stats:{hpMax:200,ac:0,attack:4,damage:"1d6+2",initiative:-20,speed:6,range:1,conSave:30}});
+  c.apply(gm,{op:"start"});
+  for(let i=0;i<8&&!view().monkStunTarget;i++){
+    run({kind:"monk-bonus",target:"b"});
+    if(!view().monkStunTarget)for(let j=0;j<3;j++)c.apply(gm,{op:"next"});
+  }
+  assert.equal(view().monkStunTarget,"b");
+  assert.equal(run({kind:"monk-stun",target:"b"}),undefined);
+  assert.equal(c.snapshot().encounter!.combatants.find(x=>x.id==="b")!.speed,3);
+  assert.ok(!c.conditionsOf("b").includes("stunned"));
+  assert.equal(run({kind:"monk-attack",target:"b"}),undefined);
+  assert.equal(c.snapshot().turnState!.monkEffects![0]!.advantage,false);
+  for(let j=0;j<3;j++)c.apply(gm,{op:"next"});
+  assert.equal(c.snapshot().encounter!.combatants.find(x=>x.id==="b")!.speed,6);
+});
+
+test("Deflect Attacks is a reaction, only for eligible damage types until monk level 13",()=>{
+  for(const level of [3,13]){
+    const {c,view,host}=fixture(sheet("monk",level));
+    c.apply(gm,{op:"start"});
+    const snap=c.snapshot();
+    snap.turnState!.blows=[["a",{lost:8,total:22,critical:false,missile:false,damageType:"fire",dealt:8,tempBefore:0}]];
+    snap.encounter={...snap.encounter!,combatants:snap.encounter!.combatants.map(x=>x.id==="a"?{...x,hp:52}:x)};
+    const saved=new Combat(host,snap);
+    assert.equal(view(saved).reaction!.deflect,level===13);
+    const op={op:"react",kind:"deflect",id:"a"} as const;
+    assert.ok(saved.apply({id:"b",gm:false,paused:false},op));
+    if(level===3)assert.ok(saved.apply(player,op));
+    else{
+      assert.equal(saved.apply(player,op),undefined);
+      assert.equal(view(saved).hp,60);
+      assert.ok(saved.apply(player,op));
+      assert.equal(view(saved).reaction!.ready,false);
+    }
+  }
+});
+
+test("Metamagic requires a known option, uses correct action and only charges accepted casts",()=>{
+  const pc={...sheet("sorcerer",7),hero:{...NO_HERO,lists:{cantrips:["fire-bolt"],spells:["magic-missile"],metamagic:["quickened-spell","distant-spell","seeking-spell"]}}};
+  const {c,run,left,view}=fixture(pc);
+  c.apply(gm,{op:"start"});
+  assert.deepEqual(view().metamagic,["distant-spell","quickened-spell","seeking-spell"]);
+  assert.equal(c.viewFor("b",false).fighters.find(f=>f.id==="a")!.metamagic,undefined);
+  assert.ok(c.apply(player,{op:"cast",spell:"fire-bolt",target:"b",metamagic:"heightened-spell"}));
+  assert.equal(left("sorcery"),7);
+  assert.equal(c.apply(player,{op:"cast",spell:"magic-missile",target:"b",metamagic:"quickened-spell"}),undefined);
+  assert.equal(left("sorcery"),5);
+  assert.equal(c.viewFor("a",false).resources!.bonus,0);
+  assert.equal(c.viewFor("a",false).resources!.action,1);
+  assert.ok(c.apply(player,{op:"cast",spell:"magic-missile",target:"b",metamagic:"distant-spell"}));
+  assert.equal(left("sorcery"),5);
+  assert.equal(c.apply(player,{op:"cast",spell:"fire-bolt",target:"b"}),undefined);
+  assert.equal(c.viewFor("a",false).resources!.action,0);
+  assert.ok(run({kind:"sorcery-innate"}));
+});
+test("Innate Sorcery is available at level one, lasts ten turns and has two uses per long rest",()=>{
+  const {c,run,view,host}=fixture(sheet("sorcerer",1));
+  c.apply(gm,{op:"start"});
+  assert.equal(view().innateSorcery!.left,2);
+  assert.equal(run({kind:"sorcery-innate"}),undefined);
+  assert.equal(view().innateSorcery!.left,1);
+  assert.equal(view().innateSorcery!.active,true);
+  assert.ok(run({kind:"sorcery-innate"}));
+  const saved=new Combat(host,JSON.parse(JSON.stringify(c.snapshot())));
+  assert.equal(view(saved).innateSorcery!.active,true);
+  for(let i=0;i<30;i++)saved.apply(gm,{op:"next"});
+  assert.equal(view(saved).innateSorcery!.active,false);
+  assert.equal(saved.apply(player,{op:"class-resource",id:"a",kind:"sorcery-innate"}),undefined);
+  saved.apply(gm,{op:"end"});saved.apply(gm,{op:"short-rest"});
+  assert.equal(view(saved).innateSorcery!.left,0);
+  saved.apply(gm,{op:"rest"});assert.equal(view(saved).innateSorcery!.left,2);
+});
+
+test("Quickened cantrip cannot follow a leveled spell even when the bonus action is still available",()=>{
+  const pc={...sheet("sorcerer",5),hero:{...NO_HERO,lists:{cantrips:["fire-bolt"],spells:["magic-missile"],metamagic:["quickened-spell"]}}};
+  const {c,left}=fixture(pc);
+  c.apply(gm,{op:"start"});
+  assert.equal(c.apply(player,{op:"cast",spell:"magic-missile",target:"b"}),undefined);
+  assert.match(c.apply(player,{op:"cast",spell:"fire-bolt",target:"b",metamagic:"quickened-spell"})!,/Magia Acelerada/);
+  assert.equal(left("sorcery"),5);
+  assert.equal(c.viewFor("a",false).resources!.bonus,1);
+  for(let i=0;i<3;i++)c.apply(gm,{op:"next"});
+  assert.equal(c.apply(player,{op:"cast",spell:"fire-bolt",target:"b",metamagic:"quickened-spell"}),undefined);
+  assert.match(c.apply(player,{op:"cast",spell:"magic-missile",target:"b"})!,/Magia Acelerada/);
+  assert.equal(c.viewFor("a",false).resources!.action,1);
+});

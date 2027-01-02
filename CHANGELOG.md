@@ -40,3 +40,8 @@
 - Mais 35 subclasses estruturadas, totalizando 143 de 166; edição de Espadachim atualizada para a publicação de 2026 sem duplicação. Monge das Artes Místicas usa conjuração de um terço e Sabedoria; novos bônus de iniciativa, resistências, escolhas de classe e críticos do Campeão. As 23 opções experimentais ou incompatíveis com a classe-base permanecem referências manuais identificadas.
 - Recursos de Guerreiro e Bárbaro em combate: cura de Retomar o Fôlego, cargas recuperadas no descanso curto, reserva persistente de dados do Mestre de Batalha com rolagem no servidor e regeneração de Sobrevivente do Campeão. Resolução de manobras e poderes situacionais ainda manual.
 - Reservas reais de Paladino, Monge e Feiticeiro; Cura pelas Mãos, Rajada de Golpes, Defesa Paciente, Passo do Vento, conversão de pontos/espaços, recuperação em descansos. Reservas psiônicas independentes, Golpe Psiônico, autocura do Fanático e Aparar/Implacável do Mestre de Batalha; adjudicações restantes explícitas.
+
+### Monge e Feiticeiro — décima quinta etapa (#55)
+- Ataques desarmados da ação e ação bônus, Golpe Atordoante com duração e resistência de Constituição e reação Desviar Ataques (redução do último golpe).
+- Feitiçaria Inata com cargas e duração no combate, bônus por origem da magia e reativação por pontos; Metamagias Distante, Acelerada, Elevada e Perseguidora nas magias de combate.
+- 305 testes Node, typecheck, build e dois cenários de navegador aprovados. Redirecionamento, demais metamagias e combinações ainda manuais.

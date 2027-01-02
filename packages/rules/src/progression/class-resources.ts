@@ -1,9 +1,10 @@
 /** Class-local capacities and conversion table. Mutable state belongs to the server. */
-import type { Sheet } from "../../../protocol/src/index.ts";
+import type { Sheet, CombatMetamagic, CombatSpell } from "../../../protocol/src/index.ts";
 import { abilityMod, proficiencyBonus } from "../../../protocol/src/index.ts";
+import { WEAPON_NAMES } from "./gear-pt.ts";
 import { ARMOR, CATALOG } from "./catalog.ts";
 import { psionicDice, zealotHealingDice } from "./reviewed-martials.ts";
-import { classLevelOf, subclassOf } from "./class-levels.ts";
+import { classLevelOf, subclassOf, classListOf } from "./class-levels.ts";
 
 export const RESOURCE_KEYS = ["lay-on-hands", "focus", "sorcery", "psi-fighter", "psi-rogue", "zealot-healing"] as const;
 export type ResourceKey = typeof RESOURCE_KEYS[number];
@@ -33,4 +34,23 @@ export function classResourceDie(sheet:Sheet|undefined,key:ResourceKey):number|u
   if(!sheet||!classResourceMax(sheet,key))return;
   if(key==="psi-fighter"||key==="psi-rogue")return psionicDice(classLevelOf(sheet,key==="psi-fighter"?"fighter":"rogue")).faces;
   if(key==="zealot-healing")return 12;
+}
+
+/** Only reviewed single-target combat resolutions; other metamagics remain manual. */
+export const METAMAGIC_COST:Record<CombatMetamagic,number>={"distant-spell":1,"quickened-spell":2,"heightened-spell":2,"seeking-spell":1};
+export function knownCombatMetamagic(sheet:Sheet|undefined):CombatMetamagic[]{
+  if(!sheet||classLevelOf(sheet,"sorcerer")<2)return [];
+  return (Object.keys(METAMAGIC_COST) as CombatMetamagic[]).filter(id=>classListOf(sheet,"sorcerer","metamagic").includes(id));
+}
+export function metamagicApplies(id:CombatMetamagic,spell:CombatSpell,reaction=false):boolean{
+  if(id==="quickened-spell")return !reaction&&!spell.bonus;
+  if(id==="heightened-spell")return spell.kind==="save";
+  if(id==="seeking-spell")return spell.kind==="attack";
+  return true;
+}
+
+export function monkWeapon(sheet:Sheet|undefined):boolean{
+  if(!sheet||classLevelOf(sheet,"monk")<1)return false;
+  const weapon=CATALOG.weapons.find(w=>WEAPON_NAMES[w.id]===sheet.attacks[0]?.name);
+  return !!weapon&&!weapon.ranged&&(!weapon.martial||weapon.properties.includes("light"));
 }
