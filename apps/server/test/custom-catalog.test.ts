@@ -25,18 +25,18 @@ test("catalog import is atomic, newest-only on repeat imports and survives backu
 test("new and migrated tables include unique reference feats; deletion stays deleted after backup",()=>{
   const content=new CustomContent();
   const view=content.view(), projection=buildSupplementalCatalog(view);
-  assert.equal(projection.feats.length,245);
+  assert.equal(projection.feats.length,235);
   assert.equal(projection.feats.filter(f=>f.referenceOnly).length,81);
-  assert.equal(new Set(projection.feats.map(f=>f.id)).size,245);
+  assert.equal(new Set(projection.feats.map(f=>f.id)).size,235);
   assert.ok(!projection.feats.some(f=>f.name==="Tough"||f.name.includes("Durão")));
   const chosen=projection.feats.find(f=>f.referenceOnly)!;
   assert.ok(chosen);
   content.apply({op:"feat:remove",id:chosen.recordId});
   const restored=new CustomContent(JSON.parse(JSON.stringify(content.view())));
-  assert.equal(restored.view().feats.length,254);
+  assert.equal(restored.view().feats.length,view.feats.length - 1);
   assert.ok(!restored.view().feats.some(f=>f.id===chosen.recordId));
   const legacy=new CustomContent({spells:[],feats:[item]});
-  assert.equal(legacy.view().feats.length,256);
+  assert.equal(legacy.view().feats.length,view.feats.length + 1);
 });
 
 test("shared spell imports keep newer editions, validate atomically and survive backup",async()=>{

@@ -2,7 +2,7 @@ import { reach } from "../../../packages/world/src/hex.ts";
 import { attacksPerAction, buildOf } from "../../../packages/rules/src/progression/derive.ts";
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
 import { castingSourcesFor, freeSpellGrants, resolveCastingSource, migrateFreeUseKey } from "../../../packages/rules/src/progression/casting-sources.ts";
-import { featIsOwned, hasWarCaster } from "../../../packages/rules/src/progression/feat-mechanics.ts";
+import { featIsOwned, hasWarCaster, heavyArmorReduction } from "../../../packages/rules/src/progression/feat-mechanics.ts";
 import { WEAPON_NAMES } from "../../../packages/rules/src/progression/gear-pt.ts";
 import { CATALOG } from "../../../packages/rules/src/progression/catalog.ts";
 import { attackEffects, togglesOf, heavyWeaponDamageBonus } from "../../../packages/rules/src/effects.ts";
@@ -222,8 +222,8 @@ export class Combat {
   private hidden(id: string) { const npc = this.npcs.get(id); return !!npc && !this.host.seen(npc); }
   private record(gm: string, player: string | null = gm) { this.log = [{ gm, player }, ...this.log].slice(0, LOG); }
 
-  private effects(id: string) {
-    return attackEffects(this.npcs.has(id) ? undefined : this.host.sheetOf?.(id), new Set(this.hpOf(id) > 0 ? this.on.get(id) : []));
+  private effects(id: string, distance = 1) {
+    return attackEffects(this.npcs.has(id) ? undefined : this.host.sheetOf?.(id), new Set(this.hpOf(id) > 0 ? this.on.get(id) : []), distance);
   }
   private active() { return this.encounter ? active(this.encounter).id : undefined; }
   private acOf(id: string) { return this.statsOf(id).ac + (this.state.shielded.includes(id) ? 5 : 0); }
@@ -274,16 +274,19 @@ export class Combat {
    * Damage after the target's defences, which are read at the moment of the blow.
    * Returns what got through.
    */
-  private harm(id: string, type: DamageKind, amount: number, ignoreResistance = false): number {
+  private harm(id: string, type: DamageKind, amount: number, options: { ignoreResistance?: boolean; attack?: boolean; source?: string } = {}): number {
+    const target = !this.npcs.has(id) && options.attack ? this.host.sheetOf?.(id) : undefined;
+    const reduction = heavyArmorReduction(target, type);
+    amount = Math.max(0, amount - reduction);
     const stats = this.statsOf(id), held = this.conditionsOf(id);
     const resist = resistsAll(held) ? [...DAMAGE_TYPES] : [...new Set([...stats.resist ?? [], ...this.effects(id).resist])];
     let dealt = 0;
     this.update(id, c => {
-      const result = applyDamage({ ...c, resistance: ignoreResistance ? resist.filter(t => t !== type) : resist, immunity: [...stats.immune ?? []], vulnerability: [...stats.vulnerable ?? []] }, [{ type, amount }]);
+      const result = applyDamage({ ...c, resistance: options.ignoreResistance ? resist.filter(t => t !== type) : resist, immunity: [...stats.immune ?? []], vulnerability: [...stats.vulnerable ?? []] }, [{ type, amount }]);
       dealt = result.total;
       return { ...result.combatant, resistance: c.resistance, immunity: c.immunity, vulnerability: c.vulnerability };
     });
-    this.afterDamage(id,dealt);
+    this.afterDamage(id, dealt, options.source);
     return dealt;
   }
   private reduced(id: string, type: DamageKind, rolled: number, dealt: number) {
@@ -410,7 +413,8 @@ export class Combat {
     const from = this.position(actorId), to = this.position(targetId), stats = this.statsOf(actorId);
     // One message for unknown and unseen targets, so ids cannot be probed.
     if (actorId === targetId || !from || !to || (this.npcs.has(targetId) && this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
-    if (reach(this.host.grid().hex, from, to) > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
+    const distance = reach(this.host.grid().hex, from, to);
+    if (distance > stats.range || !lineOfSight(this.host.grid(), from, to)) return "Alvo fora de alcance.";
     if (this.cannotHarm(actorId,targetId)) return "Enfeitiçado não pode atacar quem o enfeitiçou.";
     const turn = this.now();
     if (!reaction && turn.swings > 0 && this.canAct(actorId)) turn.swings--;
@@ -420,7 +424,7 @@ export class Combat {
       if (!reaction) {turn.swings = this.attacksOf(actorId) - 1; if(turn.surgeLeft)turn.surgeLeft=false;}
     }
     const { mode, adjacent, held } = this.odds(actorId, targetId);
-    const mine = this.effects(actorId);
+    const mine = this.effects(actorId, distance);
     const die = rollExpression("1d20", mode).total, total = die + stats.attack + mine.attack - this.penalty(actorId);
     const hit = die === 20 || (die !== 1 && total >= this.acOf(targetId)), critical = hit && (die === 20 || autoCritical(held, adjacent));
     const type = mine.damageType ?? stats.damageType ?? "slashing";
@@ -439,17 +443,17 @@ export class Combat {
       const rolled = Math.max(0, damage + mine.damage + heavyBonus + (die === 20 ? mine.naturalTwentyDamage : 0));
       const effects = [...mine.offence, ...(heavyBonus ? ["Mestre de Armas Grandes"] : [])];
       const before = this.hpOf(targetId);
-      const amount = this.harm(targetId, type, rolled, mine.ignoreResistance.includes(type));
+      const armor = heavyArmorReduction(!this.npcs.has(targetId) ? this.host.sheetOf?.(targetId) : undefined, type);
+      const amount = this.harm(targetId, type, rolled, { ignoreResistance: mine.ignoreResistance.includes(type), attack: true, source: actorId });
       this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
       dealt = amount;
-      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${effects.length ? ` (${effects.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
+      outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${effects.length ? ` (${effects.join(", ")})` : ""}${armor ? ", Mestre de Armadura Pesada" : ""}${this.reduced(targetId, type, Math.max(0, rolled - armor), amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
     }
     const a = this.nameOf(actorId), t = this.nameOf(targetId);
     const unseen = (id: string, name: string) => this.hidden(id) ? "Um inimigo oculto" : name;
     const verb = reaction ? "reagiu atacando" : "atacou";
     this.record(`${a} ${verb} ${t} (${total}${NOTE[mode]}): ${outcome}.`,
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} ${verb} ${unseen(targetId, t)}${this.open(actorId, targetId) ? NOTE[mode] : ""}: ${outcome}.`);
-    const distance = reach(this.host.grid().hex, from, to);
     this.host.impact?.({
       x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical,
       strike: { from: { x: from.x, y: from.y }, style: this.strikeStyle(actorId, distance, type) },
@@ -516,7 +520,7 @@ export class Combat {
         const type = "type" in spell ? spell.type : "force", before = this.hpOf(targetId);
         // Shield stops magic missiles altogether.
         const blocked = spell.id === "magic-missile" && this.state.shielded.includes(targetId);
-        const amount = blocked ? 0 : this.harm(targetId, type, rolled);
+        const amount = blocked ? 0 : this.harm(targetId, type, rolled, { attack: spell.kind === "attack", source: actorId });
         this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: spell.id === "magic-missile" });
         outcome = `${amount} de dano${blocked ? ", barrado pelo Escudo" : this.reduced(targetId, type, rolled, amount)}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
         impact = { kind: "damage", amount, critical };
@@ -891,13 +895,16 @@ export class Combat {
     return false;
   }
 
-  private afterDamage(id: string, dealt: number) {
+  private afterDamage(id: string, dealt: number, source?: string) {
     if (dealt <= 0) return;
     if (this.hpOf(id) === 0) this.endConcentration(id);
     else if (this.activeSpells.some(s => s.caster === id && s.concentration)) {
       const dc = Math.min(30, Math.max(10, Math.floor(dealt / 2)));
       const sheet = this.npcs.has(id) ? undefined : this.host.sheetOf?.(id);
-      const mode = sheet && hasWarCaster(sheet) ? "advantage" : "normal";
+      const attacker = source && !this.npcs.has(source) ? this.host.sheetOf?.(source) : undefined;
+      const advantage = !!sheet && hasWarCaster(sheet);
+      const disadvantage = !!attacker && featIsOwned(attacker, "hb-f-mage-slayer");
+      const mode = advantage === disadvantage ? "normal" : advantage ? "advantage" : "disadvantage";
       const total = this.save(id,"con",mode);
       const held = total >= dc;
       this.record(`${this.nameOf(id)} ${held?"manteve":"perdeu"} a concentração (${total} contra CD ${dc}).`, null);
@@ -989,7 +996,7 @@ export class Combat {
       let dealt = 0;
       if (rule!.damage) {
         const amount = passed ? (rule!.damage.half ? Math.floor(damage/2) : 0) : damage;
-        if (amount) dealt = this.harm(target.id,rule!.damage.type,amount);
+        if (amount) dealt = this.harm(target.id, rule!.damage.type, amount, { source: id });
         if (!this.hidden(id) && !this.hidden(target.id) && !this.secrets.get(target.id)?.includes("health"))
           this.host.impact?.({x:to.x,y:to.y,kind:dealt ? "damage" : "miss",amount:dealt,critical:false});
       }

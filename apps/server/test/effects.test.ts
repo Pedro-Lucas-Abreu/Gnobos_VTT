@@ -49,3 +49,20 @@ test("Great Weapon Master adds proficiency on Heavy Attack-action hits, not reac
   assert.equal(hp(),90);
   assert.doesNotMatch(combat.viewFor("gm",true).log[0]!,/Mestre de Armas Grandes/);
 });
+
+test("2024 Heavy Armor Master reduces physical attack damage before resistance", t => {
+  t.mock.method(globalThis.crypto, "getRandomValues", (words: Uint32Array) => { words.fill(9); return words; });
+  const sheet: Sheet = {...emptySheet(), classId: "fighter", level: 5,
+    hero: {...NO_HERO, lists: {feats: ["hb-f-heavy-armor-master"], gear: ["chain-mail"]}}};
+  const heroes = [{id:"a", name:"A", x:1,y:1}, {id:"b", name:"B", x:2,y:1}];
+  const combat = new Combat({heroes:()=>heroes,grid:()=>makeGrid(8,6),seen:()=>true,sheetOf:id=>id==="b"?sheet:undefined});
+  const gm = {id:"gm",gm:true,paused:false}, actor = {id:"a",gm:false,paused:false};
+  const stats = {hpMax:100,ac:10,attack:8,damage:"1d4+7",initiative:20,speed:6,range:1};
+  assert.equal(combat.apply(gm,{op:"stats",id:"a",stats}),undefined);
+  assert.equal(combat.apply(gm,{op:"stats",id:"b",stats:{...stats,initiative:0,resist:["slashing"]}}),undefined);
+  assert.equal(combat.apply(gm,{op:"start"}),undefined);
+  assert.equal(combat.apply(actor,{op:"attack",target:"b"}),undefined);
+  const result = combat.viewFor("gm",true);
+  assert.equal(result.fighters.find(f=>f.id==="b")?.hp,97);
+  assert.match(result.log[0]!,/Mestre de Armadura Pesada/);
+});
