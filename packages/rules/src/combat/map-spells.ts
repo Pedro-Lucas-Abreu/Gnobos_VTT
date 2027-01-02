@@ -76,6 +76,28 @@ export function spellDamageDice(rule: MapSpellRule, spellLevel: number, casterLe
 }
 
 export const mapSpellRule = (key: string) => rules.get(key);
+
+/** Multi-target spells have a different targeting model from area and single-save spells.
+ *  Only these reviewed catalog keys use the ordered creature selection protocol. */
+export type MultiTargetSpell = Readonly<{
+  kind: "ray" | "chain"; count: number; range: number;
+  exact: boolean; repeat: boolean; secondaryRange?: number;
+}>;
+export function multiTargetSpell(key: string, castLevel: number): MultiTargetSpell | undefined {
+  if (!Number.isInteger(castLevel) || castLevel > 9) return;
+  if (key === "scorching-ray" && castLevel >= 2)
+    return {kind:"ray",count:3+castLevel-2,range:24,exact:true,repeat:true};
+  if (key === "chain-lightning" && castLevel >= 6)
+    return {kind:"chain",count:4+castLevel-6,range:30,exact:false,repeat:false,secondaryRange:6};
+}
+
+/** Geometry shared by preview and resolution. Secondary bolts leap from the primary,
+ * not from each previously selected creature. A wall may obstruct either leg. */
+export function clearMultiTargetAim(grid: Grid, origin: Cell, target: Cell, profile: MultiTargetSpell, primary?: Cell): boolean {
+  if (profile.kind === "chain" && primary) return clearSpellAim(grid, primary, target, undefined, profile.secondaryRange);
+  return clearSpellAim(grid, origin, target, undefined, profile.range);
+}
+
 export const sameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 export const directional = (area?: SpellArea) => area?.kind === "cone" || area?.kind === "line";
 

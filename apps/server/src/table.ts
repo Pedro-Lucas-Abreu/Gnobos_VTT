@@ -1,7 +1,7 @@
 import {LIGHT_SET,LIGHT_VIEW,isLight,type LightKind} from "@gnobos/protocol";
 import { Room, type Client } from "@colyseus/core";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { stepFrom, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, CUSTOM_GET, CUSTOM_VIEW, CUSTOM_OP, CUSTOM_RESULT, PLACES_GET, PLACES_VIEW, PLACE_OP, PLACE_RESULT, parsePlaceOp, type PlaceOp, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
+import { stepFrom, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, GM_CONTEXT_REQUEST, GM_CONTEXT_RESPONSE, APPEARANCE_SET, SPELL_EFFECT, type SpellEffect, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_IMPACT, COMBAT_CAST_RESULT, type CombatCastResult, parseCombatOp, DOOR_TOGGLE, FOG_PAINT, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, CUSTOM_GET, CUSTOM_VIEW, CUSTOM_OP, CUSTOM_RESULT, PLACES_GET, PLACES_VIEW, PLACE_OP, PLACE_RESULT, parsePlaceOp, type PlaceOp, parseTableCommand, playerName, type Direction, type GmContextV1, type PublishedSceneV1 } from "@gnobos/protocol";
 import { mayExecute } from "./access.ts";
 import { spawnCells } from "@gnobos/world/demo";
 import { canWalk, type Cell } from "@gnobos/world/terrain";
@@ -60,6 +60,8 @@ export class TableRoom extends Room {
   private lastMove = new Map<string, number>();
   private lastDoor = new Map<string, number>();
   private lastCombat = new Map<string, number>();
+  /** Idempotent acknowledgement for a bounded number of recent multi-casts in this live room. */
+  private castReceipts = new Map<string, CombatCastResult>();
   private combat = this.newCombat();
   private lastAppearance = new Map<string, number>();
   private features = new TableFeatures(this, {
@@ -136,17 +138,35 @@ export class TableRoom extends Room {
     });
     this.onMessage(COMBAT, (client, message: unknown) => {
       const command = parseCombatOp(message), actor = this.state.players.get(client.sessionId), seat = this.seats.get(client.sessionId);
-      if (!command || !actor?.connected || !seat) return;
+      if (!actor?.connected || !seat) return;
+      const raw=message && typeof message==="object"&&!Array.isArray(message) ? message as Record<string,unknown> : undefined;
+      const requestId=raw && (raw.op==="npc:cast"||raw.op==="spell:resolve") &&
+        typeof raw.requestId==="string" && /^[a-zA-Z0-9_-]{1,64}$/.test(raw.requestId) ? raw.requestId : undefined;
+      const key=requestId ? seat.memberId+":"+requestId : undefined;
+      if(key) {
+        const prev=this.castReceipts.get(key);
+        if(prev) { client.send(COMBAT_CAST_RESULT,prev); return; }
+      }
+      const receipt=(error?:string)=>{
+        if(key&&requestId){
+          const result:CombatCastResult={requestId,ok:!error,...(error?{error}:{})};
+          this.castReceipts.set(key,result);
+          if(this.castReceipts.size>256)this.castReceipts.delete(this.castReceipts.keys().next().value!);
+          client.send(COMBAT_CAST_RESULT,result);
+        } else if(error) client.send("table:notice",{ok:false,text:error});
+      };
+      if (!command) { if(key)receipt("Conjuração inválida."); return; }
       const now = Date.now();
-      if (now - (this.lastCombat.get(client.sessionId) ?? 0) < 150) return client.send("table:notice", { ok: false, text: "Aguarde um instante e tente de novo." });
+      if (now - (this.lastCombat.get(client.sessionId) ?? 0) < 150) { receipt("Aguarde um instante e tente de novo."); return; }
       this.lastCombat.set(client.sessionId, now);
       const refused = this.combat.apply({ id: seat.memberId, gm: client.sessionId === this.hostId, paused: this.state.paused }, command);
-      if (refused) return client.send("table:notice", { ok: false, text: refused });
+      if (refused) { receipt(refused); return; }
       if(command.op==="rest")this.features.openRestPreparation();
       if(command.op==="start")this.features.closeRestPreparation();
       // Visibility is worked out again first, so a moved foe is judged by where it is now.
       this.look();
       this.touch();
+      receipt();
     });
     this.onMessage(DOOR_TOGGLE, (client, message: unknown) => {
       const command = parseTableCommand(DOOR_TOGGLE, message);
@@ -502,19 +522,21 @@ export class TableRoom extends Room {
           if (client.sessionId === this.hostId || (this.world.sees(from) && this.world.sees(to))) client.send(SPELL_EFFECT, effect);
         }
       },
-      mapEffect: effect => {
+      mapEffect: (effect, originalCaster=effect.from, publicSequence) => {
         for (const client of this.clients) {
           if (client.sessionId === this.hostId) { client.send(SPELL_EFFECT,effect); continue; }
-          if (!this.world.sees(effect.from)) continue;
+          // A secondary chain arc from a visible primary must not identify a hidden original caster.
+          if (!this.world.sees(originalCaster) || !this.world.sees(effect.from)) continue;
+          const projection=publicSequence===undefined?effect:{...effect,sequence:publicSequence};
           const cells = effect.cells?.filter(cell => this.world.sees(cell));
           if (cells?.length) {
             const point = this.world.sees(effect) ? effect : cells[0]!;
-            client.send(SPELL_EFFECT,{...effect,x:point.x,y:point.y,cells});
-          } else if (!effect.cells && this.world.sees(effect)) client.send(SPELL_EFFECT,effect);
+            client.send(SPELL_EFFECT,{...projection,x:point.x,y:point.y,cells});
+          } else if (!effect.cells && this.world.sees(effect)) client.send(SPELL_EFFECT,projection);
         }
       },
-      impact: impact => {
-        const visible = playerImpact(impact, cell => this.world.sees(cell));
+      impact: (impact,audience) => {
+        const visible = audience?.gmOnly ? undefined : playerImpact(audience?.sequence===undefined?impact:{...impact,sequence:audience.sequence}, cell => this.world.sees(cell));
         for (const client of this.clients) {
           const projected = client.sessionId === this.hostId ? impact : visible;
           if (projected) client.send(COMBAT_IMPACT, projected);

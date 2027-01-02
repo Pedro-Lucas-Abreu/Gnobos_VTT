@@ -164,7 +164,8 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{
   const isShared=(id:string)=>shared.some(s=>s.id===id);
   const own=home.filter(s=>!isShared(s.id));
   const filtered=useMemo(()=>{
-    const all=[...(catalog??[]),...shared,...home.filter(s=>!shared.some(q=>q.id===s.id))];
+    const official=(catalog??[]).map(spell=>spellRecordKey(spell)==="chain-lightning"&&!spell.aliases.includes("Relâmpago em Cadeia")?{...spell,aliases:[...spell.aliases,"Relâmpago em Cadeia"]}:spell);
+    const all=[...official,...shared,...home.filter(s=>!shared.some(q=>q.id===s.id))];
     const pool=myGrimoire?all.filter(s=>{
       const entries=(personal.get(spellRecordKey(s))??[]).filter(o=>!personalClass||o.classId===personalClass);
       return entries.length>0&&(!readyOnly||isReady(entries));

@@ -1,10 +1,14 @@
 export const COMBAT = "combat:command" as const;
 export const COMBAT_VIEW = "combat:view" as const;
+export const COMBAT_CAST_RESULT = "combat:cast-result" as const;
+export type CombatCastResult = Readonly<{requestId: string; ok: boolean; error?: string}>;
 /** What just happened on a cell, only for animation. Sent to those who can see the cell. */
 export const COMBAT_IMPACT = "combat:impact" as const;
 export type StrikeStyle = "slash" | "thrust" | "blunt" | "projectile";
 export type CombatImpact = Readonly<{
   x: number; y: number; kind: "damage" | "heal" | "miss"; amount: number; critical: boolean;
+  /** Visual-only stagger within one multi-target cast; public streams are renumbered. */
+  sequence?: number;
   /** Added only to physical attacks, and only where both ends are visible. */
   strike?: Readonly<{ from: { x: number; y: number }; style: StrikeStyle }>;
 }>;
@@ -85,8 +89,10 @@ export type StatBlock = Readonly<{
   conditionImmune?: readonly CombatCondition[];
   creatureType?: string;
 }>;
-export type MapCast = { id: string; spell: string; x: number; y: number; deafened?: boolean } &
-  ({ op: "npc:cast"; automatic: boolean } | ({ op: "spell:resolve"; automatic: boolean } & SpellCastChoice));
+export type MapCast = { id: string; spell: string; x: number; y: number; deafened?: boolean;
+  /** Ordered creature IDs; only reviewed multi-target spells accept this selection. */
+  targets?: readonly string[]; requestId?: string } &
+  ({ op: "npc:cast"; automatic: boolean; castLevel?: number } | ({ op: "spell:resolve"; automatic: boolean } & SpellCastChoice));
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
   | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock; art?: string }
@@ -220,13 +226,20 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   }
   if (op === "npc:cast" || op === "spell:resolve") {
     const choice = op === "spell:resolve" ? parseCastChoice(o) : {};
-    if (!choice || !exact(o, ["op", "id", "spell", "x", "y", "automatic", ...(o.deafened === undefined ? [] : ["deafened"]), ...(op === "spell:resolve" ? castKeys(o) : [])]) ||
+    const options = ["deafened","targets","requestId"].filter(k => o[k] !== undefined);
+    if (op === "npc:cast" && o.castLevel !== undefined) options.push("castLevel");
+    if (!choice || !exact(o, ["op", "id", "spell", "x", "y", "automatic", ...options, ...(op === "spell:resolve" ? castKeys(o) : [])]) ||
         !ident(o.id) || typeof o.spell !== "string" || !/^[a-z0-9:_-]{1,160}$/.test(o.spell) ||
         !int(o.x, 0, 65535) || !int(o.y, 0, 65535) || typeof o.automatic !== "boolean" ||
-        (o.deafened !== undefined && typeof o.deafened !== "boolean")) return;
+        (o.deafened !== undefined && typeof o.deafened !== "boolean") ||
+        (o.targets !== undefined && (!Array.isArray(o.targets) || o.targets.length < 1 || o.targets.length > 10 || !o.targets.every(ident))) ||
+        (o.castLevel !== undefined && !int(o.castLevel, 2, 9)) ||
+        (o.requestId !== undefined && (!ident(o.requestId) || o.targets === undefined))) return;
     const target = { id: o.id, spell: o.spell, x: Number(o.x), y: Number(o.y),
-      ...(typeof o.deafened === "boolean" ? { deafened: o.deafened } : {}) };
-    return op === "npc:cast" ? { op, ...target, automatic: o.automatic }
+      ...(typeof o.deafened === "boolean" ? { deafened: o.deafened } : {}),
+      ...(Array.isArray(o.targets) ? {targets:[...o.targets] as string[]} : {}),
+      ...(typeof o.requestId === "string" ? {requestId:o.requestId} : {}) };
+    return op === "npc:cast" ? { op, ...target, automatic: o.automatic, ...(typeof o.castLevel === "number" ? {castLevel:o.castLevel} : {}) }
       : { op, ...target, ...choice, automatic: o.automatic };
   }
   if (op === "npc:move") return exact(o, ["op", "id", "x", "y"]) && ident(o.id) && int(o.x, 0, 65535) && int(o.y, 0, 65535) ? { op, id: o.id, x: o.x as number, y: o.y as number } : undefined;

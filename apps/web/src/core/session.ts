@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {Client, type Room} from "@colyseus/sdk";
-import {ROOM, DIRECTIONS, stepFrom, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, PLACE_OP, PLACE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, type CombatViewV1, type CombatOp, DOOR_TOGGLE, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, MAX_BACKUP_PARTS, type BackupPart, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
+import {ROOM, DIRECTIONS, stepFrom, APPEARANCE_SET, SPRITE_SET, SPRITE_RESULT, SCENE_GET, SCENE_PUBLISH, SCENE_UPDATE, SCENE_RESULT, PLACE_OP, PLACE_RESULT, MAP_VIEW, COMBAT, COMBAT_VIEW, COMBAT_CAST_RESULT, type CombatCastResult, type MapCast, type CombatViewV1, type CombatOp, DOOR_TOGGLE, BACKUP_GET, BACKUP_PUT, BACKUP_PART, BACKUP_DONE, BACKUP_CHUNK, MAX_BACKUP_PARTS, type BackupPart, isSceneView, type MapViewV1, type PublishedSceneV1, type SceneResult, type TableView, type Direction} from "@gnobos/protocol";
 import {steps} from "../../../../packages/world/src/hex.ts";
 import {findPath} from "@gnobos/world/navigation";
 import {toAppearanceRef} from "@gnobos/world/characters/ref";
@@ -36,6 +36,15 @@ export function useTableSession(){
   const [status,setStatus]=useState("");
   const [online,setOnline]=useState(true);
   const [target,setTarget]=useState<Cell|null>(null);
+  const castWait=useRef<{requestId:string;resolve:(result:CombatCastResult)=>void;timer:number}|null>(null);
+  function finishCast(result:CombatCastResult){
+    const request=castWait.current;
+    if(!request||request.requestId!==result.requestId)return;
+    clearTimeout(request.timer);castWait.current=null;request.resolve(result);
+  }
+  function interruptCast(){
+    if(castWait.current)finishCast({requestId:castWait.current.requestId,ok:false,error:"Conjuração não confirmada. Confira o registro e os recursos antes de tentar novamente."});
+  }
   const [combat,setCombat]=useState<CombatViewV1|null>(null);
   const combatRef=useRef<CombatViewV1|null>(null);
   const latest=useRef(blank), destination=useRef<Cell|null>(null);
@@ -55,6 +64,7 @@ export function useTableSession(){
     memory.current=new MapMemory(()=>sceneRef.current,()=>setMapVersion(v=>v+1));
     r.onMessage(MAP_VIEW,(next:MapViewV1)=>{if(active.current===r)memory.current!.receive(next);});
     combatRef.current=null;setCombat(null);
+    r.onMessage(COMBAT_CAST_RESULT,(result:CombatCastResult)=>{if(active.current===r)finishCast(result);});
     r.onMessage(COMBAT_VIEW,(next:CombatViewV1)=>{if(active.current!==r)return;combatRef.current=next;setCombat(next);if(next.active&&next.turn!==next.you&&!latest.current.players[r.sessionId]?.role?.startsWith("gm"))stop();});
     const pieces:string[]=[];
     r.onMessage(BACKUP_PART,({index,total,part}:BackupPart)=>{
@@ -85,9 +95,9 @@ export function useTableSession(){
       else if(!result.ok)setStatus(result.error??"");});
     const update=()=>{if(active.current!==r||!r.state?.toJSON)return;const raw=r.state.toJSON();const next:TableView={players:raw.players??{},paused:raw.paused??false,sceneRevision:raw.sceneRevision??0};if(next.sceneRevision!==latest.current.sceneRevision){stop();pending.current=null;if(next.sceneRevision!==sceneRef.current.revision)r.send(SCENE_GET,null);}latest.current=next;setView(next);if(next.paused)stop();};
     r.onStateChange(update);update();r.send(SCENE_GET,null);
-    r.onDrop(()=>{if(active.current===r){setOnline(false);stop();pending.current=null;finishPublish({ok:false,error:"Conexão interrompida. Confira o mapa ativo antes de tentar novamente."});setStatus("Reconectando à mesa…");}});
+    r.onDrop(()=>{if(active.current===r){setOnline(false);interruptCast();stop();pending.current=null;finishPublish({ok:false,error:"Conexão interrompida. Confira o mapa ativo antes de tentar novamente."});setStatus("Reconectando à mesa…");}});
     r.onReconnect(()=>{if(active.current===r){setOnline(true);setStatus("");update();r.send(SCENE_GET,null);}});
-    r.onLeave(()=>{if(active.current===r){active.current=null;setRoom(null);setView(blank);latest.current=blank;resetScene();finishPublish({ok:false,error:"Você saiu da mesa."});stop();pending.current=null;setStatus("Você saiu da mesa.");}});
+    r.onLeave(()=>{if(active.current===r){active.current=null;setRoom(null);setView(blank);latest.current=blank;resetScene();interruptCast();finishPublish({ok:false,error:"Você saiu da mesa."});stop();pending.current=null;setStatus("Você saiu da mesa.");}});
   }
   async function connect(create:boolean,wanted=code.trim()){
     if(busy)return;setBusy(true);setStatus("");
@@ -231,9 +241,19 @@ export function useTableSession(){
   function send(type:string,payload:unknown){if(room&&online)room.send(type,payload);}
   const doors=memory.current.doors(published),fogImage=memory.current.fogImage(published);
   function fight(command:CombatOp){send(COMBAT,command);}
+  function castTargets(command:MapCast):Promise<CombatCastResult>{
+    const requestId=crypto.randomUUID();
+    if(!room||!online||castWait.current)return Promise.resolve({requestId,ok:false,error:"Não foi possível enviar a conjuração agora."});
+    return new Promise(resolve=>{
+      const timer=window.setTimeout(()=>finishCast({requestId,ok:false,error:"Conjuração não confirmada. Confira o registro e os recursos antes de tentar novamente."}),10000);
+      castWait.current={requestId,resolve,timer};
+      try{room.send(COMBAT,{...command,requestId});}catch{finishCast({requestId,ok:false,error:"Não foi possível enviar a conjuração."});}
+    });
+  }
+  function aimGrid(){return memory.current!.grid(published);}
   function leave(){if(room)void room.leave();}
   const share=async()=>{if(!room)return;try{await navigator.clipboard.writeText(room.roomId);setStatus("Código copiado.");}catch{setStatus("Selecione e copie o código da mesa.");}};
   const manualFog=memory.current.manualFog;
-  return {combat,fight,send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,addPlace,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,downloadBackup,restoreBackup,leave,sendAppearance,features};
+  return {combat,fight,castTargets,aimGrid,stopMovement:stop,send,manualFog,doors,fogImage,published,sceneReady:published.revision===view.sceneRevision,publishMap,addPlace,roomId:room?.roomId??null,ownId:room?.sessionId??"",view,me,gm,online,status,name,setName,code,setCode,busy,password,setPassword,target,choose,connect,share,togglePause,downloadBackup,restoreBackup,leave,sendAppearance,features};
 }
 export type TableSession = ReturnType<typeof useTableSession>;

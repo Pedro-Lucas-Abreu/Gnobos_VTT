@@ -56,7 +56,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(CUSTOM_VIEW,(next:CustomView)=>setCustom(next)),
       room.onMessage(CUSTOM_RESULT,(next:{ok:boolean;error?:string})=>setCustomError(next.ok?"":next.error??"")),
       room.onMessage(PLACES_VIEW,(next:PlacesView)=>setPlaces(next)),
-      room.onMessage(COMBAT_IMPACT,(next:CombatImpact)=>setImpacts(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
+      room.onMessage(COMBAT_IMPACT,(next:CombatImpact)=>setImpacts(list=>[...list.slice(-15),{...next,key:++counter.current,at:performance.now()+(window.matchMedia("(prefers-reduced-motion: reduce)").matches?0:(next.sequence??0)*100)}])),
       room.onMessage(MARK_SHOWN,(next:ShownMark)=>setMarks(list=>[...list.filter(m=>m.by!==next.by),{...next,at:performance.now()}])),
       room.onMessage(CHAT_HISTORY,(next:ChatMessage[])=>setChat(next)),
       room.onMessage(INV_VIEW,(next:Inventory)=>setBag(next)),
@@ -85,7 +85,7 @@ export function useTableFeatures(room:Room|null,online:boolean,view:TableView){
       room.onMessage(POI_IMAGE_DATA,(data:{poiId:string;image:string})=>setImages(all=>({...all,[data.poiId]:data.image}))),
       room.onMessage(POI_GM,(next:NonNullable<typeof gmPoi>)=>setGmPoi(next)),
       room.onMessage(NOTICE,(next:Notice)=>setNotice(next)),
-      room.onMessage(SPELL_EFFECT,(next:SpellEffect)=>setEffects(list=>[...list.slice(-7),{...next,key:++counter.current,at:performance.now()}])),
+      room.onMessage(SPELL_EFFECT,(next:SpellEffect)=>setEffects(list=>[...list.slice(-15),{...next,key:++counter.current,at:performance.now()+(window.matchMedia("(prefers-reduced-motion: reduce)").matches?0:(next.sequence??0)*100)}])),
       room.onMessage(SPRITE_DATA,(data:{id:string;sprite:unknown})=>{
         try{
           const sprite=validateAppearance(data.sprite);
