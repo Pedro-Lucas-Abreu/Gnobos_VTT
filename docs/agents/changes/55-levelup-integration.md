@@ -54,3 +54,8 @@ Limites: os 166 candidatos de subclasses da investigação #53/#54 são metadado
 - Atleta, Ator, Durável e Matador de Magos promovidos às regras revisadas, com requisitos e aumentos de atributo, sem inferir escolhas históricas. Benefícios situacionais continuam manuais. Total de 277 talentos/ASI únicos, 32 revisados (17 SRD e 15 adicionais) e 245 referências, 81 apenas consultivas.
 - Fontes de regras: https://roll20.net/compendium/dnd5e/Feats%3AAthlete?expansion=32231 ; https://roll20.net/compendium/dnd5e/Feats%3AActor?expansion=32231 ; https://roll20.net/compendium/dnd5e/Feats%3ADurable?expansion=32231 ; https://roll20.net/compendium/dnd5e/Feats%3AMage%20Slayer?expansion=32231.
 - Validação: 256 testes Node aprovados, typecheck aprovado e E2E Chromium com mestre e jogador aprovado (prévia, cancelamento, rejeição de registro inválido, edição mais recente, compartilhamento e ausência de permissão de editar no jogador).
+
+## Nona etapa — consulta durante a seleção
+- A lista de magias na criação e no avanço fica compacta, com detalhes independentes da seleção e apenas um painel aberto por grupo. Resumo PT-BR, conjuração, duração, área, alcance em metros/pés, componentes V/S/M, materiais e sua substituição por foco podem ser conferidos antes da escolha.
+- Carregamento dos detalhes baseado nas opções reais (incluindo escolhas de fontes específicas), sem presumir pelo nome do grupo. Conferidas 339/339 magias elegíveis com registros e resumos em português.
+- E2E em Chromium, viewport mobile: abre Mísseis Mágicos sem selecioná-la (36 m / 120 pés, V/S), verifica Encontrar Familiar (V/S/M, incenso 10 PO consumido), depois escolhe, remove, troca e confirma magias no level up. Aprovado; typecheck aprovado.

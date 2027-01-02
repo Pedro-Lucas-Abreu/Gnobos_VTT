@@ -7,7 +7,7 @@ import {classLevelOf,subclassOf} from "../../../../../packages/rules/src/progres
 import {SRD_52_ATTRIBUTION} from "../../../../../packages/rules/src/spells.ts";
 import {CLASS_NAMES} from "../../core/character-sheet.tsx";
 import type {TableSession} from "../../core/session.ts";
-import {ChoicePanel} from "./ChoicePanel.tsx";
+import {ChoicePanel,choiceHasSpells} from "./ChoicePanel.tsx";
 import {useSpellTexts} from "./use-spell-texts.ts";
 import "./guided.css";
 
@@ -40,7 +40,7 @@ export default function LevelUp({session,sheet,onClose}:{session:TableSession;sh
     <p className="muted">Escolha uma classe. Cada nível do personagem aumenta apenas o nível da classe selecionada.</p>
     <div className="level-class-grid">{classes.map(c=><button key={c.id} className={`level-class${c.id===classId?" selected":""}${c.blocked?" blocked":""}`} aria-pressed={c.id===classId} disabled={!!c.blocked||sending} title={c.blocked||undefined} onClick={()=>{if(!sending&&!c.blocked)setClassId(c.id);}}>
       <strong>{CLASS_NAMES[c.id]}</strong><small>{c.currentLevel? `Nível ${c.currentLevel} → ${c.nextLevel}`:"Nova classe · nível 1"}</small>{c.blocked&&<small className="level-requirement">{c.blocked}</small>}</button>)}</div></section>;
-  const texts=useSpellTexts(!!plan?.choices.some(c=>/cantrip|spell|book|arcanum|signature|mastered/.test(c.id)));
+  const texts=useSpellTexts(!!plan?.choices.some(choiceHasSpells));
   const {notice}=session.features;
   // Ignore messages already present when the screen opened. A reply finishes the wait;
   // a successful new level unmounts this screen when the saved sheet is received.

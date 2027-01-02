@@ -84,11 +84,29 @@ test("a wizard finds, reads and prepares spells while levelling up",async({brows
     await expect(book.getByText(/Bloqueadas agora/)).toBeVisible();
     await book.getByRole("searchbox").fill("magic missile");
     const missile=book.getByRole("button",{name:/^Mísseis Mágicos/});
+    const missileDetails=missile.locator("..").locator(".choice-spell-details");
+    // Read the Portuguese summary, range and requirements before choosing. Opening details is not a pick.
+    await expect(missile).toHaveAttribute("aria-pressed","false");
+    await expect(missileDetails.getByText(/projéteis de energia/)).not.toBeVisible();
+    await missileDetails.locator("summary").first().click();
+    await expect(missileDetails.getByText(/projéteis de energia/)).toBeVisible();
+    await expect(missileDetails.getByText("36 m / 120 pés",{exact:true})).toBeVisible();
+    await expect(missileDetails.getByText("V (verbal) · S (somático)",{exact:true})).toBeVisible();
+    await expect(missile).toHaveAttribute("aria-pressed","false");
+    await expect(book.getByRole("button",{name:"Retirar Mísseis Mágicos de Magias para o grimório"})).toHaveCount(0);
+    // Priced, consumed materials can also be checked without taking the spell.
+    await book.getByRole("searchbox").fill("encontrar familiar");
+    const familiar=book.getByRole("button",{name:/^Encontrar Familiar/});
+    const familiarDetails=familiar.locator("..").locator(".choice-spell-details");
+    await familiarDetails.locator("summary").first().click();
+    await expect(familiarDetails.getByText("V (verbal) · S (somático) · M (material)",{exact:true})).toBeVisible();
+    await expect(familiarDetails.getByText(/Incenso aceso de no mínimo 10 PO, consumido/)).toBeVisible();
+    await expect(familiar).toHaveAttribute("aria-pressed","false");
+    await book.getByRole("searchbox").fill("magic missile");
     await missile.click();await expect(missile).toHaveAttribute("aria-pressed","true");
     await missile.hover();
     // Hovering a selected dark card must not inherit the global opaque gold button background.
     await expect(missile).toHaveCSS("background-color","rgba(240, 180, 90, 0.09)");
-    await book.getByText("Detalhes da magia").first().click();await expect(book.getByText(/projéteis de energia/).first()).toBeVisible();
     await book.getByRole("searchbox").fill("shield");
     await expect(missile).toHaveCount(0);
     // Search hides the card, but its chip remains accessible and removes it from the draft.

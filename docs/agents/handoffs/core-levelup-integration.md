@@ -17,3 +17,5 @@ Sétimo checkpoint: Mestre de Armas Grandes, Observador e Mente Aguçada (28 tal
 - Validação final da sétima etapa: 10/10 E2E Chromium real, build aprovado; 7/7 E2E na sexta.
 
 Oitavo checkpoint: importação/exportação JSON de magias autorizadas no Grimório, com prévia e validação atômica, edição mais recente por ID e compartilhamento pelo mestre; quatro talentos com atributos/requisitos revisados (32 revisados, 245 referências). 256 testes Node aprovados, typecheck e E2E de importação aprovados. Próximo passo: incluir catálogo próprio autorizado na escolha de magias por classe, preparação e resolução de conjuração preservando o catálogo do SRD e a autoridade do servidor. Não fazer merge/deploy direto.
+
+Nono checkpoint: consulta de detalhes da magia antes de selecionar no level up, interface compacta com metadados de conjuração e materiais, detecção de opções reais. 339/339 resumos PT-BR confirmados; teste E2E mobile e typecheck aprovados. Próximo passo concreto permanece a inclusão das magias autorizadas da mesa nas listas de avanço e preparação validadas pelo servidor.

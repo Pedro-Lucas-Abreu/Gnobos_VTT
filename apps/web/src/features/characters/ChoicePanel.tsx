@@ -1,19 +1,30 @@
-import {useState} from "react";
+import {useId,useState} from "react";
 import type {Choice,Option} from "../../../../../packages/rules/src/progression/choices.ts";
+import {SPELLS,spellNamePt} from "../../../../../packages/rules/src/progression/catalog.ts";
 import type {Spell} from "../../../../../packages/rules/src/spells.ts";
 import {normalizeSearch,sourceLabel} from "../../../../../packages/rules/src/spells.ts";
 
-import {spellPt,formatSpellTime,formatSpellRange,spellUpcastPt} from "../../../../../packages/rules/src/spell-pt.ts";
+import {spellPt,formatSpellTime,formatSpellRange,formatSpellArea,spellUpcastPt} from "../../../../../packages/rules/src/spell-pt.ts";
 import {spellMaterialPt} from "../../../../../packages/rules/src/spell-materials-pt.ts";
 import {resolveSpellComponents,componentSummary,materialGuidance} from "../../../../../packages/rules/src/spell-components.ts";
 /** Lists longer than this get a search box, and their locked entries are folded away. */
 const LONG=20;
 export type SpellTexts=ReadonlyMap<string,Spell>;
 
+/** Verify the actual option instead of guessing from a choice group ID (e.g. Lore discoveries).
+ * The name check avoids treating an unrelated choice with the same ID as a spell. */
+function spellOptionKey(option:Option):string|undefined{
+  const key=/^(mastered|signature|magic-initiate-spell|magic-initiate-cantrip|lore-discovery):/.test(option.id)?option.id.split(":").at(-1)!:option.id;
+  const ref=SPELLS.get(key);
+  return ref&&(option.name===ref.name||option.name===spellNamePt(key))?key:undefined;
+}
+export const choiceHasSpells=(choice:Choice):boolean=>choice.options.some(option=>!!spellOptionKey(option));
+
 export function ChoicePanel({choice,spells,onPick,searchable=false,selectionChips=true,disabled=false}:{choice:Choice;spells?:SpellTexts;onPick:(picked:string[])=>void;searchable?:boolean;selectionChips?:boolean;disabled?:boolean}){
   const {id,title,hint,min,max,options,picked}=choice;
   const [query,setQuery]=useState("");
-  const findSpell=(option:Option)=>spells?.get(option.id)??(/^(mastered|signature|magic-initiate-spell|magic-initiate-cantrip|lore-discovery):/.test(option.id)?spells?.get(option.id.split(":").at(-1)!):undefined);
+  const detailGroup=useId();
+  const findSpell=(option:Option)=>{const key=spellOptionKey(option);return key?spells?.get(key):undefined;};
   const optionName=(option:Option)=>{const spell=findSpell(option);return spell?spellPt(spell).name:option.name;};
   const long=options.length>LONG,wanted=normalizeSearch(query);
   const shown=wanted?options.filter(o=>{const spell=findSpell(o);return normalizeSearch([o.name,optionName(o),o.id.replace(/[-:]/g," "),o.summary,o.group,spell?.name,spell?.aliases.join(" "),spell&&spellPt(spell).summary].filter(Boolean).join(" ")).includes(wanted);}):options;
@@ -45,17 +56,22 @@ export function ChoicePanel({choice,spells,onPick,searchable=false,selectionChip
     return <div className={"choice-card"+(times?" chosen":"")+(option.locked?" locked":"")} key={option.id}>
       <button type="button" aria-pressed={times>0} disabled={optionDisabled(option)} onClick={()=>toggle(option)}>
         <strong>{localized?.name??option.name}{localized&&spell&&localized.name!==spell.name?` (${spell.name})`:""}{times>1?` ×${times}`:""}</strong>{option.summary&&<span>{option.summary}</span>}
-        {localized?.summary&&<span>{localized.summary}</span>}
         {option.locked&&<em><span aria-hidden="true">🔒 </span>{option.locked}</em>}
       </button>
       {stacks&&times>0&&<button type="button" className="subtle" disabled={disabled||!!option.locked} onClick={()=>drop(option.id)}>Tirar um ponto</button>}
-      {spell&&components&&<details><summary>Detalhes da magia</summary>
-        <p>{formatSpellTime(spell.castingTime)} · {formatSpellRange(spell.range)} · {formatSpellTime(spell.duration)}{spell.concentration?" · Concentração":""}{spell.ritual?" · Ritual":""}</p>
-        <p>{componentSummary(components)}</p>
-        {spellMaterialPt(spell)&&<p>{spellMaterialPt(spell)}</p>}
+      {spell&&components&&<details className="choice-spell-details" name={detailGroup}><summary aria-label={`Detalhes da magia: ${localized?.name??option.name}`}>Detalhes da magia</summary>
+        {localized?.summary&&<p><strong>O que faz: </strong>{localized.summary}</p>}
+        <dl>
+          <div><dt>Conjuração</dt><dd>{formatSpellTime(spell.castingTime)}</dd></div>
+          <div><dt>Alcance</dt><dd>{formatSpellRange(spell.range)}</dd></div>
+          <div><dt>Duração</dt><dd>{formatSpellTime(spell.duration)}{spell.concentration?" · Concentração":""}{spell.ritual?" · Ritual":""}</dd></div>
+          {spell.area&&<div><dt>Área</dt><dd>{formatSpellArea(spell.area)}</dd></div>}
+          <div><dt>Componentes</dt><dd>{componentSummary(components)}</dd></div>
+        </dl>
+        {components.material&&<p><strong>Material: </strong>{spellMaterialPt(spell)??components.materialText}</p>}
         {materialGuidance(components).map((line,i)=><p key={i}>{line}</p>)}
         {spellUpcastPt(spell)&&<p><strong>Em níveis superiores: </strong>{spellUpcastPt(spell)}</p>}
-        <p>{sourceLabel(spell.source)}</p>
+        <p><small>{sourceLabel(spell.source)} · Resumo em português, não uma tradução oficial.</small></p>
         <details><summary>Regra integral (inglês)</summary><p lang="en">{spell.description}</p>{spell.upcast&&<p lang="en">{spell.upcast}</p>}</details>
       </details>}
     </div>;

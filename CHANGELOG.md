@@ -33,4 +33,5 @@
 - Conjurador de Guerra, Tocado pelas Fadas e Tocado pelas Sombras com escolhas e efeitos revisados; teste de concentração e usos gratuitos independentes, além de melhoria dos seletores da progressão.
 - Mestre de Armas Grandes, Observador e Mente Aguçada; correções de preservação de gastos de Pacto e Arcano Místico por círculo, e recuperação de Magias Assinatura após descanso curto.
 - Importação/exportação de magias próprias autorizadas via JSON, com revisão antes de salvar e deduplicação por edição; Atleta, Ator, Durável e Matador de Magos ganham requisitos e atributos revisados.
+- Consulta compacta de detalhes das magias durante criação e avanço, com resumo em português, alcance, componentes e custos antes de selecionar.
 - Ver [detalhes e limites](docs/agents/changes/55-levelup-integration.md).

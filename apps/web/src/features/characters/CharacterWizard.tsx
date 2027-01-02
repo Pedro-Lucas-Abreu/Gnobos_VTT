@@ -6,7 +6,7 @@ import {armorClass,compare,maxHp,speedFeet} from "../../../../../packages/rules/
 import {heroLines,listChanges,originLine,speciesTraits} from "../../../../../packages/rules/src/progression/display.ts";
 import {SRD_52_ATTRIBUTION} from "../../../../../packages/rules/src/spells.ts";
 import type {TableSession} from "../../core/session.ts";
-import {ChoicePanel} from "./ChoicePanel.tsx";
+import {ChoicePanel,choiceHasSpells} from "./ChoicePanel.tsx";
 import {ScoreEditor} from "./ScoreEditor.tsx";
 import {useSpellTexts} from "./use-spell-texts.ts";
 import "./guided.css";
@@ -28,7 +28,7 @@ export default function CharacterWizard({session,replacing,onClose}:{session:Tab
   const supplemental=useMemo(()=>buildSupplementalCatalog(session.features.custom),[session.features.custom]);
   const plan=useMemo(()=>planCreation(draft,supplemental),[draft,supplemental]),{sheet}=plan,classId=sheet.classId as ClassId|"";
   const [step,title]=STEPS[at]!;
-  const texts=useSpellTexts(plan.choices.some(c=>c.step===step&&/cantrip|spell|book/.test(c.id)));
+  const texts=useSpellTexts(plan.choices.some(c=>c.step===step&&choiceHasSpells(c)));
   const {notice}=session.features;
   useEffect(()=>{
     if(!sending||!notice)return;
