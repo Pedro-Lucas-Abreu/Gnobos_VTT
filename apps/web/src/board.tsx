@@ -4,6 +4,7 @@ import { spriteFrame } from "@gnobos/world/characters/appearance";
 import type { FogImage } from "./core/map-memory.ts";
 import {areaCells,distanceText,squares} from "@gnobos/protocol";
 import type { ActiveEffect,ActiveImpact,ActiveMark, LoadedSprite } from "./core/use-features.ts";
+import { drawStrike, strikeContact, strikeLunge } from "./core/strike-animation.ts";
 import type { PublicPoi } from "@gnobos/world/interactions/model";
 import { decodeAppearanceId } from "@gnobos/world/characters/ref";
 import { createCompositionCache } from "@gnobos/world/characters/cache";
@@ -114,6 +115,7 @@ function drawMark(g:Phaser.GameObjects.Graphics,m:ActiveMark,now:number,hex?:boo
   g.lineStyle(2,0xfff3c8,.95).lineBetween(x0,y0,x,y);g.fillStyle(0xfff3c8,1).fillCircle(x0,y0,4).fillCircle(x,y,4);
 }
 const EFFECT_MS=1200,IMPACT_DELAY=350,SHAKE_MS=450;
+const impactDelay = (impact: ActiveImpact) => impact.strike ? strikeContact(impact.strike.style) : IMPACT_DELAY;
 function drawEffect(g:Phaser.GameObjects.Graphics,e:ActiveEffect,now:number,hex?:boolean){
   const t=(now-e.at)/EFFECT_MS;
   if(t<0||t>=1||e.visual==="none")return;
@@ -173,6 +175,7 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
       positions = new Map<string, {x:number;y:number}>();
       walkingUntil = new Map<string, number>();
       shaking: ActiveImpact[] = [];
+      motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
       shown = new Set<number>();
       markLabels = new Map<string, Phaser.GameObjects.Text>();
       create() {
@@ -222,7 +225,9 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         });
       }
       update(time:number, delta:number) {
-        const {view, ownId, target}=current.current;
+        const {view, ownId, target, impacts}=current.current;
+        const now=performance.now();
+        const reducedMotion=this.motionPreference.matches;
         const covered=current.current.fog;
         if(covered&&covered.version!==fogDrawn.current&&this.textures.exists("fog-map")){
           (this.textures.get("fog-map") as Phaser.Textures.CanvasTexture).refresh();
@@ -252,8 +257,27 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
           const f=Math.min(1,delta/75);
           pos.x+=(X-pos.x)*f;pos.y+=(Y-pos.y)*f;
           // Whoever stands where damage landed trembles for a moment.
-          const since=this.shaking.map(i=>i.x===a.x&&i.y===a.y?performance.now()-i.at-IMPACT_DELAY:-1).find(t=>t>=0&&t<SHAKE_MS);
-          const x=Math.round(pos.x+(since===undefined?0:Math.sin(since/18)*5*(1-since/SHAKE_MS))),y=Math.round(pos.y);
+          const since=this.shaking.map(i=>i.x===a.x&&i.y===a.y?now-i.at-impactDelay(i):-1).find(t=>t>=0&&t<SHAKE_MS);
+          const shake=since===undefined||reducedMotion ? 0 : Math.sin(since/18)*5*(1-since/SHAKE_MS);
+          let lungeX=0,lungeY=0;
+          if(!reducedMotion){
+            let attack:ActiveImpact|undefined;
+            for(let i=impacts.length-1;i>=0;i--){
+              const candidate=impacts[i]!;
+              if(now-candidate.at>=500)break;
+              if(candidate.strike?.from.x===a.x&&candidate.strike.from.y===a.y){
+                attack=candidate;
+                break;
+              }
+            }
+            if(attack?.strike){
+              const end=mid(hex,attack), angle=Math.atan2(end.y-Y,end.x-X);
+              const amount=strikeLunge(now-attack.at,attack.strike.style);
+              lungeX=Math.cos(angle)*amount;
+              lungeY=Math.sin(angle)*amount;
+            }
+          }
+          const x=Math.round(pos.x+shake+lungeX),y=Math.round(pos.y+lungeY);
           const bob=moving?Math.floor(time/90)%2:0;
           g.fillStyle(0x181a22,0.65).fillEllipse(x,y+10,22,9);
           if(id===ownId)g.lineStyle(2,0xf4d48a).strokeRect(x-14,y-14,28,28);
@@ -280,8 +304,11 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
         this.showImpacts();
         this.overlay.clear();
         current.current.renderers?.overlay?.(this.overlay,view,scene);
-        const now=performance.now();
         for(const effect of current.current.effects)drawEffect(this.overlay,effect,now,hex);
+        for(const impact of impacts){
+          const strike=impact.strike;
+          if(strike)drawStrike(this.overlay,impact,strike.style,mid(hex,strike.from),mid(hex,impact),now-impact.at,reducedMotion);
+        }
         this.showMarks(now);
         for(const [id,label] of this.labels)if(!view.players[id]){label.destroy();this.labels.delete(id);this.positions.delete(id);this.walkingUntil.delete(id);this.images.get(id)?.destroy();this.images.delete(id);}
       }
@@ -342,16 +369,17 @@ export function Board({ fog, points=[], effects=[], impacts=[], marks=[], sprite
       // Numbers rise over the target, after a spell has had time to arrive.
       showImpacts(){
         const now=performance.now();
-        this.shaking=current.current.impacts.filter(i=>i.kind==="damage"&&now-i.at<IMPACT_DELAY+SHAKE_MS);
+        this.shaking=current.current.impacts.filter(i=>i.kind==="damage"&&i.amount>0&&now-i.at<impactDelay(i)+SHAKE_MS);
         for(const i of current.current.impacts){
-          if(this.shown.has(i.key)||now-i.at>IMPACT_DELAY+1000)continue;
+          const delay=impactDelay(i);
+          if(this.shown.has(i.key)||now-i.at>delay+1000)continue;
           this.shown.add(i.key);
           const text=i.kind==="miss"?"errou":(i.kind==="heal"?"+":"−")+i.amount+(i.critical?"!":"");
           const color={damage:"#ff6b5e",heal:"#8ee6a0",miss:"#d9d5c5"}[i.kind];
           const at=mid(hex,i);
           const node=this.add.text(at.x,at.y-8,text,{fontFamily:"monospace",fontSize:i.critical?"22px":"16px",fontStyle:"bold",color,stroke:"#0f1014",strokeThickness:4})
             .setOrigin(.5,1).setDepth(3).setVisible(false);
-          this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,IMPACT_DELAY-(now-i.at)),duration:1100,ease:"Quad.easeIn",
+          this.tweens.add({targets:node,y:node.y-30,alpha:0,delay:Math.max(0,delay-(now-i.at)),duration:1100,ease:"Quad.easeIn",
             onStart:()=>node.setVisible(true),onComplete:()=>node.destroy()});
         }
       }
