@@ -2,6 +2,8 @@
 import type { AbilityId, ClassId, SkillId } from "../../../protocol/src/index.ts";
 import data from "../data/srd-5.2-progression.ts";
 import { SUBCLASSES } from "./features-pt.ts";
+import { SUPPLEMENTAL_SPELLS } from "../data/supplemental-spells.ts";
+import { withArtificer } from "../spell-lists.ts";
 import { spellPt } from "../spell-pt.ts";
 
 /** Twenty entries, one per level. */
@@ -25,7 +27,7 @@ export type ClassTable = Readonly<{
   subclasses?: readonly SubclassRef[];
   packages: readonly Package[];
 }>;
-export type SpellRef = Readonly<{ id: string; name: string; level: number; school: string; classes: readonly string[]; action: boolean }>;
+export type SpellRef = Readonly<{ id: string; name: string; namePt?: string; level: number; school: string; classes: readonly string[]; action: boolean }>;
 export type FeatRef = Readonly<{ id: string; name: string; type: "origin" | "general" | "fighting-style" | "epic-boon"; level: number; feature: string; repeatable: boolean }>;
 export type WeaponRef = Readonly<{ id: string; name: string; dice: string; martial: boolean; ranged: boolean; range: number; properties: readonly string[]; mastery: string }>;
 export type ArmorRef = Readonly<{ id: string; name: string; base: number; dex: number; kind: "light" | "medium" | "heavy" | "shield" }>;
@@ -72,12 +74,22 @@ export const reviewedCastingSubclass = (classId: ClassId, subclass: string): Sub
   const row=REVIEWED_CASTING_SUBCLASSES[classId];
   return row.id===subclass?row:undefined;
 };
-export const CATALOG = {...SRD_CATALOG,feats:[...SRD_CATALOG.feats,...REVIEWED_FEATS]};
+const spellRefs: SpellRef[] = [
+  ...SRD_CATALOG.spells.map(spell => ({...spell, classes: withArtificer(spell.id, spell.classes)})),
+  ...SUPPLEMENTAL_SPELLS.map(({id, name, namePt, level, school, classes, castingTime}) =>
+    ({id, name, namePt, level, school, classes, action: castingTime === "1 ação"})),
+];
+export const CATALOG = {
+  ...SRD_CATALOG,
+  spells: spellRefs.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, "en")),
+  feats: [...SRD_CATALOG.feats, ...REVIEWED_FEATS],
+};
 const index = <T extends { id: string }>(items: readonly T[]): ReadonlyMap<string, T> => new Map(items.map(item => [item.id, item]));
 export const SPELLS = index(CATALOG.spells), FEAT_REFS = index(CATALOG.feats), WEAPONS = index(CATALOG.weapons), ARMOR = index(CATALOG.armor);
 /** Progression stores stable SRD spell IDs, not the localized display names. */
 export function spellNamePt(id: string): string {
   const spell = SPELLS.get(id);
+  if (spell?.namePt) return spell.namePt;
   return spell ? spellPt({ source: { kind: "srd", document: "srd-2024", recordKey: spell.id, provider: "local-snapshot" }, name: spell.name, aliases: [] }).name : id;
 }
 export const SPECIES = index(CATALOG.species), BACKGROUNDS = index(CATALOG.backgrounds), BEASTS = index(CATALOG.beasts);

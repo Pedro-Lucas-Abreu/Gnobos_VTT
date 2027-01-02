@@ -1,8 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {FormEvent} from "react";
-import {ABILITIES,CLASSES,SCHOOLS,SRD_51_ATTRIBUTION,SRD_52_ATTRIBUTION,blankDraft,createHomebrew,filterSpells,sourceLabel,validateSpell,parseHomebrewImport,mergeHomebrewSpells} from "../../../../../packages/rules/src/spells.ts";
+import {ABILITIES,CLASSES,SCHOOLS,spellRecordKey,SRD_51_ATTRIBUTION,SRD_52_ATTRIBUTION,blankDraft,createHomebrew,filterSpells,sourceLabel,validateSpell,parseHomebrewImport,mergeHomebrewSpells} from "../../../../../packages/rules/src/spells.ts";
 import type {Spell,SpellDraft,SpellFilters,SpellClass,School,Edition,Ability} from "../../../../../packages/rules/src/spells.ts";
-import {loadSrd2024} from "../../../../../packages/rules/src/srd2024.ts";
+import {loadSpellCatalog2024} from "../../../../../packages/rules/src/srd2024.ts";
 import type {CacheStorage} from "../../../../../packages/rules/src/open5e.ts";
 import type {ClassId,Sheet} from "@gnobos/protocol";
 import {CLASS_NAMES,MAX_CUSTOM_SPELLS} from "@gnobos/protocol";
@@ -103,9 +103,9 @@ export function SpellDetail({spell,onEdit,children}:{spell:Spell;onEdit?:()=>voi
     {localized.summary?<><h3>O que faz</h3><p className="rules-description">{localized.summary}</p>
       {upcast&&<><h3>Em níveis superiores</h3><p>{upcast}</p></>}
       <small>Resumo em português, não uma tradução oficial. Consulte a regra integral para dados e condições exatas.</small>
-      <details className="rules-reference"><summary>Referência completa do SRD (inglês)</summary><p lang="en" className="rules-description">{spell.description}</p>
+      {spell.source.kind==="srd" && <details className="rules-reference"><summary>Referência completa do SRD (inglês)</summary><p lang="en" className="rules-description">{spell.description}</p>
         {spell.upcast&&<><h3>Em níveis superiores</h3><p lang="en" className="rules-description">{spell.upcast}</p></>}
-      </details></>:<><h3>Descrição</h3><p className="rules-description">{spell.description}</p>
+      </details>}</>:<><h3>Descrição</h3><p className="rules-description">{spell.description}</p>
         {spell.upcast&&<><h3>Em níveis superiores</h3><p className="rules-description">{spell.upcast}</p></>}
       </>}
     {spell.source.kind==="srd"&&<small className="rules-attribution">{spell.source.document==="srd-2024"?SRD_52_ATTRIBUTION:SRD_51_ATTRIBUTION}</small>}
@@ -117,7 +117,7 @@ export function SpellDetail({spell,onEdit,children}:{spell:Spell;onEdit?:()=>voi
 export type TableSpells={spells:readonly unknown[];gm:boolean;error:string;save:(spells:Spell[])=>void;remove:(id:string)=>void};
 export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{table?:TableSpells;sheet?:Sheet|null;initialClass?:SpellClass;onPick?:(spell:Spell)=>void;isPicked?:(spell:Spell)=>boolean;onCast?:(spell:Spell)=>void}={}){
   const storage=useMemo(memoryStorage,[]);
-  const [srd,setSrd]=useState<Spell[]|null>(null),[failed,setFailed]=useState(false),[home,setHome]=useState(()=>readHome(storage));
+  const [catalog,setCatalog]=useState<Spell[]|null>(null),[failed,setFailed]=useState(false),[home,setHome]=useState(()=>readHome(storage));
   const [filters,setFilters]=useState<SpellFilters>(initialClass?{spellClass:initialClass}:{}),[selected,setSelected]=useState<string|null>(null);
   const [scope,setScope]=useState<"personal"|"catalog">();
   const [personalClass,setPersonalClass]=useState<ClassId|"">("");
@@ -125,8 +125,7 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{
   const personal=useMemo(()=>personalSpells(sheet),[sheet]);
   const myGrimoire=!!sheet?.hero&&(scope??"personal")==="personal";
   const ownedClasses=useMemo(()=>[...new Set([...personal.values()].flatMap(origins=>origins.flatMap(o=>o.classId?[o.classId]:[])))],[personal]);
-  const spellKey=(spell:Spell)=>spell.source.kind==="srd"?spell.source.recordKey:spell.id;
-  const origins=(spell:Spell)=>personal.get(spellKey(spell))??[];
+  const origins=(spell:Spell)=>personal.get(spellRecordKey(spell))??[];
   const [editing,setEditing]=useState<Spell|null|undefined>(undefined);
   const [notice,setNotice]=useState("");
   const [importing,setImporting]=useState<Spell[]|null>(null);
@@ -159,19 +158,19 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{
     }
     setImporting(null);setEditing(undefined);setScope("catalog");setFilters({source:"homebrew"});setSelected(null);
   }
-  const load=()=>{setFailed(false);void loadSrd2024().then(setSrd,()=>setFailed(true));};
+  const load=()=>{setFailed(false);void loadSpellCatalog2024().then(setCatalog,()=>setFailed(true));};
   useEffect(load,[]);
   const shared=useMemo(()=>(table?.spells??[]).flatMap(value=>{try{return [validateSpell(value)];}catch{return [];}}),[table?.spells]);
   const isShared=(id:string)=>shared.some(s=>s.id===id);
   const own=home.filter(s=>!isShared(s.id));
   const filtered=useMemo(()=>{
-    const all=[...(srd??[]),...shared,...home.filter(s=>!shared.some(q=>q.id===s.id))];
+    const all=[...(catalog??[]),...shared,...home.filter(s=>!shared.some(q=>q.id===s.id))];
     const pool=myGrimoire?all.filter(s=>{
-      const entries=(personal.get(spellKey(s))??[]).filter(o=>!personalClass||o.classId===personalClass);
+      const entries=(personal.get(spellRecordKey(s))??[]).filter(o=>!personalClass||o.classId===personalClass);
       return entries.length>0&&(!readyOnly||isReady(entries));
     }):all;
     return filterSpells(pool,myGrimoire?{...filters,spellClass:undefined}:filters);
-  },[srd,shared,home,filters,myGrimoire,personal,personalClass,readyOnly]);
+  },[catalog,shared,home,filters,myGrimoire,personal,personalClass,readyOnly]);
   const writeHome=(next:Spell[])=>{setHome(next);try{if(!storage)return false;storage.setItem(HOME_KEY,JSON.stringify(next));return true;}catch{return false;}};
   const current=filtered.find(s=>s.id===selected)??filtered[0];
   const setFilter=<K extends keyof SpellFilters>(key:K,value:SpellFilters[K])=>{setFilters(f=>({...f,[key]:value}));setEditing(undefined);};
@@ -192,7 +191,7 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{
       <button type="button" onClick={()=>download([createHomebrew({...blankDraft(),edition:"5e-2024",name:"Brilho do viajante",description:"Cria uma pequena luz decorativa. O efeito é adjudicado pelo mestre.",classes:["wizard"]},"brilho-viajante")],"modelo-magias-gnobos.json")}>Modelo JSON</button>
       {(shared.length>0||home.length>0)&&<button type="button" onClick={()=>download(mergeHomebrewSpells(home,shared),"magias-proprias-gnobos.json")}>Exportar próprias</button>}
       <button className="rules-primary" onClick={()=>{setScope("catalog");setEditing(null);setNotice("");}}>+ Nova magia</button></div></header>
-    <div className="rules-status" role="status">{table?.error||notice||(failed?"Não foi possível carregar o catálogo.":srd?`${srd.length} magias do SRD 5.2 · nomes e resumos em português.`:"Carregando magias…")} {failed&&<button className="rules-text-button" onClick={load}>Tentar de novo</button>}</div>
+    <div className="rules-status" role="status">{table?.error||notice||(failed?"Não foi possível carregar o catálogo.":catalog?`${catalog.length} magias · edição 2024 · nomes e resumos em português.`:"Carregando magias…")} {failed&&<button className="rules-text-button" onClick={load}>Tentar de novo</button>}</div>
     {importing&&<section className="rules-import-preview" aria-label="Revisar importação">
       <h2>Importar {importing.length} magia(s) própria(s)</h2>
       <p>Destino: {table?.gm?"catálogo compartilhado da mesa":"este navegador"}. Use apenas material original ou autorizado. Registros de mesmo ID conservam a edição mais recente; registros da mesma edição são atualizados.</p>
@@ -214,7 +213,7 @@ export function SpellCatalog({onPick,isPicked,onCast,initialClass,table,sheet}:{
           :<label>Classe<select aria-label="Classe" value={filters.spellClass??""} onChange={e=>setFilter("spellClass",(e.target.value||undefined) as SpellClass|undefined)}><option value="">Todas</option>{Object.entries(CLASSES).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>}
           <label>Escola<select aria-label="Escola" value={filters.school??""} onChange={e=>setFilter("school",(e.target.value||undefined) as School|undefined)}><option value="">Todas</option>{Object.entries(SCHOOLS).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
           <label>Edição<select aria-label="Edição" value={filters.edition??""} onChange={e=>setFilter("edition",(e.target.value||undefined) as Edition|undefined)}><option value="">Todas</option><option value="5e-2014">2014</option><option value="5e-2024">2024</option></select></label>
-          <label>Origem<select aria-label="Origem" value={filters.source??""} onChange={e=>setFilter("source",(e.target.value||undefined) as Spell["source"]["kind"]|undefined)}><option value="">Todas</option><option value="srd">SRD</option><option value="homebrew">Homebrew</option><option value="fixture">Exemplo</option></select></label>
+          <label>Origem<select aria-label="Origem" value={filters.source??""} onChange={e=>setFilter("source",(e.target.value||undefined) as Spell["source"]["kind"]|undefined)}><option value="">Todas</option><option value="srd">SRD</option><option value="supplement">Complementares</option><option value="homebrew">Homebrew</option><option value="fixture">Exemplo</option></select></label>
         </div>
         <div className="rules-checks">{myGrimoire&&<label><input type="checkbox" checked={readyOnly} onChange={e=>setReadyOnly(e.target.checked)}/>Só preparadas, truques e concedidas</label>}<label><input type="checkbox" checked={filters.concentration===true} onChange={e=>setFilter("concentration",e.target.checked?true:undefined)}/>Concentração</label><label><input type="checkbox" checked={filters.ritual===true} onChange={e=>setFilter("ritual",e.target.checked?true:undefined)}/>Ritual</label></div>
         <div className="rules-list-head"><span>{filtered.length} magia(s)</span><button className="rules-text-button" onClick={()=>{setFilters({});setPersonalClass("");setReadyOnly(false);setEditing(undefined);}}>Limpar filtros</button></div>

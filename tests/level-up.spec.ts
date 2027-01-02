@@ -115,7 +115,15 @@ test("a wizard finds, reads and prepares spells while levelling up",async({brows
     await expect(ready.locator(".choice-card")).toHaveCount(2);
     await book.getByRole("searchbox").fill("magic missile");
     await missile.click();await expect(chip).toBeVisible();
-    await book.getByRole("searchbox").fill("shield");await book.getByRole("button",{name:/^Escudo Arcano/}).click();
+    await book.getByRole("searchbox").fill("cloud of daggers");
+    const cloud = book.getByRole("button", {name: /^Nuvem de Adagas/});
+    const details = cloud.locator("..").locator(".choice-spell-details");
+    await details.locator("summary").first().click();
+    await expect(details).toContainText("4d4 cortante");
+    await expect(details).toContainText("Fragmento de vidro");
+    await expect(details.getByText(/Regra integral/)).toHaveCount(0);
+    await cloud.click();
+    await expect(ready.getByRole("button", {name: /^Nuvem de Adagas/})).toBeEnabled();
     // Only what is in the spellbook can be prepared, including what was just added.
     await expect(ready.locator(".choice-card")).toHaveCount(4);
     await ready.getByRole("button",{name:/^Mísseis Mágicos/}).click();

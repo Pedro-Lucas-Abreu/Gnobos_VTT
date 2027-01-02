@@ -1,4 +1,7 @@
 import type { Spell } from "./spells.ts";
+import { SUPPLEMENTAL_SPELLS } from "./data/supplemental-spells.ts";
+
+const commonSupplementMaterials = new Set(SUPPLEMENTAL_SPELLS.filter(s => s.commonMaterial).map(s => s.id));
 
 /** Structured components only: never derive costs or consume items from prose. */
 export type MaterialRequirement = Readonly<{
@@ -128,9 +131,25 @@ const REVIEWED: Readonly<Record<string, readonly ReviewedMaterial[]>> = {
   "true-resurrection": [["Diamantes","diamonds",25000,true]],
   "true-seeing": [["Pó de cogumelo","mushroom-powder",25,true]],
 };
+// Only unambiguous priced items. A bundle requiring tool proficiency stays manual.
+const SUPPLEMENT_MATERIALS: Readonly<Record<string, readonly ReviewedMaterial[]>> = {
+  "death-armor": [["Ônix", "onyx", 50, true]],
+  "homunculus-servant": [["Gema", "gem", 100, false]],
+  "laerals-silver-lance": [["Alfinete de prata", "silver-pin", 250, false]],
+  "summon-fey": [["Flor dourada", "gilded-flower", 300, false]],
+  "summon-undead": [["Crânio dourado", "gilded-skull", 300, false]],
+  "summon-construct": [["Cofre", "lockbox", 400, false]],
+  "alustriels-mooncloak": [["Pedra da lua", "moonstone", 50, false]],
+  "songals-elemental-suffusion": [["Pérola", "pearl", 100, false]],
+  "summon-celestial": [["Relicário", "reliquary", 500, false]],
+  "swift-quiver": [["Aljava", "quiver", 1, false]],
+  "elminsters-effulgent-spheres": [["Opala", "opal", 1000, false]],
+  "summon-fiend": [["Frasco com sangue", "blood-vial", 600, false]],
+  "tashas-bubbling-cauldron": [["Concha dourada", "gilded-ladle", 500, false]],
+};
 const materialId = (r: ReviewedMaterial) => `${r[1]}-${r[2]}gp`;
 const materialLabel = (r: ReviewedMaterial) => `${r[0]} (${r[2]} PO)`;
-const allReviewed = Object.values(REVIEWED).flatMap(x => x);
+const allReviewed = [...Object.values(REVIEWED), ...Object.values(SUPPLEMENT_MATERIALS)].flat();
 const normalizeItem = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim().replace(/\s+/g," ");
 
 /** Inventory has free-form names; use only exact reviewed denominations, never fuzzy matching.
@@ -170,7 +189,11 @@ export function resolveSpellComponents(spell: ComponentInput): SpellComponents {
   const parts = { verbal: codes.includes("V"), somatic: codes.includes("S"), material: codes.includes("M") };
   const materialText = text.includes("(") ? text.slice(text.indexOf("(")+1).replace(/^[ (]+|[ )]+$/g,"") : "";
   if (!parts.material || unknown) return { ...parts, materials: [], ...(unknown ? {unknown:true} : {}), ...(materialText ? {materialText} : {}) };
-  const reviewed = spell.source.kind === "srd" && spell.source.document === "srd-2024" ? REVIEWED[spell.source.recordKey] : undefined;
+  const {source} = spell;
+  const isSrd = source.kind === "srd" && source.document === "srd-2024";
+  const isSupplement = source.kind === "supplement";
+  const reviewed = isSrd ? REVIEWED[source.recordKey]
+    : isSupplement ? SUPPLEMENT_MATERIALS[source.recordKey] : undefined;
   if (reviewed) {
     const materials = reviewed.map(r => ({ itemId:materialId(r), name:materialLabel(r), quantity:r[4] ?? 1, costGp:r[2], consumed:r[3] }));
     return {...parts, materials, materialText};
@@ -178,7 +201,8 @@ export function resolveSpellComponents(spell: ComponentInput): SpellComponents {
   // The trusted SRD metadata reports cost and consumption inline. Only classify
   // no-cost/non-consumed material as generic when neither is stated; no price
   // is extracted and no inventory debit is possible. Other sources require GM.
-  if (spell.source.kind === "srd" && spell.source.document === "srd-2024" && materialText && !/\b(?:GP|SP|CP|PP|EP|worth|cost|consum|gold|copper pieces?)\b|consum/i.test(materialText)) {
+  const ordinarySrd = isSrd && materialText && !/\b(?:GP|SP|CP|PP|EP|worth|cost|consum|gold|copper pieces?)\b|consum/i.test(materialText);
+  if (ordinarySrd || (isSupplement && commonSupplementMaterials.has(source.recordKey))) {
     return {...parts, materialText, materials:[{itemId:"ordinary-component",name:"Material comum",quantity:1,costGp:0,consumed:false}]};
   }
   return {...parts, materials:[], materialText};

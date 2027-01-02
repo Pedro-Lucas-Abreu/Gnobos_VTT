@@ -353,7 +353,8 @@ const PT = new Map(ROWS.map(row => {
   return [id!,{name:name!,summary:summary!}] as const;
 }));
 
-export function spellPt(spell: Pick<Spell,"source"|"name"|"aliases">): {name:string;summary?:string} {
+export function spellPt(spell: Pick<Spell,"source"|"name"|"aliases"> & Partial<Pick<Spell,"description">>): {name:string;summary?:string} {
+  if (spell.source.kind === "supplement") return {name: spell.aliases[0] ?? spell.name, summary: spell.description};
   if (spell.source.kind === "srd" && spell.source.document === "srd-2024")
     return PT.get(spell.source.recordKey) ?? {name:spell.aliases[0]??spell.name};
   return {name:spell.name};
@@ -455,6 +456,7 @@ const UPCAST_PT:Record<string,string>={
   "wall-of-thorns":"Ambos os tipos de dano aumentam em 1d8 por nível acima de 6.",
 };
 export function spellUpcastPt(spell:Pick<Spell,"source"|"upcast">):string|undefined {
+  if (spell.source.kind === "supplement") return spell.upcast || undefined;
   if(spell.source.kind!=="srd"||spell.source.document!=="srd-2024")return;
   const mapped=UPCAST_PT[spell.source.recordKey];if(mapped)return mapped;
   const text=spell.upcast;
