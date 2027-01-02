@@ -1,7 +1,15 @@
 import {test,expect} from "@playwright/test";
 test("the master places a foe, starts a fight and turns pass to the player",async({browser},info)=>{
   const gm=await browser.newPage(),p=await browser.newPage();
-  const errors:string[]=[];for(const page of [gm,p])page.on("pageerror",e=>errors.push(e.message));
+  const errors:string[]=[];
+  const strikes={gm:0,player:0};
+  for(const [side,page] of [["gm",gm],["player",p]] as const){
+    page.on("pageerror",e=>errors.push(e.message));
+    page.on("websocket",ws=>ws.on("framereceived",({payload})=>{
+      const wire=String(payload);
+      if(wire.includes("combat:impact")&&wire.includes("strike")&&wire.includes("slash"))strikes[side]++;
+    }));
+  }
   try{
     await gm.goto("/");await gm.getByPlaceholder("Nome de aventureiro").fill("Mestre");
     await gm.getByRole("button",{name:"Criar mesa como mestre"}).click();
@@ -31,7 +39,8 @@ test("the master places a foe, starts a fight and turns pass to the player",asyn
     await expect(gm.getByText("Jogador usou a reação: Aparar.")).toBeVisible();
     await p.getByRole("button",{name:/Goblin/}).click();
     await p.getByRole("button",{name:"Atacar Goblin"}).click();
-    await expect(p.getByText(/Jogador atacou Goblin|Alvo fora de alcance/).first()).toBeVisible();
+    await expect(p.getByText(/Jogador atacou Goblin/).first()).toBeVisible();
+    await expect.poll(()=>strikes).toEqual({gm:1,player:1});
     await p.waitForTimeout(650);
     await p.screenshot({path:"/tmp/night/impact.png"});
     await p.screenshot({path:info.outputPath("player-combat.png")});

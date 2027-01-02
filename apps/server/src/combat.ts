@@ -3,13 +3,15 @@ import { attacksPerAction, buildOf } from "../../../packages/rules/src/progressi
 import { availableSlotPools, emptySlotPools, firstAvailableSlot, spendSlot } from "../../../packages/rules/src/spell-slots.ts";
 import { castingSourcesFor, freeSpellGrants, resolveCastingSource, migrateFreeUseKey } from "../../../packages/rules/src/progression/casting-sources.ts";
 import { featIsOwned, hasWarCaster } from "../../../packages/rules/src/progression/feat-mechanics.ts";
+import { WEAPON_NAMES } from "../../../packages/rules/src/progression/gear-pt.ts";
+import { CATALOG } from "../../../packages/rules/src/progression/catalog.ts";
 import { attackEffects, togglesOf, heavyWeaponDamageBonus } from "../../../packages/rules/src/effects.ts";
 import { CONDITION_INFO, saveMod, type MapCast, type Sheet, type SpellAbility, type SpellEffect } from "@gnobos/protocol";
 import { inBounds } from "@gnobos/world/terrain";
 import { clearSpellAim, directional, mapSpellCells, sameCell, spellDamageDice, type ConditionRule } from "../../../packages/rules/src/combat/map-spells.ts";
 import { monsterMagicStats, npcMagic } from "./npc-magic.ts";
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
+import { type CombatImpact, type StrikeStyle, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -391,6 +393,17 @@ export class Combat {
     if (level >= MAX_EXHAUSTION) this.kill(id);
   }
 
+  private strikeStyle(id: string, distance: number, type: DamageKind): StrikeStyle {
+    const name = !this.npcs.has(id) && this.host.sheetOf?.(id)?.attacks[0]?.name;
+    const weapon = name ? CATALOG.weapons.find(w => WEAPON_NAMES[w.id] === name) : undefined;
+    if (weapon?.ranged || distance > 2 ||
+        (!weapon && this.statsOf(id).range > 2) ||
+        (weapon?.properties.includes("thrown") && distance > 1)) return "projectile";
+    if (type === "piercing") return "thrust";
+    if (type === "bludgeoning" || name === "Ataque desarmado") return "blunt";
+    return "slash";
+  }
+
   private attack(actorId: string, targetId: string, reaction = false): string | undefined {
     const encounter = this.encounter;
     if (!encounter) return "Não há combate.";
@@ -410,6 +423,7 @@ export class Combat {
     const mine = this.effects(actorId);
     const die = rollExpression("1d20", mode).total, total = die + stats.attack + mine.attack - this.penalty(actorId);
     const hit = die === 20 || (die !== 1 && total >= this.acOf(targetId)), critical = hit && (die === 20 || autoCritical(held, adjacent));
+    const type = mine.damageType ?? stats.damageType ?? "slashing";
     let outcome = "errou", dealt = 0;
     if (hit) {
       const [, count, rest] = /^(\d+)(d.*)$/.exec(stats.damage)!;
@@ -424,7 +438,7 @@ export class Combat {
       const heavyBonus = this.npcs.has(actorId) ? 0 : heavyWeaponDamageBonus(this.host.sheetOf?.(actorId), !reaction && this.active() === actorId);
       const rolled = Math.max(0, damage + mine.damage + heavyBonus + (die === 20 ? mine.naturalTwentyDamage : 0));
       const effects = [...mine.offence, ...(heavyBonus ? ["Mestre de Armas Grandes"] : [])];
-      const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.hpOf(targetId);
+      const before = this.hpOf(targetId);
       const amount = this.harm(targetId, type, rolled, mine.ignoreResistance.includes(type));
       this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
       dealt = amount;
@@ -435,7 +449,11 @@ export class Combat {
     const verb = reaction ? "reagiu atacando" : "atacou";
     this.record(`${a} ${verb} ${t} (${total}${NOTE[mode]}): ${outcome}.`,
       this.hidden(actorId) && this.npcs.has(targetId) ? null : `${unseen(actorId, a)} ${verb} ${unseen(targetId, t)}${this.open(actorId, targetId) ? NOTE[mode] : ""}: ${outcome}.`);
-    this.host.impact?.({ x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical });
+    const distance = reach(this.host.grid().hex, from, to);
+    this.host.impact?.({
+      x: to.x, y: to.y, kind: hit ? "damage" : "miss", amount: dealt, critical,
+      strike: { from: { x: from.x, y: from.y }, style: this.strikeStyle(actorId, distance, type) },
+    });
   }
 
   private cast(actorId: string, spellId: string, targetId: string, reaction = false, choice:SpellCastChoice={}): string | undefined {

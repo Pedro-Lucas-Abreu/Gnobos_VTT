@@ -38,13 +38,19 @@ test("extra attack and action surge give the extra swings, and only once",()=>{
 });
 
 test("resistance, immunity and vulnerability change the damage",()=>{
-  for(const [defence,low,high] of [[{resist:["slashing"]},3,4],[{immune:["slashing"]},0,0],[{vulnerable:["slashing"]},12,18]] as const){
-    const {run,foeId,until,hp}=table({},defence as Partial<StatBlock>);
+  for(const [defence,normal,critical] of [
+    [{resist:["slashing"]},[3,4],[3,6]],
+    [{immune:["slashing"]},[0,0],[0,0]],
+    [{vulnerable:["slashing"]},[12,18],[14,26]],
+  ] as const){
+    const {run,foeId,until,hp,view}=table({},defence as Partial<StatBlock>);
     until("a");
     const before=hp(foeId);run({op:"attack",target:foeId},"a");
     const lost=before-hp(foeId);
-    // A natural 1 misses and a natural 20 doubles the die.
-    if(lost||high===0)assert.ok(lost>=low&&lost<=high+4,`${lost}`);
+    // The base attack is 1d4+5, and a critical rolls 2d4+5 before mitigation.
+    const outcome=view().log[0]!;
+    const [low,high]=outcome.includes("errou")?[0,0]:outcome.includes("crítico")?critical:normal;
+    assert.ok(lost>=low&&lost<=high,`${outcome} → ${lost} PV`);
     run({op:"hp",id:foeId,delta:-10});
     assert.equal(before-lost-hp(foeId),10,"untyped damage from the master is not changed");
   }

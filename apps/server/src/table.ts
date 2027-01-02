@@ -9,6 +9,7 @@ import {decodeAppearanceId} from "@gnobos/world/characters/ref";
 import {sceneCooldown} from "./png.ts";
 import {initialScene,prepareScene,prepareSecret,entryCells} from "./scene.ts";
 import {MapWorld} from "./world.ts";
+import { playerImpact } from "./impact.ts";
 import {Combat, type CombatSnapshot} from "./combat.ts";
 import {TableFeatures,emptyStash} from "./features.ts";
 import {CustomContent} from "./custom.ts";
@@ -513,7 +514,11 @@ export class TableRoom extends Room {
         }
       },
       impact: impact => {
-        for (const client of this.clients) if (client.sessionId === this.hostId || this.world.sees(impact)) client.send(COMBAT_IMPACT, impact);
+        const visible = playerImpact(impact, cell => this.world.sees(cell));
+        for (const client of this.clients) {
+          const projected = client.sessionId === this.hostId ? impact : visible;
+          if (projected) client.send(COMBAT_IMPACT, projected);
+        }
       },
       masterAway: () => !this.hostId || !this.state.players.get(this.hostId)?.connected,
     }, saved);

@@ -2,7 +2,12 @@ export const COMBAT = "combat:command" as const;
 export const COMBAT_VIEW = "combat:view" as const;
 /** What just happened on a cell, only for animation. Sent to those who can see the cell. */
 export const COMBAT_IMPACT = "combat:impact" as const;
-export type CombatImpact = Readonly<{ x: number; y: number; kind: "damage" | "heal" | "miss"; amount: number; critical: boolean }>;
+export type StrikeStyle = "slash" | "thrust" | "blunt" | "projectile";
+export type CombatImpact = Readonly<{
+  x: number; y: number; kind: "damage" | "heal" | "miss"; amount: number; critical: boolean;
+  /** Added only to physical attacks, and only where both ends are visible. */
+  strike?: Readonly<{ from: { x: number; y: number }; style: StrikeStyle }>;
+}>;
 import { COMBAT_CONDITIONS, MAX_EXHAUSTION, type CombatCondition } from "./conditions.ts";
 
 /** Slots for a character without a chosen class. */
