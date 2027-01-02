@@ -43,8 +43,10 @@ test("imported sprite, saved look, spell and point of interest work between two 
 
     // Spell from the grimoire, seen by the other browser.
     await p.getByRole("button",{name:"Grimório"}).click();
-    await p.getByRole("button",{name:/Bola de Fogo/}).click();
+    await p.getByLabel("Nível", {exact:true}).selectOption("3");
+    await p.getByRole("button", {name:/^3\s+Bola de Fogo\s+Fireball\b/}).click();
     await p.getByRole("button",{name:"Conjurar na mesa"}).click();
+    await p.getByRole("button", {name:"Mirar e resolver materiais manualmente"}).click();
     const board=p.getByTestId("board");const box=(await board.boundingBox())!;
     await board.click({position:{x:box.width/2,y:box.height/2}});
     await expect(gm.getByText("Jogador conjurou Bola de Fogo.")).toBeVisible();
