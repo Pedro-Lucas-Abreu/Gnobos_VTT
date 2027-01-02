@@ -119,3 +119,41 @@ summary{cursor:pointer}
 .poi-card label:has(>input[type=checkbox]){display:flex;flex-direction:row;align-items:center;gap:8px}
 .monster-art{width:96px;height:96px;image-rendering:pixelated;display:block}
 .monster-art[hidden]{display:none}
+
+/* Multi-spell target selection stays in the map flow, not over creatures.
+   Amber matches the table's actions; a cool accent distinguishes lightning. */
+.multi-aim{--aim:#f5bc72;position:static;transform:none;inset:auto;width:auto;max-width:none;display:grid;gap:7px;align-items:stretch;flex-shrink:0;margin:6px 10px 8px;padding:11px 13px;background:var(--panel);border:1px solid var(--aim);border-radius:12px;box-shadow:0 4px 20px #0004}
+.multi-chain{--aim:#9acfff}
+.multi-aim .eyebrow{display:block;font:700 10px var(--sans);letter-spacing:1.4px;color:var(--aim);margin:0 0 1px}
+.multi-aim-header{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.multi-aim-header strong{font:700 17px var(--serif);color:var(--text)}
+.multi-aim-count{flex-shrink:0;color:var(--aim);background:var(--field);font:700 14px var(--sans);border:1px solid var(--line);padding:5px 9px;border-radius:7px}
+.multi-aim-progress{display:flex;gap:4px}
+.multi-aim-progress span{height:3px;flex:1;background:var(--line);border-radius:4px}
+.multi-aim-progress .done{background:var(--aim)}
+.multi-aim-hint,.multi-aim-error{margin:0;font-size:13px;line-height:1.35;color:var(--muted)}
+.multi-aim-error{color:#ffc0b2;background:#4b2d35;border:1px solid #a65d66;padding:5px 8px;border-radius:6px}
+.multi-aim-selected{display:flex;gap:5px;overflow:auto;list-style:none;margin:0;padding:2px 0;max-width:100%}
+.multi-aim-selected li{display:flex;align-items:center;gap:5px;flex:0 0 auto;padding:3px 4px 3px 6px;background:var(--raised);border:1px solid var(--line);border-radius:8px;white-space:nowrap}
+.multi-aim-selected li>span{display:grid;place-items:center;width:19px;height:19px;border-radius:50%;font-weight:700;color:var(--night);background:var(--aim)}
+.multi-aim-selected li>strong{max-width:100px;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.multi-aim-selected li>small{font-size:11px;color:var(--aim)}
+.multi-aim-selected li button{padding:0 8px;font-size:21px;line-height:1;min-height:30px;min-width:30px;color:var(--text)}
+.multi-aim-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center}
+.multi-aim-controls label{min-width:0}
+.multi-aim-controls select{width:100%;height:40px;font-size:14px}
+.multi-aim-controls button{min-height:40px;padding:6px 9px}
+.multi-aim-actions{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+.multi-aim-actions button{min-height:40px}
+.multi-aim .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.multi-spell-info{border-color:#a37546}
+.multi-aim-stage .stage-meta{gap:4px}
+@media(max-width:650px){
+  .game-body:has(.multi-aim-stage){grid-template-rows:minmax(515px,auto) auto auto}
+  .multi-aim-stage>.board{min-height:210px}
+  .multi-aim{margin:5px 7px;padding:9px;gap:6px}
+  .multi-aim-header strong{font-size:15px}
+  .multi-aim-hint,.multi-aim-error{font-size:12px}
+  .multi-aim-controls button,.multi-aim-controls select,.multi-aim-actions button{min-height:44px}
+  .multi-aim-selected li button{min-width:44px;min-height:38px}
+}

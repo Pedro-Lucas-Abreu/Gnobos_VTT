@@ -8,7 +8,7 @@ import { CATALOG } from "../../../packages/rules/src/progression/catalog.ts";
 import { attackEffects, togglesOf, heavyWeaponDamageBonus } from "../../../packages/rules/src/effects.ts";
 import { CONDITION_INFO, saveMod, type MapCast, type Sheet, type SpellAbility, type SpellEffect } from "@gnobos/protocol";
 import { inBounds } from "@gnobos/world/terrain";
-import { clearSpellAim, directional, mapSpellCells, sameCell, spellDamageDice, type ConditionRule } from "../../../packages/rules/src/combat/map-spells.ts";
+import { clearSpellAim, clearMultiTargetAim, multiTargetSpell, directional, mapSpellCells, sameCell, spellDamageDice, type MultiTargetSpell, type ConditionRule } from "../../../packages/rules/src/combat/map-spells.ts";
 import { monsterMagicStats, npcMagic } from "./npc-magic.ts";
 import { randomBytes } from "node:crypto";
 import { type CombatImpact, type StrikeStyle, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, spellModifier, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock, type SlotChoice, type SlotPools, type SpellCastChoice } from "@gnobos/protocol";
@@ -59,10 +59,10 @@ export type CombatHost = {
   /** True when nobody is there to run the foes. */
   masterAway?: () => boolean;
   /** Animates a hit, miss or healing for whoever can see the target. */
-  impact?: (impact: CombatImpact) => void;
+  impact?: (impact: CombatImpact, audience?: {gmOnly?: boolean; sequence?: number}) => void;
   /** Draws a spell for whoever can see both ends of it. */
   effect?: (spell: CombatSpell, caster: string, from: Cell, to: Cell) => void;
-  mapEffect?: (effect: SpellEffect) => void;
+  mapEffect?: (effect: SpellEffect, originalCaster?: Cell, publicSequence?:number) => void;
 };
 type ActiveMapSpell = {
   caster: string;
@@ -911,6 +911,56 @@ export class Combat {
     return this.activeSpells.some(s => s.caster === target && s.targets.includes(actor) && s.rule?.kinds.includes("charmed"));
   }
 
+  /** All targets are validated before the action and slot are spent. Each ray has
+   * its own attack and damage roll; chain lightning uses one damage roll and
+   * an independent saving throw per target. Selection is ordered and immutable
+   * for the whole cast, so a target falling during the volley cannot invalidate it. */
+  private resolveMultiTarget(
+    id: string, origin: Cell, magic: NonNullable<ReturnType<typeof npcMagic>>,
+    profile: MultiTargetSpell, targets: readonly {id:string; cell:Cell}[], level:number, dc:number, attackBonus:number,
+  ) {
+    const caster = this.nameOf(id), primary = targets[0]!.cell;
+    const sharedDamage = profile.kind === "chain" ? rollExpression("10d8").total : 0;
+    let publicSequence=0;
+    for (let i=0;i<targets.length;i++) {
+      const {id:targetId,cell:to} = targets[i]!;
+      let dealt=0, critical=false, hit=false, result:string;
+      if (profile.kind === "ray") {
+        const {mode,adjacent,held} = this.odds(id,targetId);
+        const die=rollExpression("1d20",mode).total, total=die+attackBonus-this.penalty(id);
+        hit = die===20 || (die!==1 && total>=this.acOf(targetId));
+        critical = hit && (die===20 || autoCritical(held,adjacent));
+        if(hit) {
+          const damage=rollExpression(critical?"4d6":"2d6").total, before=this.hpOf(targetId);
+          dealt=this.harm(targetId,"fire",damage);
+          this.blow(targetId,{lost:before-this.hpOf(targetId),total,critical,missile:false});
+        }
+        result = `em ${this.nameOf(targetId)} (${total}${NOTE[mode]}): ${hit ? `${critical ? "acerto crítico, " : ""}${dealt} de dano de Fogo` : "errou"}.`;
+      } else {
+        const passed=this.passesSpellSave(targetId,"dex",dc);
+        const damage=passed?Math.floor(sharedDamage/2):sharedDamage;
+        dealt=this.harm(targetId,"lightning",damage);
+        hit=dealt>0;
+        result = `em ${this.nameOf(targetId)}: ${passed?"passou":"falhou"} na resistência de Destreza; ${dealt} de dano Elétrico.`;
+      }
+      // Chain arcs always leave the primary, never the previous secondary.
+      const from=profile.kind==="chain"&&i>0?primary:origin;
+      const visible=this.host.seen(origin)&&this.host.seen(from)&&this.host.seen(to);
+      const label=profile.kind==="ray"?"Raio":"Relâmpago";
+      const secret=!visible||this.hidden(id)||this.hidden(targetId)||!this.open(id,targetId)||this.secrets.get(targetId)?.includes("health");
+      this.record(`${label} ${i+1}/${targets.length} ${result}`,secret?null:`${label} ${result}`);
+      // The GM receives all results. Players see only authorised segments, with no
+      // ordinal gaps that would disclose an additional hidden target.
+      const sequence=publicSequence;
+      if(visible)publicSequence++;
+      this.host.impact?.({x:to.x,y:to.y,kind:hit?"damage":"miss",amount:dealt,critical,sequence:i},
+        {gmOnly:!visible||!!this.secrets.get(targetId)?.includes("health"),sequence});
+      this.host.mapEffect?.({name:magic.name,level,color:magic.color,visual:profile.kind==="chain"?"beam":"projectile",
+        x:to.x,y:to.y,from:{x:from.x,y:from.y},caster,sequence:i},origin,sequence);
+    }
+    this.record(`${caster} usou ${magic.name} (${targets.length} ${profile.kind==="ray"?"raios":"relâmpagos"}).`,this.hidden(id)?null:`${caster} usou ${magic.name}.`);
+  }
+
   private castOnMap(command: MapCast): string | undefined {
     const npc = this.npcs.get(command.id);
     const id = command.id, origin = this.position(id);
@@ -918,19 +968,46 @@ export class Combat {
     const magic = npcMagic(command.spell, npc?.art);
     if (!magic) return "Magia ou habilidade indisponível para esse conjurador.";
     const grid = this.host.grid(), aim = {x:command.x,y:command.y};
+    const key = command.spell.split(":",2)[1] ?? "";
+    const baseMulti = multiTargetSpell(key,magic.level);
+    const level = command.op === "spell:resolve" ? command.slot?.level ?? magic.level : command.castLevel ?? magic.level;
+    const multi = command.automatic && baseMulti ? multiTargetSpell(key,level) : undefined;
+    // Never silently interpret a malformed multi-target request as the old one-cell cast.
+    if (baseMulti && command.automatic && (!multi || !command.targets)) return "Selecione todos os alvos da magia e confira o círculo.";
+    if (!multi && (command.targets || command.op === "npc:cast" && command.castLevel !== undefined)) return "Seleção múltipla indisponível nesta magia.";
+    if (baseMulti && multi && command.deafened !== undefined) return "Opção de condição inválida para esta magia.";
     if (!inBounds(grid,aim)) return "Alvo fora do mapa.";
     if (command.op === "spell:resolve" && (!this.encounter || (!command.automatic && !magic.concentration)))
       return "A resolução pela ficha exige combate e uma magia automática ou de concentração.";
-    if (command.automatic && (!this.encounter || !magic.rule)) return "A resolução automática desta magia exige combate e uma regra revisada.";
+    if (command.automatic && (!this.encounter || !magic.rule && !multi)) return "A resolução automática desta magia exige combate e uma regra revisada.";
     if (magic.breath && (!this.encounter || this.breathSpent.has(id))) return "O sopro está indisponível até recarregar em combate.";
     if (this.encounter && !magic.action) return "O tempo de conjuração desta magia exige resolução do mestre fora do turno.";
     const straight = directional(magic.area);
     if (straight && sameCell(origin,aim)) return "Escolha outra casa para indicar a direção.";
-    if (!clearSpellAim(grid,origin,aim,magic.area,magic.range)) return "Alvo fora de alcance ou atrás de uma obstrução.";
+    // Don't reveal obstruction information about an unseen aim supplied by a player.
     if (!npc && !this.host.seen(aim)) return "Alvo indisponível.";
+    if (!clearSpellAim(grid,origin,aim,magic.area,magic.range)) return "Alvo fora de alcance ou atrás de uma obstrução.";
     const cells = magic.area ? mapSpellCells(grid,origin,aim,magic.area) : undefined;
     const covered = new Set(cells?.map(cell => cell.y*grid.width + cell.x));
     if (cells && !cells.length) return "A área está bloqueada.";
+    let selectedTargets:{id:string;cell:Cell}[]=[];
+    if (multi) {
+      const ids=command.targets!;
+      if (!ids.length || ids.length>multi.count || multi.exact && ids.length!==multi.count || !multi.repeat && new Set(ids).size!==ids.length)
+        return multi.kind==="ray" ? `Selecione exatamente ${multi.count} alvos para os raios (repetição permitida).`
+          : `Selecione de 1 a ${multi.count} alvos diferentes para os relâmpagos.`;
+      for (const targetId of ids) {
+        const target=this.encounter!.combatants.find(c=>c.id===targetId), cell=this.position(targetId);
+        if(!target || target.hp<=0 || !cell || !npc && (!this.host.seen(cell)||this.hidden(targetId)))
+          return "Alvo indisponível.";
+        const point={x:cell.x,y:cell.y};
+        if(!selectedTargets.length && !sameCell(point,aim)) return "O primeiro alvo se moveu. Selecione novamente.";
+        const primary=selectedTargets[0]?.cell;
+        if(!clearMultiTargetAim(grid,origin,point,multi,primary)) return "Alvo fora de alcance ou atrás de uma obstrução.";
+        if(this.cannotHarm(id,targetId)) return "Enfeitiçado não pode atacar quem o enfeitiçou.";
+        selectedTargets.push({id:targetId,cell:point});
+      }
+    }
     const rule = command.automatic ? magic.rule : undefined;
     const targets = rule ? this.encounter!.combatants.filter(c => {
       const pos = this.position(c.id);
@@ -943,10 +1020,11 @@ export class Combat {
     if (targets.some(c => this.cannotHarm(id,c.id))) return "Enfeitiçado não pode atacar quem o enfeitiçou.";
 
     const stats = this.statsOf(id);
-    let dc = magic.dc ?? stats.spellDc ?? monsterMagicStats(npc?.art)?.spellDc ?? Math.max(1, 8+stats.attack);
+    const publishedDc=magic.dc ?? stats.spellDc ?? monsterMagicStats(npc?.art)?.spellDc;
+    let dc = publishedDc ?? Math.max(1, 8+stats.attack);
+    let attackBonus=publishedDc === undefined ? stats.attack : publishedDc-8;
     let selectedSlot: SlotChoice | undefined;
     let freeUse: string | undefined;
-    const key = command.spell.split(":",2)[1] ?? "";
     if (command.op === "spell:resolve") {
       const sheet = this.host.sheetOf?.(id);
       const source = sheet?.hero && resolveCastingSource(sheet,key,command.sourceId,command.freeUse);
@@ -955,13 +1033,14 @@ export class Combat {
       if (magic.level > 0) {
         freeUse = command.freeUse;
         selectedSlot = command.slot;
-        if (freeUse ? !this.canUseFreeSpell(id,freeUse,key) : !selectedSlot || selectedSlot.level !== magic.level ||
+        if (freeUse ? !this.canUseFreeSpell(id,freeUse,key) : !selectedSlot || (multi ? selectedSlot.level < magic.level : selectedSlot.level !== magic.level) ||
             source.slotAllowed === false || !this.canUseSlot(id,selectedSlot,magic.level)) return "Escolha um uso gratuito ou um espaço disponível do círculo da magia.";
       }
       const turn = this.now();
       if (magic.action === "action" && turn.surgeLeft && (this.encounter?.combatants.find(c => c.id === id)?.resources.action ?? 0) < 2)
         return "O Surto de Ação não permite conjurar com a ação adicional.";
-      dc = 8 + proficiencyBonus(sheet.level) + source.modifier;
+      attackBonus=proficiencyBonus(sheet.level)+source.modifier;
+      dc=8+attackBonus;
     }
     if (this.encounter && magic.action) {
       try { this.encounter = spend(this.encounter,id,magic.action); }
@@ -971,6 +1050,10 @@ export class Combat {
     if (selectedSlot) this.useSlot(id,selectedSlot,magic.level);
     if (freeUse) this.useFreeSpell(id,freeUse,key);
     if (magic.breath) this.breathSpent.add(id);
+    if (multi) {
+      this.resolveMultiTarget(id,origin,magic,multi,selectedTargets,level,dc,attackBonus);
+      return;
+    }
     if (magic.concentration) this.endConcentration(id);
     const afflicted: string[] = [];
     const condition = rule?.condition && magic.alternative && command.deafened
