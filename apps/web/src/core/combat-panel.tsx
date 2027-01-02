@@ -73,9 +73,10 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       <button className="subtle" disabled={!online||!ready.ready||!reacting.trim()} onClick={()=>{session.fight({op:"react",id:reactor.id,kind:"other",text:reacting.trim(),slot:reactionSlot&&ready.slots>0});setReacting("");setReactionSlot(false);}}>Usar reação</button>
       <p className="muted"><small>Para atacar ou conjurar como reação, toque no alvo na lista.</small></p>
     </details>}
+    {me?.death&&!me.death.dead&&!me.death.stable&&<button className="primary prepare-button" disabled={!online||(combat.active&&combat.turn!==me.id)} onClick={()=>session.fight({op:"death:save",id:me.id})}>Rolar teste de morte</button>}
     {me?.focus&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"focus",id:me.id,name:""})}>Largar concentração ({me.focus})</button>}
     {listed.map(f=><button className="subtle poi-entry" key={f.id} aria-pressed={f.id===selected} onClick={()=>setSelected(f.id===selected?"":f.id)}>
-      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.focus?`Concentrando: ${f.focus}`:"",...(f.marks??[]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
+      {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.focus?`Concentrando: ${f.focus}`:"",f.death?f.death.dead?"Morto":f.death.stable?"Estável":`Morte: ${f.death.ok} sucesso(s), ${f.death.fail} falha(s)`:"",...(f.marks??[]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
     {target&&<div className="poi-card">
       <TokenPicker key={target.id} session={session} fighter={target.id} name={target.name} editable={gm||target.id===combat.you}/>
       {target.conditions.map(c=><p className="muted" key={c}><strong>{CONDITION_INFO[c][0]}:</strong> {CONDITION_INFO[c][1]}</p>)}
@@ -94,6 +95,9 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
         <label>Tipo do dano<select value={damageType} onChange={e=>setDamageType(e.target.value)}><option value="">Sem tipo (ignora resistências)</option>{DAMAGE_KINDS.map(k=><option key={k} value={k}>{DAMAGE_TYPE_NAMES[k]}</option>)}</select></label>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta:-delta,...(damageType?{type:damageType as DamageKind}:{})})}>Causar dano</button>
         <button className="subtle" onClick={()=>session.fight({op:"hp",id:target.id,delta})}>Curar</button>
+        {target.death&&!target.death.dead&&!target.death.stable&&<>
+          <button className="subtle" disabled={!online} onClick={()=>session.fight({op:"death:save",id:target.id})}>Rolar teste de morte</button>
+          <button className="subtle" disabled={!online} onClick={()=>session.fight({op:"death:stabilize",id:target.id})}>Estabilizar</button></>}
         <label>Concentração<input key={target.id} value={focusing} maxLength={60} placeholder={target.focus??"nome da magia"} onChange={e=>setFocusing(e.target.value)}/></label>
         <button className="subtle" disabled={!online||!focusing.trim()} onClick={()=>{session.fight({op:"focus",id:target.id,name:focusing.trim()});setFocusing("");}}>Marcar concentração</button>
         {target.focus&&<button className="subtle" disabled={!online} onClick={()=>session.fight({op:"focus",id:target.id,name:""})}>Encerrar {target.focus}</button>}

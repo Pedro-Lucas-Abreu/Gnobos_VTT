@@ -84,6 +84,9 @@ export type CombatOp =
   | { op: "hp"; id: string; delta: number; type?: DamageKind }
   | Reaction
   | Blast
+  /** A character rolls their death save, or the master steadies them. */
+  | { op: "death:save"; id: string }
+  | { op: "death:stabilize"; id: string }
   /** Concentration set or, with an empty name, dropped. Players may only drop their own. */
   | { op: "focus"; id: string; name: string }
   | { op: "exhaustion"; id: string; level: number }
@@ -122,6 +125,8 @@ export type FighterViewV1 = Readonly<{
   health: "ok" | "hurt" | "bloodied" | "down" | "unknown"; conditions: readonly CombatCondition[];
   /** Levels of exhaustion, hidden along with the conditions. */
   exhaustion: number;
+  /** Death saving throws of a character at 0 hit points. */
+  death?: DeathTrack;
   /** The spell a character is concentrating on. */
   focus?: string;
   /** Hex and Hunter's Mark on a foe; for the master and whoever cast them. */
@@ -135,6 +140,10 @@ export type FighterViewV1 = Readonly<{
   /** What can be done with the reaction right now; for the master and the character's own player. */
   reaction?: Readonly<{ ready: boolean; shield: boolean; dodge: boolean; slots: number; shielded: boolean }>;
 }>;
+/** What just happened to a character at 0 hit points, so every screen can sound it. */
+export type DeathToll = "save" | "fail" | "critical-fail" | "revive" | "stable" | "dead";
+export type DeathTrack = Readonly<{ ok: number; fail: number; stable?: boolean; dead?: boolean }>;
+
 export type CombatViewV1 = Readonly<{
   active: boolean; round: number;
   /** Null outside combat, or when the turn belongs to someone this session cannot see. */
@@ -145,6 +154,8 @@ export type CombatViewV1 = Readonly<{
   /** Movement, action and dash left, for the fighter this session may control now. */
   resources: Readonly<{ movement: number; action: number; bonus: number; slots: number; reaction: number; attacks: number }> | null;
   log: readonly string[];
+  /** The latest death-save event; `n` grows with each one. */
+  toll?: Readonly<{ n: number; kind: DeathToll }>;
 }>;
 
 const int = (v: unknown, min: number, max: number) => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
@@ -205,6 +216,7 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
     }
     return { op, name, dice: o.dice, type: o.type, save, dc: o.dc as number, half: o.half, targets };
   }
+  if (op === "death:save" || op === "death:stabilize") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
   if (op === "focus") {
     const name = typeof o.name === "string" ? o.name.replace(/[\u0000-\u001F\u007F]/g, "").trim() : undefined;
     return exact(o, ["op", "id", "name"]) && ident(o.id) && name !== undefined && name.length <= 60 ? { op, id: o.id, name } : undefined;

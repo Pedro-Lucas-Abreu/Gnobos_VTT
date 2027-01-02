@@ -3,7 +3,7 @@ import { attacksPerAction, slotsOf } from "../../../packages/rules/src/progressi
 import { attackEffects, togglesOf, usesRangedWeapon } from "../../../packages/rules/src/effects.ts";
 import { ABILITY_IDS, ABILITY_NAMES, DAMAGE_TYPE_NAMES, saveMod, type AbilityId, type Blast, type Sheet } from "@gnobos/protocol";
 import { randomBytes } from "node:crypto";
-import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock } from "@gnobos/protocol";
+import { type CombatImpact, type Secret, attackMode, autoCritical, exhaustionPenalty, MAX_EXHAUSTION, failsDexSave, resistsAll, slowsDexSave, COMBAT_SPELLS, proficiencyBonus, spellDice, spellSlots, spellsFor, type Build, type CombatCondition, type CombatOp, type CombatSpell, type DeathToll, type DeathTrack, type CombatViewV1, type DamageKind, type FighterViewV1, type Reaction, type StatBlock } from "@gnobos/protocol";
 import { lineOfSight } from "@gnobos/world/maps/lighting";
 import { canWalk, type Cell, type Grid } from "@gnobos/world/terrain";
 import {
@@ -24,7 +24,7 @@ export type CombatSnapshot = {
   exhaustion?: [string, number][];
   /** Switched-on effects and uses spent since the last rest. */
   active?: [string, string[]][]; spent?: [string, number][];
-  turnState?: TurnState; legendary?: [string, number][]; focus?: [string, Focus][];
+  turnState?: TurnState; legendary?: [string, number][]; focus?: [string, Focus][]; death?: [string, DeathTrack][];
 };
 /** The last blow a fighter took, which a reaction may still soften. */
 type Blow = { lost: number; total: number | null; critical: boolean; missile: boolean };
@@ -83,6 +83,10 @@ export class Combat {
   /** Legendary Resistances used by each foe. */
   private resisted = new Map<string, number>();
   private focus = new Map<string, Focus>();
+  /** Death saves of characters at 0 hit points, and who has already rolled this turn. */
+  private death = new Map<string, DeathTrack>();
+  private rolledDeath = "";
+  private toll?: { n: number; kind: DeathToll };
   /** Concentration just lost to damage, which Shield or Uncanny Dodge may give back. */
   private broken = new Map<string, Focus>();
   private state = freshTurn();
@@ -94,10 +98,10 @@ export class Combat {
     this.stats = new Map(saved.stats); this.hp = new Map(saved.hp); this.conditions = new Map(saved.conditions);
     this.npcs = new Map(saved.npcs.map(n => [n.id, n])); this.encounter = saved.encounter; this.log = saved.log; // Tables saved before slots had levels kept one number, all of it level 1.
     this.used = new Map((saved.used ?? []).map(([id, n]) => [id, typeof n === "number" ? [n] : n])); this.builds = new Map(saved.builds ?? []); this.secrets = new Map(saved.secrets ?? []); this.tired = new Map(saved.exhaustion ?? []); this.on = new Map(saved.active ?? []); this.spent = new Map(saved.spent ?? []);
-    this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []); this.focus = new Map(saved.focus ?? []);
+    this.state = saved.turnState ?? freshTurn(); this.resisted = new Map(saved.legendary ?? []); this.focus = new Map(saved.focus ?? []); this.death = new Map(saved.death ?? []);
   }
   snapshot(): CombatSnapshot {
-    return { focus: [...this.focus], stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent], turnState: this.state, legendary: [...this.resisted] };
+    return { death: [...this.death], focus: [...this.focus], stats: [...this.stats], hp: [...this.hp], conditions: [...this.conditions], npcs: [...this.npcs.values()], encounter: this.encounter, log: this.log, used: [...this.used], builds: [...this.builds], secrets: [...this.secrets], exhaustion: [...this.tired], active: [...this.on], spent: [...this.spent], turnState: this.state, legendary: [...this.resisted] };
   }
   /** A new map has no use for old foes; hit points and sheets stay. */
   resetMap() {
@@ -140,7 +144,7 @@ export class Combat {
   }
   hasStats(id: string) { return this.stats.has(id); }
   private drop(id: string) {
-    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.focus.delete(id); this.broken.delete(id); this.unguard(id);
+    this.npcs.delete(id); this.stats.delete(id); this.hp.delete(id); this.conditions.delete(id); this.used.delete(id); this.builds.delete(id); this.secrets.delete(id); this.tired.delete(id); this.on.delete(id); this.spent.delete(id); this.resisted.delete(id); this.focus.delete(id); this.broken.delete(id); this.death.delete(id); this.unguard(id);
     if (!this.encounter) return;
     const at = this.encounter.combatants.findIndex(c => c.id === id);
     if (at < 0) return;
@@ -232,7 +236,12 @@ export class Combat {
    * Damage after the target's defences, which are read at the moment of the blow.
    * Returns what got through.
    */
-  private harm(id: string, type: DamageKind, amount: number): number {
+  private harm(id: string, type: DamageKind, amount: number, critical = false): number {
+    const before = this.hpOf(id), dealt = this.hurt(id, type, amount);
+    this.wound(id, dealt, before, critical);
+    return dealt;
+  }
+  private hurt(id: string, type: DamageKind, amount: number): number {
     const stats = this.statsOf(id), held = this.conditions.get(id) ?? [];
     const resist = resistsAll(held) ? [...DAMAGE_TYPES] : [...new Set([...stats.resist ?? [], ...this.effects(id).resist])];
     let dealt = 0;
@@ -250,6 +259,59 @@ export class Combat {
     const from = this.effects(id).resist.includes(type) ? this.effects(id).defence.join(", ") : "resistência";
     return `, reduzido por ${from}`;
   }
+  private announce(kind: DeathToll) { this.toll = { n: (this.toll?.n ?? 0) + 1, kind }; }
+  /** Damage to a character who is down counts as failed death saves; enough of it kills outright. */
+  private wound(id: string, dealt: number, before: number, critical: boolean) {
+    if (this.npcs.has(id) || dealt <= 0) return;
+    const max = this.statsOf(id).hpMax, massive = before > 0 ? dealt - before >= max : dealt >= max;
+    if (before > 0 && !massive) return;
+    const track = this.death.get(id) ?? { ok: 0, fail: 0 };
+    if (track.dead) return;
+    this.mark(id, { ok: track.stable ? 0 : track.ok, fail: massive ? 3 : track.fail + (critical ? 2 : 1) }, critical ? "critical-fail" : "fail");
+  }
+  /** Records where a character stands after a save or a blow, and says so. */
+  private mark(id: string, track: DeathTrack, kind: DeathToll) {
+    const name = this.nameOf(id);
+    if (track.fail >= 3) {
+      this.death.set(id, { ok: track.ok, fail: 3, dead: true });
+      this.release(id);
+      this.record(`${name} morreu.`);
+      return this.announce("dead");
+    }
+    if (track.ok >= 3) {
+      this.death.set(id, { ok: 3, fail: track.fail, stable: true });
+      this.record(`${name} se estabilizou.`);
+      return this.announce("stable");
+    }
+    this.death.set(id, track);
+    this.announce(kind);
+  }
+  private deathSave(actor: Actor, id: string): string | undefined {
+    if (!actor.gm && id !== actor.id) return "Só o mestre faz isso por outra pessoa.";
+    if (this.npcs.has(id) || !this.position(id) || this.hpOf(id) > 0) return "Só quem está com 0 PV faz teste de morte.";
+    const track = this.death.get(id) ?? { ok: 0, fail: 0 };
+    if (track.dead || track.stable) return track.dead ? "Esse personagem morreu." : "Esse personagem já está estável.";
+    if (this.encounter) {
+      const turn = `${this.encounter.round}:${id}`;
+      if (!actor.gm && this.active() !== id) return "Aguarde o seu turno.";
+      if (!actor.gm && this.rolledDeath === turn) return "Só um teste de morte por turno.";
+      this.rolledDeath = turn;
+    }
+    const die = rollExpression("1d20").total, total = die - this.penalty(id), name = this.nameOf(id);
+    if (die === 20) {
+      this.record(`${name} tirou 20 natural no teste de morte e voltou com 1 PV!`);
+      this.update(id, c => heal(c, 1));
+      return void this.announce("revive");
+    }
+    if (die === 1) {
+      this.record(`${name}: falha crítica no teste de morte (duas falhas).`);
+      return void this.mark(id, { ...track, fail: track.fail + 2 }, "critical-fail");
+    }
+    const passed = total >= 10;
+    this.record(`${name}: teste de morte ${total}, ${passed ? "sucesso" : "falha"}.`);
+    this.mark(id, passed ? { ...track, ok: track.ok + 1 } : { ...track, fail: track.fail + 1 }, passed ? "save" : "fail");
+  }
+
   private usesKey(id: string, effect: string) { return `${id}:${effect}`; }
 
   private odds(actorId: string, targetId: string) {
@@ -302,6 +364,8 @@ export class Combat {
     if (found) this.encounter = replaceCombatant(this.encounter!, change(found));
     const after = change(found ?? this.combatant(id, 0));
     this.hp.set(id, after.hp);
+    // Back on their feet, by whatever means, the slate is wiped.
+    if (after.hp > 0) this.death.delete(id);
     if (after.hp < before) this.strain(id, before - after.hp);
     // Healing does not bring back someone who died of exhaustion.
     if (this.exhaustion(id) >= MAX_EXHAUSTION) this.kill(id);
@@ -377,7 +441,7 @@ export class Combat {
       const raised = roll.dice.reduce((sum, d) => sum + d.kept.reduce((more, i) => more + Math.max(0, mine.minDie - d.values[i]!), 0), 0);
       const rolled = Math.max(0, roll.total + raised + mine.damage);
       const type = mine.damageType ?? stats.damageType ?? "slashing", before = this.hpOf(targetId);
-      const amount = this.harm(targetId, type, rolled), extra = this.marked(actorId, targetId, critical);
+      const amount = this.harm(targetId, type, rolled, critical), extra = this.marked(actorId, targetId, critical);
       this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: false });
       dealt = amount + extra.dealt;
       outcome = `${critical ? "acerto crítico" : "acertou"}, ${amount} de dano${mine.offence.length ? ` (${mine.offence.join(", ")})` : ""}${this.reduced(targetId, type, rolled, amount)}${extra.note}${this.hpOf(targetId) === 0 ? " e derrubou" : ""}`;
@@ -402,6 +466,7 @@ export class Combat {
     const healing = spell.kind === "heal", build = this.builds.get(actorId);
     if (!spellsFor(build).includes(spell)) return "A sua classe não tem essa magia.";
     // With a class chosen, spells use its numbers instead of the weapon attack bonus.
+    if (healing && this.death.get(targetId)?.dead) return "Cura comum não traz os mortos de volta.";
     const magic = build ? proficiencyBonus(build.level) + build.casting : stats.attack, dice = spellDice(spell, build);
     if (!from || !to || (!healing && actorId === targetId) || (this.hidden(targetId) && !this.npcs.has(actorId))) return "Alvo indisponível.";
     if (!this.between(actorId, targetId, spell.range).clear) return "Alvo fora de alcance.";
@@ -444,7 +509,7 @@ export class Combat {
         const type = "type" in spell ? spell.type : "force", before = this.hpOf(targetId);
         // Shield stops magic missiles altogether.
         const blocked = spell.id === "magic-missile" && this.state.shielded.includes(targetId);
-        const amount = blocked ? 0 : this.harm(targetId, type, rolled);
+        const amount = blocked ? 0 : this.harm(targetId, type, rolled, critical);
         // Only spells with an attack roll carry the mark.
         const extra = spell.kind === "attack" ? this.marked(actorId, targetId, critical) : { dealt: 0, note: "" };
         this.blow(targetId, { lost: before - this.hpOf(targetId), total, critical, missile: spell.id === "magic-missile" });
@@ -640,6 +705,7 @@ export class Combat {
     switch (command.op) {
       case "attack": return mine ? this.attack(turn!, command.target) : "Aguarde o seu turno.";
       case "cast": return mine ? this.cast(turn!, command.spell, command.target) : "Aguarde o seu turno.";
+      case "death:save": return this.deathSave(actor, command.id);
       case "focus": {
         if (!actor.gm && (command.id !== actor.id || command.name)) return "Só o mestre faz isso por outra pessoa.";
         if (!this.position(command.id)) return "Alvo indisponível.";
@@ -713,6 +779,11 @@ export class Combat {
     }
     if (!actor.gm) return "Só o mestre pode fazer isso.";
     switch (command.op) {
+      case "death:stabilize": {
+        const track = this.death.get(command.id);
+        if (this.npcs.has(command.id) || !this.position(command.id) || this.hpOf(command.id) > 0 || track?.dead) return "Não há quem estabilizar.";
+        return void this.mark(command.id, { ok: 3, fail: track?.fail ?? 0 }, "stable");
+      }
       case "start": return this.start() ? undefined : "Não há quem lutar.";
       case "end": this.end(); return;
       case "rest":
@@ -723,7 +794,7 @@ export class Combat {
         this.resisted.clear();
         this.on.clear();
         this.spent.clear();
-        for (const id of [...this.hp.keys()]) if (!this.npcs.has(id) && this.exhaustion(id) < MAX_EXHAUSTION) this.hp.delete(id);
+        for (const id of [...this.hp.keys()]) if (!this.npcs.has(id) && this.exhaustion(id) < MAX_EXHAUSTION && !this.death.get(id)?.dead) { this.hp.delete(id); this.death.delete(id); }
         // A long rest takes away one level of exhaustion, but does not raise the dead.
         for (const [id, level] of [...this.tired]) if (!this.npcs.has(id) && level < MAX_EXHAUSTION) this.tire(id, level - 1);
         this.record("O grupo descansou.");
@@ -758,9 +829,15 @@ export class Combat {
       case "hp":
         if (!this.position(command.id)) return "Alvo indisponível.";
         // With a type, the target's defences apply; without one, the master's number is final.
+        // The master's healing is the one thing that brings a character back from the dead.
+        if (command.delta > 0) this.death.delete(command.id);
         if (command.delta >= 0) this.update(command.id, c => heal(c, command.delta));
         else if (command.type) this.harm(command.id, command.type, -command.delta);
-        else this.update(command.id, c => applyDamage({ ...c, resistance: [], immunity: [], vulnerability: [] }, [{ type: "force", amount: -command.delta }]).combatant);
+        else {
+          const before = this.hpOf(command.id);
+          this.update(command.id, c => applyDamage({ ...c, resistance: [], immunity: [], vulnerability: [] }, [{ type: "force", amount: -command.delta }]).combatant);
+          this.wound(command.id, -command.delta, before, false);
+        }
         return;
       case "exhaustion":
         if (!this.position(command.id)) return "Alvo indisponível.";
@@ -811,6 +888,7 @@ export class Combat {
       const health = hp === 0 ? "down" : !gm && hides.includes("health") ? "unknown" : hp * 2 <= stats.hpMax ? "bloodied" : hp < stats.hpMax ? "hurt" : "ok";
       return {
         id, name: this.nameOf(id), kind: npc ? "npc" : "player", x: at.x, y: at.y, ...(npc?.art ? { art: npc.art } : {}), ...(npc && (stats.size ?? 1) > 1 ? { size: stats.size } : {}),
+        ...(!npc && hp === 0 ? { death: this.death.get(id) ?? { ok: 0, fail: 0 } } : {}),
         health, conditions: !gm && hides.includes("conditions") ? [] : this.conditions.get(id) ?? [],
         exhaustion: !gm && hides.includes("conditions") ? 0 : this.exhaustion(id),
         ...(gm && npc ? { hides } : {}),
@@ -832,6 +910,7 @@ export class Combat {
         movement: turn.resources.movement, action: turn.resources.action, bonus: turn.resources.bonus, slots: this.slotsLeft(turn.id), reaction: turn.resources.reaction, attacks: this.now().swings,
       } : null,
       log: this.log.flatMap(e => (gm ? e.gm : e.player) ?? []),
+      ...(this.toll ? { toll: this.toll } : {}),
     };
   }
 }

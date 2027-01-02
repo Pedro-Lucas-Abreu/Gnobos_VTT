@@ -29,7 +29,7 @@ function kit(c: BaseAudioContext, out: AudioNode): Kit {
     g.connect(out);
     return g;
   };
-  const noise = c.createBuffer(1, RATE * 3, RATE), data = noise.getChannelData(0);
+  const noise = c.createBuffer(1, RATE * 6, RATE), data = noise.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = next() * 2 - 1;
   const hiss: Kit["hiss"] = (type, from, to, at, seconds, level, attack = .008, q = 1) => {
     const source = c.createBufferSource(), filter = c.createBiquadFilter();
@@ -37,7 +37,7 @@ function kit(c: BaseAudioContext, out: AudioNode): Kit {
     filter.type = type; filter.Q.value = q;
     filter.frequency.setValueAtTime(from, at); filter.frequency.exponentialRampToValueAtTime(to, at + seconds);
     source.connect(filter); filter.connect(shape(at, seconds, level, attack));
-    source.start(at, next() * (3 - seconds)); source.stop(at + seconds);
+    source.start(at, next() * Math.max(0, 6 - seconds)); source.stop(at + seconds);
   };
   return {
     next, hiss,
@@ -72,7 +72,77 @@ const chime = (k: Kit, notes: readonly number[], at: number, gap: number, second
     k.tone("sine", f * 2.01, f * 2.01, at + i * gap, seconds * .5, level * .25, .01);
   });
 
+/** A heartbeat: two soft, low knocks. */
+const beat = (k: Kit, at: number, level: number) => {
+  for (const [when, size] of [[0, 1], [.17, .7]] as const) {
+    k.tone("sine", 78, 42, at + when, .16, level * size, .006);
+    k.hiss("lowpass", 240, 90, at + when, .1, level * size * .5, .004);
+  }
+};
+/** A held chord of slightly detuned voices, like strings or a choir. */
+const pad = (k: Kit, notes: readonly number[], at: number, seconds: number, level: number, wave: OscillatorType = "triangle") =>
+  notes.forEach(f => {
+    for (const detune of [.996, 1.004]) k.tone(wave, f * detune, f * detune, at, seconds, level, seconds * .25, [4.5, f * .004]);
+  });
+
 const SOUNDS = {
+  // Death saves. A success: the heart answers, and two bells rise.
+  deathSave: [2.4, .45, k => {
+    beat(k, 0, .8);
+    chime(k, [587.33, 880], .45, .22, 1.3, .22);
+    pad(k, [293.66, 440], .45, 1.6, .06);
+  }],
+  // A failure: a weaker beat and a sinking, sour interval.
+  deathFail: [2.6, .45, k => {
+    beat(k, 0, .9);
+    k.tone("sawtooth", 196, 185, .4, 1.5, .13, .08, [5, 3]);
+    k.tone("sawtooth", 138.59, 130.81, .4, 1.5, .13, .08, [4, 3]);
+    k.tone("sine", 65, 41, .4, 1.6, .5, .05);
+    k.hiss("lowpass", 700, 120, .4, 1.4, .25, .2);
+  }],
+  // A critical failure: a hard blow, a clashing cluster that falls, and two frantic beats.
+  deathCritFail: [3.4, .5, k => {
+    k.hiss("highpass", 2500, 1200, 0, .12, .8, .001);
+    k.tone("sine", 140, 30, 0, 1.1, 1, .002);
+    for (const f of [220, 233.08, 311.13, 329.63]) k.tone("sawtooth", f, f * .5, .03, 1.8, .09, .02, [6, 5]);
+    k.hiss("bandpass", 1800, 200, .1, 1.5, .35, .1, 6);
+    beat(k, 1.2, .8);
+    beat(k, 1.9, .6);
+  }],
+  // Natural 20: a breath in, a strike of light and a rising fanfare over a major chord.
+  deathRevive: [4.2, .6, k => {
+    beat(k, 0, .7);
+    k.hiss("bandpass", 300, 6000, 0, .75, .5, .7, 1.5);
+    k.tone("sine", 110, 880, 0, .75, .15, .7);
+    k.tone("sine", 160, 40, .75, .6, .9, .003);
+    k.hiss("highpass", 5000, 8000, .75, 1, .25, .01);
+    chime(k, [523.25, 659.25, 783.99, 1046.5, 1318.51], .75, .11, 1.8, .17);
+    pad(k, [261.63, 329.63, 392, 523.25], .75, 3.1, .07);
+    for (let i = 0; i < 20; i++) { const f = 2000 + k.next() * 3500; k.tone("sine", f, f, 1.2 + k.next() * 2, .25, .035, .01); }
+  }],
+  // Stable: the heart slows and steadies under a quiet resolving chord.
+  stable: [4, .55, k => {
+    beat(k, 0, .8);
+    beat(k, .75, .65);
+    beat(k, 1.75, .5);
+    k.hiss("bandpass", 500, 900, .2, 1.4, .2, .7, 1.5);
+    pad(k, [196, 246.94, 293.66], .3, 2, .07);
+    pad(k, [261.63, 329.63, 392], 1.7, 2.1, .08);
+    chime(k, [783.99], 1.9, 0, 1.6, .1);
+  }],
+  // Dead: the last beats fade out, then a great bell tolls over a dark chord.
+  dead: [5.6, .65, k => {
+    beat(k, 0, .8);
+    beat(k, .8, .45);
+    beat(k, 1.9, .2);
+    for (const [at, level] of [[2.5, .5], [3.9, .35]] as const) {
+      for (const [ratio, size] of [[1, 1], [2, .6], [2.4, .45], [3, .3], [4.2, .2]] as const)
+        k.tone("sine", 110 * ratio, 110 * ratio * .997, at, 1.6 / Math.sqrt(ratio), level * size * .6, .004);
+      k.hiss("bandpass", 900, 500, at, .08, level * .6, .001, 2);
+    }
+    pad(k, [55, 65.41, 82.41], 2.3, 3.2, .09, "sawtooth");
+  }],
+
   // A rushing whoosh, a deep boom and burning embers.
   fire: [2, .22, k => {
     k.hiss("bandpass", 300, 1800, 0, HIT + .05, .5, .3, .8);

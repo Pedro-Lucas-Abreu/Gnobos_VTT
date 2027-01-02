@@ -229,3 +229,9 @@ Grande, Enorme e Imenso ocupam 2x2, 3x3 e 4x4 casas (em hexágonos: 3, 7 e 19). 
 - Áudios (2027-01-02): sons de magia e de mesa refeitos em `apps/web/src/core/sfx.ts` (síntese em camadas, com reverb, impacto em 0,35 s). Ainda não aprovados de ouvido pelo usuário. Música, ambiente e soundpad (`tracks.ts`) não mudaram.
 - Sons de combate: passos quando um token visível anda; flecha (acerto e erro), corte, perfuração e concussão escolhidos pelo servidor em `CombatImpact.strike`.
 - Trovão, veneno e psíquico ganharam animação e som próprios; magias criadas na cor padrão pegam a cor do tipo de dano citado (`damageColor`).
+
+## Death saving throws
+
+- Server tracks saves per hero (`death` in the combat snapshot); ops `death:save` and `death:stabilize` (GM). Damage at 0 HP counts failures, massive damage kills, only the GM's HP heal revives the dead.
+- `CombatViewV1.toll` drives six synthesized sounds in `sfx.ts`. Not yet heard by the user; buttons not covered by e2e.
+- Next: user feedback on the sounds.

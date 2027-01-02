@@ -189,3 +189,37 @@ test("a weapon attack says how it should sound",()=>{
   until("a");run({op:"attack",target:foeId},"a");
   assert.ok(heard.length===1&&["slashing","piercing","bludgeoning"].includes(heard[0]!));
 });
+
+test("death saves: damage at 0 counts, the master steadies, healing wipes and death holds",()=>{
+  const {run,view}=table({a:sheet("fighter",1)});
+  const me=()=>view().fighters.find(f=>f.id==="a")!;
+  run({op:"hp",id:"a",delta:-100});
+  assert.deepEqual(me().death,{ok:0,fail:0});
+  assert.ok(run({op:"death:save",id:"a"},"b"),"only your own");
+  run({op:"hp",id:"a",delta:-1});
+  assert.equal(me().death!.fail,1);
+  assert.equal(view().toll!.kind,"fail");
+  run({op:"death:stabilize",id:"a"});
+  assert.equal(me().death!.stable,true);
+  assert.ok(run({op:"death:save",id:"a"}));
+  run({op:"hp",id:"a",delta:5});
+  assert.equal(me().death,undefined);
+  run({op:"hp",id:"a",delta:-300});
+  assert.equal(me().death!.dead,true);
+  assert.equal(view().toll!.kind,"dead");
+  assert.ok(run({op:"death:save",id:"a"}));
+  run({op:"hp",id:"a",delta:1});
+  assert.equal(me().death,undefined,"the master may bring them back");
+});
+
+test("rolled death saves end in stable, dead or back on their feet",()=>{
+  const seen=new Set<string>();
+  for(let round=0;round<60;round++){
+    const {run,view}=table({a:sheet("fighter",1)});
+    run({op:"hp",id:"a",delta:-100});
+    for(let i=0;i<6&&!run({op:"death:save",id:"a"});i++)seen.add(view().toll!.kind);
+    const me=view().fighters.find(f=>f.id==="a")!;
+    assert.ok(!me.death||me.death.dead||me.death.stable);
+  }
+  for(const kind of ["save","fail","stable","dead"])assert.ok(seen.has(kind),kind);
+});

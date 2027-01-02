@@ -19,6 +19,7 @@ async function play(name:SoundName,volume=.45){
   }catch{/* Sound is optional; some browsers block or lack audio. */}
 }
 
+const TOLLS={save:"deathSave",fail:"deathFail","critical-fail":"deathCritFail",revive:"deathRevive",stable:"stable",dead:"dead"} as const;
 const KEY="gnobos:sound";
 const stored=()=>{try{return localStorage.getItem(KEY)!=="off";}catch{return true;}};
 
@@ -33,13 +34,14 @@ export function useTableSounds(session:TableSession){
   const places=[...Object.entries(session.view?.players??{}).map(([id,p])=>[id,`${p.x},${p.y}`] as const),
     ...(session.combat?.fighters??[]).filter(f=>f.kind==="npc").map(f=>[f.id,`${f.x},${f.y}`] as const)];
   const scene=session.view?.sceneRevision;
+  const toll=session.combat?.toll,heard=session.combat?toll?.n??0:undefined;
   // What was already there when the table opened makes no noise.
-  const last=useRef({effect:effect?.key,blow:blow?.key,places,scene,stepped:0,doors,myTurn});
+  const last=useRef({effect:effect?.key,blow:blow?.key,places,scene,stepped:0,doors,myTurn,heard});
   useEffect(()=>{
     const before=last.current,was=new Map(before.places),now=performance.now();
     // Somebody known walked; a new map moves everyone at once and is not walking.
     const walked=scene===before.scene&&places.some(([id,at])=>was.has(id)&&was.get(id)!==at)&&now-before.stepped>180;
-    last.current={effect:effect?.key,blow:blow?.key,places,scene,stepped:walked?now:before.stepped,doors,myTurn};
+    last.current={effect:effect?.key,blow:blow?.key,places,scene,stepped:walked?now:before.stepped,doors,myTurn,heard:heard??before.heard};
     if(!on)return;
     if(effect&&effect.key!==before.effect)void play(spellSound(effect));
     if(blow?.strike&&blow.key!==before.blow){
@@ -47,6 +49,7 @@ export function useTableSounds(session:TableSession){
       void play(blow.strike==="arrow"?missed?"arrowMiss":"arrow":missed?"miss":blow.strike);
     }
     if(walked)void play("step",.22);
+    if(toll&&before.heard!==undefined&&toll.n!==before.heard)void play(TOLLS[toll.kind],.65);
     // Only a door already known that changed state, not one that just came into view.
     if(doors.some(d=>!before.doors.includes(d)&&before.doors.some(old=>old.split(":")[0]===d.split(":")[0])))void play("door");
     if(myTurn&&!before.myTurn)void play("turn");
