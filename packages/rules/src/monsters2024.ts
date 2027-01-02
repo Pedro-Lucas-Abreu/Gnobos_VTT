@@ -1,5 +1,6 @@
 /** SRD 5.2 monsters for the master's bestiary. */
-import { DAMAGE_KINDS, type DamageKind, type StatBlock } from "../../protocol/src/index.ts";
+import { abilityMod, COMBAT_CONDITIONS, DAMAGE_KINDS, type CombatCondition, type DamageKind, type SpellAbility, type StatBlock } from "../../protocol/src/index.ts";
+import type { MapSpellRule, SpellArea } from "./combat/map-spells.ts";
 export type Monster={
   id:string;name:string;alias:string;challenge:number;
   stats:StatBlock;
@@ -16,6 +17,27 @@ export function loadMonsters2024():Promise<Monster[]>{
 }
 
 const NUMBERS:Record<string,number>={two:2,three:3,four:4,five:5,six:6};
+const SAVE_ABILITIES: Record<string, SpellAbility> = {Strength:"str", Dexterity:"dex", Constitution:"con", Intelligence:"int", Wisdom:"wis", Charisma:"cha"};
+const BREATH_NAMES: Partial<Record<DamageKind, string>> = {acid:"Sopro Ácido", cold:"Sopro Gélido", fire:"Sopro de Fogo", lightning:"Sopro Elétrico", poison:"Sopro Venenoso"};
+export type DragonBreath = { name: string; dc: number; rule: MapSpellRule & {area: SpellArea} };
+
+/** The open stat blocks keep the full damage/save facts. Special breath variants stay manual. */
+export function dragonBreath(monster?: Monster): DragonBreath | undefined {
+  if (!monster?.lines[0]?.includes(" dragon,")) return;
+  for (const [section, actions] of monster.sections) {
+    if (section !== "Actions") continue;
+    for (const [name, text] of actions) {
+      if (!/^(Acid|Cold|Fire|Lightning|Poison) Breath$/.test(name)) continue;
+      const fields = /^(\w+) Saving Throw: DC (\d+), each creature in a (\d+)-foot(?:(-long), (\d+)-foot-?wide)? (Cone|Line)\. Failure: \d+ \((\d+d\d+)\) (\w+) damage\. Success: Half damage\./.exec(text);
+      if (!fields) continue;
+      const [, ability, dc, feet, , width, shape, dice, damage] = fields;
+      const type = damage!.toLowerCase() as DamageKind;
+      const label = BREATH_NAMES[type], save = SAVE_ABILITIES[ability!];
+      if (label && save) return { name: label, dc: Number(dc), rule: { save, damage: { dice: dice!, type, half: true },
+        area: { kind: shape === "Cone" ? "cone" : "line", feet: Number(feet), ...(width ? {width:Number(width)} : {}) } } };
+    }
+  }
+}
 /** Reads damage types, Multiattack and Legendary Resistance out of the monster's text. */
 export function withDefences(monster:Monster):Monster{
   const listed=(label:string):DamageKind[]=>{
@@ -26,7 +48,19 @@ export function withDefences(monster:Monster):Monster{
   const hit=entries.map(([,text])=>/Attack Roll:.*?Hit: \d+ (?:\([^)]*\) )?(\w+) damage/.exec(text)?.[1]?.toLowerCase()).find(Boolean) as DamageKind|undefined;
   const multi=entries.find(([name])=>name==="Multiattack")?.[1].match(/makes (\w+)/)?.[1];
   const resist=listed("Resistances"),immune=listed("Immunities"),vulnerable=listed("Vulnerabilities");
+  const creatureType = /^(?:Tiny|Small|Medium|Large|Huge|Gargantuan)(?: or (?:tiny|small|medium|large|huge|gargantuan))? ([a-z]+)/.exec(monster.lines[0]??"")?.[1];
+  const immunities = monster.lines.filter(l => /^(?:Condition )?Immunities: /i.test(l)).flatMap(l => l.split(": ")[1]?.split(/[,;]\s*/) ?? []);
+  const conditionImmune = immunities.map(k => k.toLowerCase()).filter((k): k is CombatCondition => COMBAT_CONDITIONS.includes(k as CombatCondition));
+  const saves: StatBlock["saves"] = Object.fromEntries(
+    [...(monster.lines.find(l => l.startsWith("STR ")) ?? "").matchAll(/\b(STR|DEX|CON|INT|WIS|CHA) (\d+)/g)]
+      .map(([, key, score]) => [key!.toLowerCase(), abilityMod(Number(score))]),
+  );
+  for (const [, ability, bonus] of (monster.lines.find(l => /^Saving Throws?:/.test(l)) ?? "").matchAll(/(Str|Dex|Con|Int|Wis|Cha)\s*([+-]\d+)/gi))
+    saves[ability!.toLowerCase() as SpellAbility] = Number(bonus);
+  const spellDc = entries.map(([name,text]) => name === "Spellcasting" ? /spell save DC (\d+)/i.exec(text)?.[1] : undefined).find(Boolean);
   return {...monster,stats:{...monster.stats,
+    ...(creatureType ? {creatureType} : {}), ...(spellDc ? {spellDc:Number(spellDc)} : {}),
+    ...(Object.keys(saves).length ? {saves} : {}), ...(conditionImmune.length ? {conditionImmune} : {}),
     ...(hit&&DAMAGE_KINDS.includes(hit)?{damageType:hit}:{}),
     ...(resist.length?{resist}:{}),...(immune.length?{immune}:{}),...(vulnerable.length?{vulnerable}:{}),
     ...(multi&&NUMBERS[multi]?{attacks:NUMBERS[multi]}:{}),

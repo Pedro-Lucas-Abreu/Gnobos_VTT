@@ -33,13 +33,23 @@ import "./style.css";
 import "./theme.css";
 import {CUSTOM_OP} from "@gnobos/protocol";
 import {Icon} from "./core/icons.tsx";
+import {directional,mapSpellCells,mapSpellRule,spellArea,type SpellArea} from "../../../packages/rules/src/combat/map-spells.ts";
+import {blocksSight,type Cell} from "@gnobos/world/terrain";
+import {lineOfSight} from "@gnobos/world/maps/lighting";
+import type {DragonBreath} from "../../../packages/rules/src/monsters2024.ts";
 
 function LiveTable({session}:{session:TableSession}){
   const [screen,setScreen]=useState<"table"|"character"|"grimoire"|"compendium"|"points"|"dice"|"sheet"|"inventory"|"journal"|"album"|"places">("table");
   const [appearanceError,setAppearanceError]=useState(""),[casting,setCasting]=useState<Spell|null>(null);
   const [castChoice,setCastChoice]=useState<({mode:"inventory"|"manual";revision:number;ritual?:true}&SpellCastChoice)|null>(null);
   const [pendingCast,setPendingCast]=useState<Spell|null>(null),[chosenSlot,setChosenSlot]=useState("auto"),[chosenSource,setChosenSource]=useState("");
+  const [castNpc,setCastNpc]=useState("");
+  const [mapAim,setMapAim]=useState<{id:string; spell:string; name:string; area?:SpellArea; automatic:boolean; player?:SpellCastChoice; deafened?:boolean}|null>(null);
+  const [deafened,setDeafened]=useState(false);
+  const monsters=session.gm ? (session.combat?.fighters??[]).filter(f=>f.kind==="npc" && f.health!=="down") : [];
+  const monster=monsters.find(f=>f.id===castNpc);
   const bag=session.features.bag??emptyInventory(),ownFighter=session.combat?.fighters.find(f=>f.id===session.combat?.you);
+  const aimOrigin=mapAim?.player ? ownFighter : monsters.find(f=>f.id===mapAim?.id);
   const spellKey=pendingCast && spellRecordKey(pendingCast);
   const ritualSources=spellKey&&session.features.sheet&&pendingCast?.ritual&&!session.combat?.active?ritualCastingSources(session.features.sheet,spellKey):[];
   const standardSources=spellKey&&session.features.sheet?castingSourcesFor(session.features.sheet,spellKey):[];
@@ -47,17 +57,64 @@ function LiveTable({session}:{session:TableSession}){
   const source=sources.find(s=>s.id===chosenSource)??sources[0];
   const componentPlan=pendingCast?inventoryComponentPlan(pendingCast,session.features.sheet,bag,ownFighter?.conditions,source?.id,chosenSlot==="ritual"||!standardSources.length&&!!ritualSources.length):null;
   const availableSlots=ownFighter?.slots;
-  const slotChoices:SlotChoice[]=pendingCast&&pendingCast.level>0&&source&&source.slotAllowed!==false&&!session.combat?.active&&availableSlots?
-    (["normal","pact"] as const).flatMap(pool=>availableSlots[pool].flatMap((qty,i)=>qty>0&&i+1>=pendingCast.level?[{pool,level:i+1}]:[])).sort((a,b)=>a.level-b.level):[];
-  const free=source?.freeUseKey&&!session.combat?.active?ownFighter?.freeSpells?.find(g=>g.key===source.freeUseKey&&g.spellId===spellKey&&g.available):undefined;
+  const slotChoices:SlotChoice[]=pendingCast&&pendingCast.level>0&&source&&source.slotAllowed!==false&&availableSlots?
+    (["normal","pact"] as const).flatMap(pool=>availableSlots[pool].flatMap((qty,i)=>qty>0&&(session.combat?.active?i+1===pendingCast.level:i+1>=pendingCast.level)?[{pool,level:i+1}]:[])).sort((a,b)=>a.level-b.level):[];
+  const free=source?.freeUseKey?ownFighter?.freeSpells?.find(g=>g.key===source.freeUseKey&&g.spellId===spellKey&&g.available):undefined;
   const ritualAvailable=ritualSources.some(s=>s.id===source?.id);
   const effectiveChoice=chosenSlot==="auto"?(free?`free:${free.key}`:slotChoices.length?`${slotChoices[0]!.pool}:${slotChoices[0]!.level}`:ritualAvailable?"ritual":""):chosenSlot;
   const selectedSlot=slotChoices.find(s=>`${s.pool}:${s.level}`===effectiveChoice);
   const selectedFree=free&&effectiveChoice===`free:${free.key}`?free:undefined;
   function chooseCast(mode:"inventory"|"manual"){
     if(!pendingCast)return;
-    setCastChoice({mode,revision:bag.revision,...(source&&(effectiveChoice==="ritual"||standardSources.some(s=>s.id===source.id))?{sourceId:source.id}:{}),...(effectiveChoice==="ritual"&&ritualAvailable?{ritual:true as const}:{}),...(selectedSlot?{slot:selectedSlot}:{}),...(selectedFree?{freeUse:selectedFree.key}:{})});setCasting(pendingCast);setPendingCast(null);setScreen("table");
+    setCastChoice({mode,revision:bag.revision,...(source&&(effectiveChoice==="ritual"||standardSources.some(s=>s.id===source.id))?{sourceId:source.id}:{}),...(effectiveChoice==="ritual"&&ritualAvailable?{ritual:true as const}:{}),...(!session.combat?.active&&selectedSlot?{slot:selectedSlot}:{}),...(!session.combat?.active&&selectedFree?{freeUse:selectedFree.key}:{})});setCasting(pendingCast);setPendingCast(null);setScreen("table");
   }
+  function openGrimoire(id?:string) {
+    setMapAim(null);
+    setCasting(null);
+    setCastNpc(id ?? monsters.find(f=>f.id===session.combat?.turn)?.id ?? "");
+    setScreen("grimoire");
+  }
+  function prepareNpcSpell(automatic:boolean) {
+    if (!pendingCast || !monster) return;
+    setPlacing(null);setPlacingPoint(false);setTool(null);
+    setMapAim({id:monster.id,spell:pendingCast.id,name:spellPt(pendingCast).name,
+      area:spellArea(pendingCast,spellRecordKey(pendingCast)),automatic,...(deafened ? {deafened:true} : {})});
+    setPendingCast(null);
+    setScreen("table");
+  }
+  const canResolvePlayer = !!(pendingCast && spellKey && mapSpellRule(spellKey) && source && ownFighter && session.combat?.active);
+  function preparePlayerSpell() {
+    if (!canResolvePlayer || !pendingCast || !ownFighter || !source) return;
+    setPlacing(null);setPlacingPoint(false);setTool(null);
+    setMapAim({id:ownFighter.id, spell:pendingCast.id, name:spellPt(pendingCast).name,
+      area:spellArea(pendingCast,spellRecordKey(pendingCast)), automatic:true, deafened,
+      player:{sourceId:source.id,...(selectedSlot?{slot:selectedSlot}:{}),...(selectedFree?{freeUse:selectedFree.key}:{})}});
+    setPendingCast(null);
+    setScreen("table");
+  }
+  function aimBreath(id:string, breath:DragonBreath) {
+    setCasting(null);
+    setPlacing(null);setPlacingPoint(false);setTool(null);
+    setMapAim({id,spell:"dragon-breath",name:breath.name,area:breath.rule.area,automatic:true});
+  }
+  function resolveMapCast(cell:Cell) {
+    if (!mapAim || !aimOrigin) return;
+    const grid=session.published.scene.grid;
+    if(cell.x<0||cell.y<0||cell.x>=grid.width||cell.y>=grid.height)return;
+    if (directional(mapAim.area) && cell.x===aimOrigin.x && cell.y===aimOrigin.y) return;
+    const target = {id:mapAim.id,spell:mapAim.spell,x:cell.x,y:cell.y,...(mapAim.deafened ? {deafened:true} : {})};
+    session.fight(mapAim.player ? {op:"spell:resolve",...target,...mapAim.player,automatic:true}
+      : {op:"npc:cast",...target,automatic:mapAim.automatic});
+    setMapAim(null);
+  }
+  const preview = mapAim && aimOrigin ? (cell:Cell) => {
+    const grid=session.published.scene.grid;
+    if (mapAim.area) {
+      if (!directional(mapAim.area) && (!lineOfSight(grid,aimOrigin,cell)||blocksSight(grid,cell))) return [];
+      return mapSpellCells(grid,aimOrigin,cell,mapAim.area);
+    }
+    return lineOfSight(grid,aimOrigin,cell) && !blocksSight(grid,cell) ? [cell] : [];
+  } : undefined;
   const look=useRef<Appearance>(loadSavedAppearance()??DEFAULT_APPEARANCE);
   async function applyAppearance(){
     const error=await session.sendAppearance(look.current);
@@ -68,7 +125,7 @@ function LiveTable({session}:{session:TableSession}){
     <button className="subtle prepare-button" onClick={()=>setScreen("inventory")}><Icon name="bag"/>Inventário</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("journal")}><Icon name="book"/>Diário</button>
     <button className="subtle prepare-button" onClick={()=>{setScreen("character");setAppearanceError("");}}><Icon name="person"/>Meu personagem</button>
-    <button className="subtle prepare-button" onClick={()=>setScreen("grimoire")}><Icon name="wand"/>Grimório</button>
+    <button className="subtle prepare-button" onClick={()=>openGrimoire()}><Icon name="wand"/>Grimório</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("compendium")}><Icon name="compendium"/>Compêndio</button>
     <button className="subtle prepare-button" onClick={()=>setScreen("dice")}><Icon name="die"/>Dados</button></>;
   function castAt(cell:{x:number;y:number}){
@@ -163,7 +220,7 @@ function LiveTable({session}:{session:TableSession}){
       {message&&<span role="alert">{message}</span>}
     </div>
     <div className="preparation-editor" inert={working}><AdventureLibrary initial={editPublishedMap(session.published)} adjust={keepPlayChanges} onDocument={doc=>{draft.current=doc;setReady(true);}}/></div>
-  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setPlacing(tool);}} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {spellPt(casting).name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
+  </main>:<TableShell jukebox={jukebox} onPlace={tool=>{setTool(null);setCasting(null);setMapAim(null);setPlacing(tool);}} onMonsterGrimoire={openGrimoire} onBreath={aimBreath} aimPreview={preview} session={session} scene={session.published.scene} onCell={placingPoint?placePointAt:placing?placeAt:mapAim?resolveMapCast:casting?castAt:tool?useTool:undefined} banner={placingPoint?<div className="casting">Toque no mapa onde fica o ponto. <button className="subtle" onClick={()=>setPlacingPoint(false)}>Cancelar</button></div>:placing?<div className="casting">Toque no mapa para {placing.kind==="add"?"colocar":"mover"} {placing.name}. <button className="subtle" onClick={()=>setPlacing(null)}>Cancelar</button></div>:mapAim?<div className="casting">{aimOrigin ? <>{aimOrigin.name} · {mapAim.name}. {directional(mapAim.area)?"Toque para apontar a direção.":"Toque na casa do alvo."}</>:"A origem da magia ficou indisponível."} <button className="subtle" onClick={()=>setMapAim(null)}>Cancelar</button></div>:casting?<div className="casting">Toque no mapa para mirar {spellPt(casting).name}. <button className="subtle" onClick={()=>setCasting(null)}>Cancelar</button></div>:tool&&<div className="casting">{TOOL_HINTS[tool]} <button className="subtle" onClick={()=>setTool(null)}>Concluir</button></div>}
     slots={{master:<><h4>Mapa</h4><button className="subtle prepare-button" disabled={!session.online||!session.sceneReady} onClick={prepare}><Icon name="map"/>Preparar mapa</button><MasterMapTools session={session} tool={tool} onTool={setTool}/><button className="subtle prepare-button" onClick={()=>{setPointId("");setScreen("points");}}><Icon name="pin"/>Editar pontos de interesse</button><button className="subtle prepare-button" disabled={!session.online||!session.features.gmPoi} onClick={()=>{setTool(null);setCasting(null);setPlacing(null);setPlacingPoint(true);}}><Icon name="pinAdd"/>Colocar ponto no mapa</button>{tools}<h4>Backup</h4><button className="subtle prepare-button" disabled={!session.online} onClick={session.downloadBackup}><Icon name="download"/>Baixar backup</button><label className="subtle prepare-button file-button"><Icon name="upload"/>Restaurar backup<input type="file" accept=".json,application/json" disabled={!session.online} onChange={e=>{const file=e.target.files?.[0];e.target.value="";if(file&&confirm("Restaurar este backup? A mesa salva nele é substituída pelo arquivo."))void session.restoreBackup(file);}}/></label></>,player:tools}}/>;
   if(screen==="character")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
@@ -184,8 +241,23 @@ function LiveTable({session}:{session:TableSession}){
   const classId=build?.classId??session.features.sheet?.classId;
   const myClass=classId&&classId in CLASSES?classId as SpellClass:undefined;
   if(pendingCast&&componentPlan)return <main className="customization guided"><div className="publication-bar"><button className="subtle" onClick={()=>setPendingCast(null)}>Voltar ao grimório</button></div><div className="guided-body">
-    <h1>{spellPt(pendingCast).name}</h1><h2>Componentes da magia</h2><p>{componentSummary(componentPlan.spec)}</p>
-    <p className="muted">Conjuração livre no mapa: a animação não causa dano nem cura. Você pode registrar o espaço e os materiais; no combate use o painel de combate.</p>
+    <h1>{spellPt(pendingCast).name}</h1>
+    {session.gm&&monsters.length>0&&<label>Conjurar a partir de<select value={monster?.id??""} onChange={e=>setCastNpc(e.target.value)}>
+      <option value="">Meu token</option>{monsters.map(npc=><option key={npc.id} value={npc.id}>{npc.name}</option>)}
+    </select></label>}
+    {monster ? <>
+      <p>Origem no mapa · {monster.name}</p>
+      {mapSpellRule(spellRecordKey(pendingCast)) && session.combat?.active &&
+        <p>A resolução automática usa a CD do monstro e aplica dano ou condições após as resistências.</p>}
+      {spellKey==="blindness-deafness"&&<label>Condição ao falhar<select value={deafened?"deafened":"blinded"} onChange={e=>setDeafened(e.target.value==="deafened")}>
+        <option value="blinded">Cego</option><option value="deafened">Surdo</option>
+      </select></label>}
+      {session.combat?.active&&mapSpellRule(spellRecordKey(pendingCast))&&
+        <button className="primary" disabled={!session.online||monster.id!==session.combat.turn||!session.combat.resources?.action} onClick={()=>prepareNpcSpell(true)}>Mirar e resolver automaticamente</button>}
+      <button className="subtle" disabled={!session.online||pendingCast.source.kind==="homebrew"||pendingCast.source.kind==="fixture"} onClick={()=>prepareNpcSpell(false)}>Mirar com resolução manual</button>
+      {(pendingCast.source.kind==="homebrew"||pendingCast.source.kind==="fixture")&&<p>Escolha uma magia do catálogo para conjurar a partir do monstro.</p>}
+    </> : <><h2>Componentes da magia</h2><p>{componentSummary(componentPlan.spec)}</p>
+    <p className="muted">A resolução manual exibe a magia no mapa. Use a resolução automática quando disponível ou registre os efeitos com o mestre.</p>
     {componentPlan.satisfied.map((s,i)=><p key={i}>✓ {s.via==="focus"?"Foco mágico":s.via==="pouch"?"Bolsa de componentes":materialInventoryLabel(s.itemId)}</p>)}
     {componentPlan.proposedCharges.map(c=><p key={c.itemId}>Consumir {c.quantity} × {materialInventoryLabel(c.itemId)}</p>)}
     {componentPlan.warnings.map((w,i)=><p key={i} role="status">{w.message}</p>)}
@@ -197,15 +269,20 @@ function LiveTable({session}:{session:TableSession}){
       {free&&<option value={`free:${free.key}`}>Uso gratuito · {free.label??"recurso"}{free.remaining!==undefined?` (${free.remaining}/${free.maxUses})`:" · à vontade"}</option>}
       {slotChoices.map(s=><option key={`${s.pool}:${s.level}`} value={`${s.pool}:${s.level}`}>{s.level}º círculo · {s.pool==="pact"?"Pacto":"normal"} ({availableSlots?.[s.pool][s.level-1]} disponíveis)</option>)}
       </select>{!slotChoices.length&&!free&&!ritualSources.length&&<small>Não há espaço compatível disponível para registro fora do combate, ou a magia não está preparada na ficha.</small>}</label>}
+    {canResolvePlayer&&spellKey==="blindness-deafness"&&<label>Condição ao falhar<select value={deafened?"deafened":"blinded"} onChange={e=>setDeafened(e.target.value==="deafened")}>
+      <option value="blinded">Cego</option><option value="deafened">Surdo</option>
+    </select></label>}
+    {canResolvePlayer&&<button className="primary" disabled={!session.online||session.combat?.turn!==ownFighter?.id||!session.combat?.resources?.action||!!(pendingCast.level&&!selectedSlot&&!selectedFree)||!!(selectedSlot&&ownFighter?.slotUsedThisTurn)}
+      onClick={preparePlayerSpell}>Mirar e resolver automaticamente · materiais manuais</button>}
     <button className="primary" disabled={!session.online||!session.features.bag||(pendingCast.source.document!=="srd-2024" && pendingCast.source.kind!=="supplement")} onClick={()=>chooseCast("inventory")}>Mirar usando materiais disponíveis</button>
     <button className="subtle" disabled={!session.online} onClick={()=>chooseCast("manual")}>Mirar e resolver materiais manualmente</button>
-    <p className="muted">Componentes ausentes não impedem a conjuração livre; confirme exceções com o mestre.</p>
+    <p className="muted">Componentes ausentes não impedem a conjuração livre; confirme exceções com o mestre.</p></>}
     </div></main>;
   if(screen==="grimoire")return <main className="customization">
     <div className="publication-bar"><button className="subtle" onClick={()=>setScreen("table")}>Voltar à mesa</button>
       <span>Conjurar mostra o efeito na mesa. Dano e recursos ficam com o mestre.</span></div>
     <SpellCatalog table={{spells:session.features.custom.spells,gm:session.gm,error:session.features.customError,
-      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={myClass} sheet={session.features.sheet} onCast={spell=>{setChosenSlot("auto");setChosenSource("");setPendingCast(spell);}}/>
+      save:spells=>session.send(CUSTOM_OP,{op:"spells:save",spells}),remove:id=>session.send(CUSTOM_OP,{op:"spell:remove",id})}} initialClass={castNpc?undefined:myClass} sheet={castNpc?undefined:session.features.sheet} onCast={spell=>{setDeafened(false);setChosenSlot("auto");setChosenSource("");setPendingCast(spell);}}/>
   </main>;
   if(screen==="places")return <PlacesScreen session={session} onClose={()=>setScreen("table")} onNew={()=>{setScreen("table");prepare();setPlaceName("");setNewPlace(true);}}/>;
   if(screen==="sheet")return <SheetScreen session={session} onClose={()=>setScreen("table")}/>;

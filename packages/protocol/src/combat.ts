@@ -13,6 +13,8 @@ export type ClassId = (typeof CLASS_IDS)[number];
 export type SlotPools = Readonly<{ normal: readonly number[]; pact: readonly number[] }>;
 export type SlotChoice = Readonly<{ pool: "normal" | "pact"; level: number }>;
 export type SpellCastChoice = Readonly<{ sourceId?: string; slot?: SlotChoice; freeUse?: string }>;
+export const SPELL_ABILITIES = ["str","dex","con","int","wis","cha"] as const;
+export type SpellAbility = (typeof SPELL_ABILITIES)[number];
 export type CastingSourceView = Readonly<{ id: string; label: string; modifier: number; freeUseKey?: string }>;
 export type FreeSpellView = Readonly<{ key: string; spellId: string; available: boolean; label?: string; remaining?: number; maxUses?: number; recovery?: "long" | "short" | "at-will" }>;
 export type Build = Readonly<{ classId: ClassId; level: number; casting: number; spellcasting?: Partial<Record<string, number>>; slotCount?: number; slotPools?: SlotPools; classLevels?: Partial<Record<ClassId, number>> }>;
@@ -73,12 +75,21 @@ export type StatBlock = Readonly<{
   attacks?: number;
   /** Failed saving throws that can be turned into successes between rests. */
   legendary?: number;
+  spellDc?: number;
+  saves?: Partial<Record<SpellAbility, number>>;
+  conditionImmune?: readonly CombatCondition[];
+  creatureType?: string;
 }>;
+export type MapCast = { id: string; spell: string; x: number; y: number; deafened?: boolean } &
+  ({ op: "npc:cast"; automatic: boolean } | ({ op: "spell:resolve"; automatic: true } & SpellCastChoice));
 export type CombatOp =
   | { op: "stats"; stats: StatBlock; id?: string; build?: Build | null }
   | { op: "npc:add"; name: string; x: number; y: number; stats: StatBlock; art?: string }
   | { op: "npc:move"; id: string; x: number; y: number }
   | { op: "npc:remove"; id: string }
+  | MapCast
+  | { op: "concentration:end"; id: string }
+  | { op: "spell:wake"; id: string }
   | { op: "attack"; target: string }
   | ({ op: "cast"; spell: CombatSpell["id"]; target: string } & SpellCastChoice)
   | { op: "rest" } | { op: "short-rest" }
@@ -113,6 +124,9 @@ export type FighterViewV1 = Readonly<{
   exhaustion: number;
   /** Present for the master only. */
   hides?: readonly Secret[];
+  concentration?: string;
+  breathReady?: boolean;
+  canWake?: boolean;
   /** Exact numbers: the master sees all, players see only the party's. */
   hp?: number; stats?: StatBlock; build?: Build; slots?: SlotPools; castingSources?: Readonly<Record<string,readonly CastingSourceView[]>>; freeSpells?: readonly FreeSpellView[]; slotUsedThisTurn?: boolean;
   /** Abilities to switch on, sent to the master and to the character's own player. */
@@ -139,7 +153,7 @@ const exact = (o: Record<string, unknown>, keys: readonly string[]) => Object.ke
 export function parseStats(value: unknown): StatBlock | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const s = value as Record<string, unknown>;
-  const optional = ["damageType", "resist", "immune", "vulnerable", "attacks", "legendary"].filter(k => s[k] !== undefined);
+  const optional = ["damageType", "resist", "immune", "vulnerable", "attacks", "legendary", "spellDc", "saves", "conditionImmune", "creatureType"].filter(k => s[k] !== undefined);
   if (!exact(s, ["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional])) return;
   if (!int(s.hpMax, 1, 999) || !int(s.ac, 0, 40) || !int(s.attack, -20, 30) || !int(s.initiative, -20, 20) || !int(s.speed, 0, 24) || !int(s.range, 1, 30)) return;
   // One dice group and an optional bonus, such as 1d8+3.
@@ -147,6 +161,12 @@ export function parseStats(value: unknown): StatBlock | undefined {
   const list = (v: unknown) => v === undefined || Array.isArray(v) && v.every(isKind) && new Set(v).size === v.length;
   if (s.damageType !== undefined && !isKind(s.damageType) || !list(s.resist) || !list(s.immune) || !list(s.vulnerable)) return;
   if (s.attacks !== undefined && !int(s.attacks, 1, 9) || s.legendary !== undefined && !int(s.legendary, 0, 9)) return;
+  if (s.spellDc !== undefined && !int(s.spellDc, 1, 40)) return;
+  if (s.saves !== undefined && (!s.saves || typeof s.saves !== "object" || Array.isArray(s.saves) ||
+      !Object.entries(s.saves).every(([key, val]) => SPELL_ABILITIES.includes(key as SpellAbility) && int(val, -20, 25)))) return;
+  if (s.creatureType !== undefined && !(typeof s.creatureType === "string" && /^[a-z]{1,24}$/.test(s.creatureType))) return;
+  if (s.conditionImmune !== undefined && (!Array.isArray(s.conditionImmune) || s.conditionImmune.length > COMBAT_CONDITIONS.length ||
+      !s.conditionImmune.every(k => COMBAT_CONDITIONS.includes(k)))) return;
   return Object.fromEntries(["hpMax", "ac", "attack", "damage", "initiative", "speed", "range", ...optional].map(k => [k, s[k]])) as unknown as StatBlock;
 }
 
@@ -182,6 +202,18 @@ export function parseCombatOp(payload: unknown): CombatOp | undefined {
   }
   if (op === "attack") return exact(o, ["op", "target"]) && ident(o.target) ? { op, target: o.target } : undefined;
   if (op === "npc:remove") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
+  if (op === "concentration:end" || op === "spell:wake") return exact(o, ["op", "id"]) && ident(o.id) ? { op, id: o.id } : undefined;
+  if (op === "npc:cast" || op === "spell:resolve") {
+    const choice = op === "spell:resolve" ? parseCastChoice(o) : {};
+    if (!choice || !exact(o, ["op", "id", "spell", "x", "y", "automatic", ...(o.deafened === undefined ? [] : ["deafened"]), ...(op === "spell:resolve" ? castKeys(o) : [])]) ||
+        !ident(o.id) || typeof o.spell !== "string" || !/^[a-z0-9:_-]{1,160}$/.test(o.spell) ||
+        !int(o.x, 0, 65535) || !int(o.y, 0, 65535) || typeof o.automatic !== "boolean" ||
+        (o.deafened !== undefined && typeof o.deafened !== "boolean")) return;
+    const target = { id: o.id, spell: o.spell, x: Number(o.x), y: Number(o.y),
+      ...(typeof o.deafened === "boolean" ? { deafened: o.deafened } : {}) };
+    return op === "npc:cast" ? { op, ...target, automatic: o.automatic }
+      : o.automatic === true ? { op, ...target, ...choice, automatic: true } : undefined;
+  }
   if (op === "npc:move") return exact(o, ["op", "id", "x", "y"]) && ident(o.id) && int(o.x, 0, 65535) && int(o.y, 0, 65535) ? { op, id: o.id, x: o.x as number, y: o.y as number } : undefined;
   if (op === "hp") {
     const typed = o.type !== undefined;

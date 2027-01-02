@@ -2,7 +2,7 @@ import {emptySheet,resolveCheck,exhaustionPenalty} from "@gnobos/protocol";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Client} from "@colyseus/sdk";
-import {ROOM,COMBAT,COMBAT_VIEW,SCENE_PUBLISH,parseCombatOp,attackMode,type CombatViewV1,type TableView} from "@gnobos/protocol";
+import {SPELL_EFFECT,type SpellEffect,ROOM,COMBAT,COMBAT_VIEW,SCENE_PUBLISH,parseCombatOp,attackMode,type CombatViewV1,type TableView} from "@gnobos/protocol";
 import {createGameServer} from "../src/server.ts";
 import {Combat} from "../src/combat.ts";
 import {encodePng} from "../src/png.ts";
@@ -97,6 +97,9 @@ test("real transport: roles come from the server and fogged foes never reach pla
     p.onMessage(COMBAT_VIEW,(v:CombatViewV1)=>views.push(v));gm.onMessage(COMBAT_VIEW,(v:CombatViewV1)=>master.push(v));
     p.onMessage("table:notice",(v:{text:string})=>notices.push(v));gm.onMessage("scene:result",()=>{});
     await until(()=>!!p.state?.toJSON()?.players?.[p.sessionId]);
+    const playerEffects:SpellEffect[] = [], masterEffects:SpellEffect[] = [];
+    gm.onMessage(SPELL_EFFECT,(e:SpellEffect)=>masterEffects.push(e));
+    p.onMessage(SPELL_EFFECT,(e:SpellEffect)=>playerEffects.push(e));
     // A wall splits an 8x3 map; the foe waits behind it.
     const rgba=new Uint8Array(32*12*4).fill(255);
     gm.send(SCENE_PUBLISH,{schemaVersion:1,id:"m",title:"M",image:{kind:"raster",mime:"image/png",width:32,height:12,dataUrl:encodePng({width:32,height:12,rgba})},
@@ -104,11 +107,18 @@ test("real transport: roles come from the server and fogged foes never reach pla
     await until(()=>p.state.toJSON().sceneRevision===1);
     await delay(100);gm.send(COMBAT,{op:"npc:add",name:"Segredo",x:7,y:1,stats});
     await until(()=>master.some(v=>v.fighters.some(f=>f.name==="Segredo")));
+    const id=master.at(-1)!.fighters.find(f=>f.name==="Segredo")!.id;
+    await delay(180); // Combat commands share a 150 ms throttle.
+    gm.send(COMBAT,{op:"npc:cast",id,spell:"srd-2024:fear",x:5,y:1,automatic:false});
+    await until(()=>masterEffects.length>0);
+    assert.deepEqual(masterEffects[0]!.from,{x:7,y:1});
+    assert.ok(masterEffects[0]!.cells?.length);
     p.send(COMBAT,{op:"start"});await until(()=>notices.length>0);
     await delay(200);gm.send(COMBAT,{op:"start"});
     await until(()=>views.some(v=>v.active));
     assert.ok(views.every(v=>!JSON.stringify(v).includes("Segredo")&&!v.fighters.some(f=>f.kind==="npc")));
     assert.equal(JSON.stringify(p.state.toJSON()).includes("Segredo"),false);
+    assert.deepEqual(playerEffects,[]);
     await p.leave();await gm.leave();
   }finally{await server.gracefullyShutdown(false);}
 });

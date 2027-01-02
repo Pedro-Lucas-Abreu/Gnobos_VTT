@@ -3,7 +3,7 @@ import {COMBAT_CONDITIONS,CONDITION_INFO,DAMAGE_KINDS,DAMAGE_TYPE_NAMES,type Dam
 import type {TableSession} from "./session.ts";
 import {TokenPicker} from "./token-picker.tsx";
 import {Bestiary,MonsterSheet,monsterName,useMonsters} from "./bestiary.tsx";
-import type {Monster} from "../../../../packages/rules/src/monsters2024.ts";
+import {dragonBreath,type DragonBreath,type Monster} from "../../../../packages/rules/src/monsters2024.ts";
 import {CLASS_NAMES,ClassPicker} from "./character-sheet.tsx";
 import {SRD_52_ATTRIBUTION} from "../../../../packages/rules/src/spells.ts";
 
@@ -14,16 +14,17 @@ const FIELDS:[Field,string][]=[["hpMax","PV máximos"],["ac","Defesa (CA)"],["at
 
 const DEFENCES=[["resist","Resistente"],["immune","Imune"],["vulnerable","Vulnerável"]] as const;
 
-function StatForm({initial,label,disabled,onSave}:{initial:StatBlock;label:string;disabled?:boolean;onSave:(stats:StatBlock)=>void}){
+function StatForm({initial,label,disabled,npc,onSave}:{initial:StatBlock;label:string;disabled?:boolean;npc?:boolean;onSave:(stats:StatBlock)=>void}){
   const [draft,setDraft]=useState<Record<string,string>>({});
   const value=(k:Field)=>draft[k]??String(initial[k]);
-  const [extra,setExtra]=useState(()=>({damageType:initial.damageType,attacks:initial.attacks,legendary:initial.legendary,resist:initial.resist??[],immune:initial.immune??[],vulnerable:initial.vulnerable??[]}));
+  const [extra,setExtra]=useState(()=>({damageType:initial.damageType,attacks:initial.attacks,legendary:initial.legendary,spellDc:initial.spellDc,saves:initial.saves,creatureType:initial.creatureType,conditionImmune:initial.conditionImmune,resist:initial.resist??[],immune:initial.immune??[],vulnerable:initial.vulnerable??[]}));
   const defence=(kind:DamageKind)=>DEFENCES.find(([k])=>extra[k].includes(kind))?.[0]??"";
   const defend=(kind:DamageKind,as:string)=>setExtra({...extra,...Object.fromEntries(DEFENCES.map(([k])=>[k,[...extra[k].filter(t=>t!==kind),...(k===as?[kind]:[])]]))});
   const parsed=parseStats({...Object.fromEntries(FIELDS.map(([k])=>[k,k==="damage"?value(k).replace(/\s/g,""):value(k).trim()===""?NaN:Number(value(k))])),
     ...Object.fromEntries(Object.entries(extra).filter(([,v])=>v!==undefined&&!(Array.isArray(v)&&!v.length)))});
   return <form className="stat-form" onSubmit={e=>{e.preventDefault();if(parsed){onSave(parsed);setDraft({});}}}>
     {FIELDS.map(([k,text])=><label key={k}>{text}<input value={value(k)} inputMode={k==="damage"?"text":"numeric"} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}
+    {npc&&<label>CD das magias<input value={extra.spellDc??""} inputMode="numeric" placeholder={String(Math.max(1,8+Number(value("attack"))))} onChange={e=>setExtra({...extra,spellDc:e.target.value?Number(e.target.value):undefined})}/></label>}
     <details><summary>Tipos de dano e resistências</summary>
       <label>Tipo do ataque<select value={extra.damageType??""} onChange={e=>setExtra({...extra,damageType:(e.target.value||undefined) as DamageKind|undefined})}><option value="">Da arma</option>{DAMAGE_KINDS.map(k=><option key={k} value={k}>{DAMAGE_TYPE_NAMES[k]}</option>)}</select></label>
       <label>Ataques por ação<input value={extra.attacks??""} inputMode="numeric" placeholder="da classe" onChange={e=>setExtra({...extra,attacks:e.target.value?Number(e.target.value):undefined})}/></label>
@@ -62,7 +63,7 @@ function CombatSpellButton({spell,actor,disabled,legacySlots,onCast}:{spell:Comb
 }
 
 /** Turn order, attacks and, for the master, foes. The server decides every outcome. */
-export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(tool:FoeTool)=>void}){
+export function CombatPanel({session,onPlace,onMonsterGrimoire,onBreath}:{session:TableSession;onPlace:(tool:FoeTool)=>void;onMonsterGrimoire:(id:string)=>void;onBreath:(id:string,breath:DragonBreath)=>void}){
   const {combat,gm,online,features}=session;
   const [selected,setSelected]=useState(""),[adding,setAdding]=useState(false),[name,setName]=useState("Goblin");
   const [foe,setFoe]=useState(DEFAULTS),[amount,setAmount]=useState("5"),[damageType,setDamageType]=useState(""),[reacting,setReacting]=useState(""),[reactionSlot,setReactionSlot]=useState(false),[sheet,setSheet]=useState(false);
@@ -76,6 +77,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
   const listed:FighterViewV1[]=combat.active?combat.order.flatMap(id=>byId.get(id)??[]):[...combat.fighters];
   const actor=combat.turn?byId.get(combat.turn):undefined;
   const target=byId.get(selected),delta=Math.abs(Math.trunc(Number(amount)))||0;
+  const breath=target?.kind==="npc" ? dragonBreath(monsters.find(m=>m.id===target.art)) : undefined;
   // Whoever is selected reacts for the master; a player always reacts with their own character.
   const reactor=gm?target:me,off=!!reactor&&reactor.id!==combat.turn,ready=reactor?.reaction;
   return <section className="combat-panel" aria-label="Combate">
@@ -96,6 +98,14 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       {f.id===combat.turn?"▶ ":""}{f.name}<small>{f.build?`${CLASS_NAMES[f.build.classId]} ${f.build.level} · `:""}{[f.hp!==undefined?`${f.hp}/${f.stats!.hpMax} PV`:HEALTH[f.health],...f.conditions.map(c=>CONDITION_INFO[c][0]),f.exhaustion?`Exaustão ${f.exhaustion}`:"",f.hides?.length?"oculto dos jogadores":""].filter(Boolean).join(" · ")}</small></button>)}
     {target&&<div className="poi-card">
       <TokenPicker key={target.id} session={session} fighter={target.id} name={target.name} editable={gm||target.id===combat.you}/>
+      {(gm||target.id===combat.you)&&target.concentration&&<p>Concentração · {target.concentration} <button className="subtle" onClick={()=>session.fight({op:"concentration:end",id:target.id})}>Encerrar concentração</button></p>}
+      {gm&&target.canWake&&<button className="subtle" onClick={()=>session.fight({op:"spell:wake",id:target.id})}>Encerrar Padrão Hipnótico no alvo</button>}
+      {gm&&target.kind==="npc"&&target.health!=="down"&&<>
+        <button className="subtle" onClick={()=>onMonsterGrimoire(target.id)}>Conjurar como {target.name}</button>
+        {breath && <button className="subtle" disabled={!online||combat.turn!==target.id||!combat.resources?.action||!target.breathReady} onClick={()=>onBreath(target.id,breath)}>
+            {breath.name}{target.breathReady?"":" · recarregando"}
+          </button>}
+      </>}
       {target.conditions.map(c=><p className="muted" key={c}><strong>{CONDITION_INFO[c][0]}:</strong> {CONDITION_INFO[c][1]}</p>)}
       {target.exhaustion>0&&<p className="muted"><strong>Exaustão {target.exhaustion}:</strong> {exhaustionText(target.exhaustion)}</p>}
       {!gm&&combat.active&&ready?.ready&&off&&target.id!==me!.id&&<>
@@ -117,7 +127,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
           <label key={what}><input type="checkbox" checked={!target.hides?.includes(what)} onChange={e=>session.fight({op:"reveal",id:target.id,what,on:e.target.checked})}/> {text}</label>)}</fieldset>}
         {target.kind==="npc"&&<><button className="subtle" onClick={()=>onPlace({kind:"move",id:target.id,name:target.name})}>Mover no mapa</button>
           <button className="subtle" onClick={()=>session.fight({op:"npc:remove",id:target.id})}>Remover</button></>}
-        {target.stats&&<details><summary>Ficha</summary><StatForm key={target.id} initial={target.stats} label="Salvar ficha" onSave={stats=>session.fight({op:"stats",id:target.id,stats})}/></details>}
+        {target.stats&&<details><summary>Ficha</summary><StatForm key={target.id} initial={target.stats} npc={target.kind==="npc"} label="Salvar ficha" onSave={stats=>session.fight({op:"stats",id:target.id,stats})}/></details>}
       </>}
     </div>}
     {mine&&<><button className="subtle prepare-button" onClick={()=>session.fight({op:"dash"})}>Disparada</button>
@@ -127,7 +137,7 @@ export function CombatPanel({session,onPlace}:{session:TableSession;onPlace:(too
       {!combat.active&&<button className="subtle prepare-button" disabled={!online} onClick={()=>session.fight({op:"short-rest"})}>Descanso curto (Pacto)</button>}
       <button className="subtle prepare-button" aria-expanded={adding} onClick={()=>setAdding(!adding)}>Novo inimigo</button></>}
     {gm&&adding&&<div className="poi-card"><Bestiary monsters={monsters} onChoose={m=>{setChosen(m);setName(monsterName(m));setFoe(m.stats);}}/>{chosen&&<><img className="monster-art" key={chosen.id} src={`/monsters/${chosen.id}.png`} alt="" onError={e=>{e.currentTarget.hidden=true;}}/><MonsterSheet monster={chosen}/></>}<label>Nome<input value={name} maxLength={24} onChange={e=>setName(e.target.value)}/></label>
-      <StatForm key={JSON.stringify(foe)} initial={foe} label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats,...(chosen?{art:chosen.id}:{})});}}/><p className="muted"><small>{SRD_52_ATTRIBUTION}</small></p></div>}
+      <StatForm key={JSON.stringify(foe)} initial={foe} npc label="Escolher casa no mapa" disabled={!name.trim()} onSave={stats=>{setFoe(stats);setAdding(false);onPlace({kind:"add",name:name.trim(),stats,...(chosen?{art:chosen.id}:{})});}}/><p className="muted"><small>{SRD_52_ATTRIBUTION}</small></p></div>}
     {!gm&&me?.stats&&<><button className="subtle prepare-button" aria-expanded={sheet} onClick={()=>setSheet(!sheet)}>Minha ficha de combate</button>
       {sheet&&<>{features.sheet?.hero?<p className="muted">Classe, nível e magias são obtidos da ficha guiada.</p>:<ClassPicker saved={me.build} sheet={features.sheet} disabled={!online||combat.active} onSuggest={setSuggested} onBuild={setBuild}/>}
         <StatForm key={JSON.stringify(suggested)} initial={suggested??me.stats} label="Salvar ficha" disabled={!online||combat.active} onSave={stats=>{session.fight({op:"stats",stats,...(chosenBuild!==undefined?{build:chosenBuild}:{})});setSuggested(null);setBuild(undefined);}}/></>}</>}

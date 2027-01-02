@@ -126,7 +126,7 @@ export class TableRoom extends Room {
         return;
       }
       // The master's own token is free to move; everyone else spends their turn.
-      if (client.sessionId !== this.hostId && !this.combat.step(this.seats.get(client.sessionId)!.memberId)) return;
+      if (client.sessionId !== this.hostId && !this.combat.step(this.seats.get(client.sessionId)!.memberId,next)) return;
       actor.x = next.x;
       actor.y = next.y;
       actor.moves++;
@@ -499,6 +499,17 @@ export class TableRoom extends Room {
         const effect: SpellEffect = { name: spell.name, level: spell.slot ? 1 : 0, visual: spell.visual, color: spell.color, x: to.x, y: to.y, caster, from: { x: from.x, y: from.y } };
         for (const client of this.clients) {
           if (client.sessionId === this.hostId || (this.world.sees(from) && this.world.sees(to))) client.send(SPELL_EFFECT, effect);
+        }
+      },
+      mapEffect: effect => {
+        for (const client of this.clients) {
+          if (client.sessionId === this.hostId) { client.send(SPELL_EFFECT,effect); continue; }
+          if (!this.world.sees(effect.from)) continue;
+          const cells = effect.cells?.filter(cell => this.world.sees(cell));
+          if (cells?.length) {
+            const point = this.world.sees(effect) ? effect : cells[0]!;
+            client.send(SPELL_EFFECT,{...effect,x:point.x,y:point.y,cells});
+          } else if (!effect.cells && this.world.sees(effect)) client.send(SPELL_EFFECT,effect);
         }
       },
       impact: impact => {
